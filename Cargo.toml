@@ -1,0 +1,50 @@
+[workspace]
+resolver = "3"
+members = [
+	"crates/libraries/restapi", 
+	"crates/libraries/resolver", 
+	"crates/libraries/secret",
+	"crates/libraries/typetag",
+	"crates/macros/typetag",
+	"crates/macros/restapi",
+]
+
+[workspace.package]
+version = "1.0.41"
+edition = "2024"
+rust-version = "1.94"
+license = "MIT"
+repository = "https://github.com/hungpham10/opsense-rs"
+homepage = "https://github.com/hungpham10/opsense-rs"
+authors = ["Hung <hung0913208@gmail.com>"]
+
+[workspace.dependencies]
+actix-web = "4"
+actix-rt = "2"
+
+log = "0.4"
+url = "2"
+
+async-graphql = "7"
+utoipa = "5.4.0"
+typetag = "0.2"
+async-trait = "0.1"
+inventory = "0.3"
+thiserror = "1"
+erased-serde = "0.4"
+
+reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls"] }
+sea-orm = { version = "1.1", features = ["sqlx-postgres", "runtime-tokio-rustls", "with-chrono"] }
+amqprs = "2"
+redis = { version = "0.27", features = ["tokio-comp"] }
+aws-config = "1"
+aws-sdk-s3 = "1"
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full"] }
+

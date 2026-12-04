@@ -1,0 +1,35 @@
+[package]
+name = "library-restapi"
+version = "0.1.0"
+edition = "2024"
+
+[dev-dependencies]
+criterion = "0.6"
+library-typetag = { path = "../typetag" }
+
+[[bench]]
+name = "parse"
+harness = false
+
+[dependencies]
+secret = { path = "../secret" }
+resolver = { path = "../resolver" }
+library-typetag = { path = "../typetag" }
+
+actix-web = { workspace = true }
+actix-rt = { workspace = true }
+actix-web-prom = "0.9"
+
+utoipa = { workspace = true }
+async-trait = { workspace = true }
+async-graphql = { workspace = true }
+
+sea-orm = { workspace = true }
+
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+
+typetag = { workspace = true }
+inventory = { workspace = true }
+erased-serde = { workspace = true }

@@ -1,0 +1,17 @@
+[package]
+name = "resolver"
+description = "Resolver hạ tầng: DB/Redis/MQ/S3 client theo tenant"
+edition = "2024"
+
+[lints.rust]
+warnings = "deny"
+
+[dependencies]
+aws-config = { workspace = true }
+aws-sdk-s3 = { workspace = true }
+url = { workspace = true }
+secret = { path = "../secret" }
+amqprs = { workspace = true }
+redis = { workspace = true }
+sea-orm = { workspace = true }
+log = { workspace = true }

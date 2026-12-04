@@ -1,0 +1,11 @@
+[package]
+name = "library-typetag"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+inventory = { workspace = true }
+typetag = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+typetag-macros = { path = "../../macros/typetag", package = "macro-typetag" }
