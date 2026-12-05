@@ -1,13 +1,15 @@
+mod error;
+mod gate;
+mod input;
+mod module;
+mod output;
 mod serve;
 mod state;
-mod input;
-mod output;
-mod module;
-mod error;
 
+pub use error::*;
+pub use gate::*;
+pub use input::*;
+pub use module::*;
+pub use output::*;
 pub use serve::*;
 pub use state::*;
-pub use input::*;
-pub use output::*;
-pub use module::*;
-pub use error::*;

@@ -4,11 +4,15 @@ version = "0.1.0"
 edition = "2024"
 
 [dev-dependencies]
-criterion = "0.6"
+divan = "0.1.21"
 library-typetag = { path = "../typetag" }
 
 [[bench]]
 name = "parse"
+harness = false
+
+[[bench]]
+name = "gate"
 harness = false
 
 [dependencies]

@@ -166,6 +166,14 @@ pub struct Secret {
 }
 
 impl Secret {
+    /// Secret source that reads only environment variables.
+    ///
+    /// No Infisical client is created, so [`Secret::new`]'s network login is
+    /// skipped. Missing keys resolve through `std::env::var` alone.
+    pub fn stateless() -> Self {
+        Self { client: None }
+    }
+
     pub async fn new() -> Result<Self, Error> {
         let client_id = std::env::var("INFISICAL_CLIENT_ID");
         let client_secret = std::env::var("INFISICAL_CLIENT_SECRET");

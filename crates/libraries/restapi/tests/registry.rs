@@ -43,7 +43,9 @@ fn parses_by_config_name() {
 
 #[test]
 fn rejects_unknown_name() {
-    let error = parse("Nope", br#"{"name":"ada"}"#).err().expect("must fail");
+    let error = parse("Nope", br#"{"name":"ada"}"#)
+        .err()
+        .expect("must fail");
     assert!(matches!(error, ParseError::UnknownType(name) if name == "Nope"));
 }
 

@@ -55,6 +55,10 @@ impl ApiError {
         Self::new(actix_web::http::StatusCode::NOT_FOUND, message)
     }
 
+    pub fn forbidden(message: impl Into<String>) -> Self {
+        Self::new(actix_web::http::StatusCode::FORBIDDEN, message)
+    }
+
     pub fn internal(message: impl Into<String>) -> Self {
         Self::new(actix_web::http::StatusCode::INTERNAL_SERVER_ERROR, message)
     }

@@ -1,4 +1,11 @@
-use criterion::{Criterion, Throughput, criterion_group, criterion_main};
+//! Parse benchmark: config-name dispatch versus hand-written alternatives.
+//!
+//! Four decode strategies, measured over a small body and a padded one. Divan prints
+//! fastest/slowest/median/mean per case; the per-case spread is the reliability signal
+//! that the old CV table reported explicitly.
+//!
+//! Run with `cargo bench -p library-restapi --bench parse`.
+
 use library_restapi::{Input, parse};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -51,50 +58,93 @@ fn body_padded(fields: usize) -> serde_json::Value {
 
 type Decode = fn(&[u8]) -> Result<Box<dyn Input>, serde_json::Error>;
 
-fn bench_parse(c: &mut Criterion) {
-    let small = serde_json::to_vec(&body()).expect("serialize");
-    let large = serde_json::to_vec(&body_padded(32)).expect("serialize");
-
-    let mut table: HashMap<&str, Decode> = HashMap::new();
-    table.insert("CreateUser", |bytes| {
-        Ok(Box::new(serde_json::from_slice::<CreateUser>(bytes)?))
-    });
-
-    let mut group = c.benchmark_group("parse");
-    for (name, bytes) in [("small", &small), ("large", &large)] {
-        group.throughput(Throughput::Bytes(bytes.len() as u64));
-        group.bench_function(format!("inventory_parse/{name}"), |b| {
-            b.iter(|| parse(black_box("CreateUser"), black_box(bytes)).expect("parse"));
-        });
-        group.bench_function(format!("typed_dispatch/{name}"), |b| {
-            b.iter(|| {
-                let choose = *table.get(black_box("CreateUser")).expect("route");
-                choose(black_box(bytes)).expect("deserialize")
-            });
-        });
-        group.bench_function(format!("direct_deserialize/{name}"), |b| {
-            b.iter(|| {
-                serde_json::from_slice::<CreateUser>(black_box(bytes)).expect("deserialize")
-            });
-        });
-        group.bench_function(format!("value_roundtrip/{name}"), |b| {
-            b.iter(|| {
-                let value: serde_json::Value =
-                    serde_json::from_slice(black_box(bytes)).expect("deserialize");
-                black_box(value);
-            });
-        });
-    }
-    group.finish();
+/// Decode `CreateUser` from raw bytes.
+fn decode_user(bytes: &[u8]) -> Result<Box<dyn Input>, serde_json::Error> {
+    Ok(Box::new(serde_json::from_slice::<CreateUser>(bytes)?))
 }
 
-fn bench_check(c: &mut Criterion) {
-    let input = parse("CreateUser", &serde_json::to_vec(&body()).expect("serialize"))
-        .expect("parse");
-    c.bench_function("check/valid", |b| {
-        b.iter(|| black_box(&input).check().expect("check"));
+fn decode_table() -> HashMap<&'static str, Decode> {
+    HashMap::from([("CreateUser", decode_user as Decode)])
+}
+
+/// Small body: `{"name","email"}`.
+#[divan::bench]
+fn small_inventory_parse(bencher: divan::Bencher) {
+    let bytes = serde_json::to_vec(&body()).expect("serialize");
+    bencher.bench(|| black_box(parse(black_box("CreateUser"), black_box(&bytes)).expect("parse")));
+}
+
+#[divan::bench]
+fn small_typed_dispatch(bencher: divan::Bencher) {
+    let bytes = serde_json::to_vec(&body()).expect("serialize");
+    let table = decode_table();
+    bencher.bench(|| {
+        let choose = *table.get(black_box("CreateUser")).expect("route");
+        black_box(choose(black_box(&bytes)).expect("deserialize"))
     });
 }
 
-criterion_group!(benches, bench_parse, bench_check);
-criterion_main!(benches);
+#[divan::bench]
+fn small_direct_deserialize(bencher: divan::Bencher) {
+    let bytes = serde_json::to_vec(&body()).expect("serialize");
+    bencher.bench(|| {
+        black_box(serde_json::from_slice::<CreateUser>(black_box(&bytes)).expect("deserialize"))
+    });
+}
+
+#[divan::bench]
+fn small_value_roundtrip(bencher: divan::Bencher) {
+    let bytes = serde_json::to_vec(&body()).expect("serialize");
+    bencher.bench(|| {
+        let value: serde_json::Value =
+            serde_json::from_slice(black_box(&bytes)).expect("deserialize");
+        black_box(value)
+    });
+}
+
+/// Padded body: the same fields plus `extra` filler fields.
+#[divan::bench(args = [32, 64, 128, 256, 512, 1024])]
+fn large_inventory_parse(bencher: divan::Bencher, extra: usize) {
+    let bytes = serde_json::to_vec(&body_padded(extra)).expect("serialize");
+    bencher
+        .counter(divan::counter::BytesCount::of_slice(&bytes))
+        .bench(|| black_box(parse(black_box("CreateUser"), black_box(&bytes)).expect("parse")));
+}
+
+#[divan::bench(args = [32, 64, 128, 256, 512, 1024])]
+fn large_typed_dispatch(bencher: divan::Bencher, extra: usize) {
+    let bytes = serde_json::to_vec(&body_padded(extra)).expect("serialize");
+    let table = decode_table();
+    bencher
+        .counter(divan::counter::BytesCount::of_slice(&bytes))
+        .bench(|| {
+            let choose = *table.get(black_box("CreateUser")).expect("route");
+            black_box(choose(black_box(&bytes)).expect("deserialize"))
+        });
+}
+
+#[divan::bench(args = [32, 64, 128, 256, 512, 1024])]
+fn large_direct_deserialize(bencher: divan::Bencher, extra: usize) {
+    let bytes = serde_json::to_vec(&body_padded(extra)).expect("serialize");
+    bencher
+        .counter(divan::counter::BytesCount::of_slice(&bytes))
+        .bench(|| {
+            black_box(serde_json::from_slice::<CreateUser>(black_box(&bytes)).expect("deserialize"))
+        });
+}
+
+#[divan::bench(args = [32, 64, 128, 256, 512, 1024])]
+fn large_value_roundtrip(bencher: divan::Bencher, extra: usize) {
+    let bytes = serde_json::to_vec(&body_padded(extra)).expect("serialize");
+    bencher
+        .counter(divan::counter::BytesCount::of_slice(&bytes))
+        .bench(|| {
+            let value: serde_json::Value =
+                serde_json::from_slice(black_box(&bytes)).expect("deserialize");
+            black_box(value)
+        });
+}
+
+fn main() {
+    divan::main();
+}
