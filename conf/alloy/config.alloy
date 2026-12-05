@@ -1,0 +1,65 @@
+// Lazy Cat Petverse — Grafana Alloy: logs + metrics → Grafana Cloud
+// Secrets qua env của container:
+//   GRAFANA_CLOUD_PROM_URL / GRAFANA_CLOUD_PROM_USER / GRAFANA_CLOUD_PROM_KEY
+//   GRAFANA_CLOUD_LOKI_URL / GRAFANA_CLOUD_LOKI_KEY
+
+// ------------------------------------------------------------------
+// Logs: đọc log của supervisor (nginx / api / astro / alloy)
+// ------------------------------------------------------------------
+local.file_match "supervisor_logs" {
+    path_targets = [
+        { "__path__" = "/var/log/lazycat/*.log", "service" = "lazycat", "job" = "monoserver" },
+    ]
+}
+
+loki.source.file "supervisor_logs" {
+    targets    = local.file_match.supervisor_logs.targets
+    forward_to = [loki.write.grafana_cloud.receiver]
+}
+
+loki.write "grafana_cloud" {
+    endpoint {
+        url = env("GRAFANA_CLOUD_LOKI_URL")
+
+        basic_auth {
+            username = "lazycat"
+            password = env("GRAFANA_CLOUD_LOKI_KEY")
+        }
+    }
+}
+
+// ------------------------------------------------------------------
+// Metrics 1: lazycat-api /metrics (actix-web-prom)
+// Backend bind unix socket → scrape qua block nội bộ nginx 127.0.0.1:8081
+// (location /metrics, chỉ cho phép loopback). Scrape qua :80 sẽ bị block
+// public xử lý (không có /metrics) → target down.
+// ------------------------------------------------------------------
+prometheus.scrape "lazycat_api" {
+    targets = [
+        { "__address__" = "127.0.0.1:8081", "job" = "lazycat-api" },
+    ]
+    metrics_path = "/metrics"
+    forward_to   = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+// ------------------------------------------------------------------
+// Metrics 2: nginx stub_status
+// ------------------------------------------------------------------
+prometheus.scrape "nginx" {
+    targets = [
+        { "__address__" = "127.0.0.1:8081", "job" = "nginx" },
+    ]
+    metrics_path = "/nginx_status"
+    forward_to   = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+prometheus.remote_write "grafana_cloud" {
+    endpoint {
+        url = env("GRAFANA_CLOUD_PROM_URL")
+
+        basic_auth {
+            username = env("GRAFANA_CLOUD_PROM_USER")
+            password = env("GRAFANA_CLOUD_PROM_KEY")
+        }
+    }
+}
