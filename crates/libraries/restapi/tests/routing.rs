@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use actix_web::{App, http::Method, test, web};
 use library_restapi::{Gate, Input, Module, Output, Route, parse};
@@ -69,6 +70,30 @@ impl Output for AdminCreated {}
 struct ErrorBody {
     error: String,
 }
+
+/// `do_a` in the nested if/else below.
+#[derive(Debug, Deserialize, Serialize)]
+struct AdminInternal {
+    role: String,
+}
+
+impl Output for AdminInternal {}
+
+/// `do_b` in the nested if/else below.
+#[derive(Debug, Deserialize, Serialize)]
+struct AdminExternal {
+    role: String,
+}
+
+impl Output for AdminExternal {}
+
+/// `do_c` in the nested if/else below.
+#[derive(Debug, Deserialize, Serialize)]
+struct UserFallback {
+    name: String,
+}
+
+impl Output for UserFallback {}
 
 fn user_controller() -> library_restapi::Controller {
     Arc::new(|_state, _input| {
@@ -201,6 +226,56 @@ async fn gate_types_must_match_input() {
 }
 
 #[actix_web::test]
+async fn mixed_sync_async_short_circuits() {
+    let state = library_restapi::AppState::stateless();
+    let input = parse("CreateUser", br#"{"name":"x","email":"x@y.z"}"#).expect("parse");
+
+    let gate = Gate::all(vec![
+        Gate::test(|_state, _input: &CreateUser| Ok(false)),
+        Gate::test_async(|_state, _input: &CreateUser| {
+            Box::pin(async { panic!("async child must not run") })
+        }),
+    ]);
+
+    assert!(!gate.eval(&state, input.as_ref()).await.expect("eval"));
+}
+
+#[actix_web::test]
+async fn mixed_tree_memoises_async_leaf_across_branches() {
+    let state = library_restapi::AppState::stateless();
+    let input = parse("CreateUser", br#"{"name":"x","email":"x@y.z"}"#).expect("parse");
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let calls_for_gate = calls.clone();
+    let slow = Gate::test_async(move |_state, _input: &CreateUser| {
+        let calls = calls_for_gate.clone();
+        Box::pin(async move {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Ok(true)
+        })
+    });
+    let sync = Gate::test(|_state, input: &CreateUser| Ok(input.name == "x"));
+
+    let branches = vec![
+        Gate::all(vec![sync.clone(), slow.clone()]),
+        Gate::all(vec![sync, Gate::not(Gate::Always(false))]),
+    ];
+
+    let mut memo = library_restapi::GateMemo::default();
+    for gate in &branches {
+        gate.eval_with(&mut memo, &state, input.as_ref())
+            .await
+            .expect("eval");
+    }
+
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "async leaf must be evaluated once across the branch list"
+    );
+}
+
+#[actix_web::test]
 async fn ordered_dispatch_picks_first_match() {
     let module = make_module();
     let configure = module.configure();
@@ -324,4 +399,252 @@ async fn gate_error_skips_controller() {
     let response = test::call_service(&app, request).await;
 
     assert_eq!(response.status(), 500);
+}
+
+#[actix_web::test]
+async fn nested_if_else_flat() {
+    // if abc { if xyz { do_a() } else { do_b() } } else { do_c() }
+    //
+    // abc = is_root, xyz = has_member; the two branches are most-specific first.
+    let abc = Gate::test(|_state, input: &CreateUser| Ok(input.name == "root"));
+    let xyz = Gate::test(|_state, input: &CreateUser| Ok(input.email.contains("member")));
+
+    let do_a = admin_controller();
+    let do_b: library_restapi::Controller = Arc::new(|_state, _input| {
+        Box::pin(async {
+            Ok(Box::new(AdminInternal {
+                role: "member".into(),
+            }) as Box<dyn Output>)
+        })
+    });
+    let do_c = user_controller();
+
+    let module = Module::new("test").route(
+        Route::new("/nested", "CreateUser", Method::POST)
+            .branch(Gate::all(vec![abc.clone(), xyz.clone()]), do_a)
+            .branch(
+                Gate::all(vec![abc.clone(), Gate::not(xyz.clone())]),
+                do_b,
+            )
+            .branch(Gate::not(abc), do_c),
+    );
+    let configure = module.configure();
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(library_restapi::AppState::stateless()))
+            .configure(move |cfg| configure(cfg)),
+    )
+    .await;
+
+    // abc = false -> do_c
+    let request = test::TestRequest::post()
+        .uri("/nested")
+        .set_json(serde_json::json!({
+            "name": "bob",
+            "email": "bob@example.com"
+        }))
+        .to_request();
+    let body: UserFallback = test::read_body_json(test::call_service(&app, request).await).await;
+    assert_eq!(body.name, "user");
+
+    // abc = true, xyz = true -> do_a
+    let request = test::TestRequest::post()
+        .uri("/nested")
+        .set_json(serde_json::json!({
+            "name": "root",
+            "email": "root@member.com"
+        }))
+        .to_request();
+    let body: AdminInternal = test::read_body_json(test::call_service(&app, request).await).await;
+    assert_eq!(body.role, "admin");
+
+    // abc = true, xyz = false -> do_b
+    let request = test::TestRequest::post()
+        .uri("/nested")
+        .set_json(serde_json::json!({
+            "name": "root",
+            "email": "root@example.com"
+        }))
+        .to_request();
+    let body: AdminExternal = test::read_body_json(test::call_service(&app, request).await).await;
+    assert_eq!(body.role, "member");
+}
+
+#[actix_web::test]
+async fn nested_inside_controller() {
+    // The outer branch dispatches to do_a_or_b, which contains the inner if/else.
+    // This keeps the inner decision out of the route table and avoids evaluating
+    // abc twice.
+    let abc = Gate::test(|_state, input: &CreateUser| Ok(input.name == "root"));
+
+    let do_a_or_b: library_restapi::Controller = Arc::new(|_state, input| {
+        let user = library_restapi::downcast::<CreateUser>(input.as_ref()).expect("downcast");
+        let role = if user.email.contains("member") {
+            "member".into()
+        } else {
+            "external".into()
+        };
+        Box::pin(async move {
+            Ok(Box::new(AdminInternal { role }) as Box<dyn Output>)
+        })
+    });
+    let do_c = user_controller();
+
+    let module = Module::new("test").route(
+        Route::new("/nested-ctrl", "CreateUser", Method::POST)
+            .branch(abc, do_a_or_b)
+            .default_branch(do_c),
+    );
+    let configure = module.configure();
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(library_restapi::AppState::stateless()))
+            .configure(move |cfg| configure(cfg)),
+    )
+    .await;
+
+    let request = test::TestRequest::post()
+        .uri("/nested-ctrl")
+        .set_json(serde_json::json!({
+            "name": "root",
+            "email": "root@member.com"
+        }))
+        .to_request();
+    let body: AdminInternal = test::read_body_json(test::call_service(&app, request).await).await;
+    assert_eq!(body.role, "member");
+
+    let request = test::TestRequest::post()
+        .uri("/nested-ctrl")
+        .set_json(serde_json::json!({
+            "name": "root",
+            "email": "root@example.com"
+        }))
+        .to_request();
+    let body: AdminInternal = test::read_body_json(test::call_service(&app, request).await).await;
+    assert_eq!(body.role, "external");
+
+    let request = test::TestRequest::post()
+        .uri("/nested-ctrl")
+        .set_json(serde_json::json!({
+            "name": "bob",
+            "email": "bob@example.com"
+        }))
+        .to_request();
+    let body: UserFallback = test::read_body_json(test::call_service(&app, request).await).await;
+    assert_eq!(body.name, "user");
+}
+
+#[actix_web::test]
+async fn shared_predicate_evaluated_once() {
+    // `abc` appears in two branches. Each branch evaluated it separately, so the
+    // `abc = false` path ran it twice. The per-request memo makes it once per request
+    // for async predicates, which are the ones expensive enough to deduplicate.
+    let calls = Arc::new(AtomicUsize::new(0));
+    let calls_for_gate = calls.clone();
+
+    let abc = Gate::test_async(move |_state, input: &CreateUser| {
+        let calls = calls_for_gate.clone();
+        Box::pin(async move {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Ok(input.name == "root")
+        })
+    });
+    let xyz = Gate::test(|_state, input: &CreateUser| Ok(input.email.contains("member")));
+
+    let do_a = admin_controller();
+    let do_b = user_controller();
+    let do_c: library_restapi::Controller = Arc::new(|_state, _input| {
+        Box::pin(async {
+            Ok(Box::new(AdminInternal {
+                role: "fallback".into(),
+            }) as Box<dyn Output>)
+        })
+    });
+
+    let module = Module::new("test").route(
+        Route::new("/shared", "CreateUser", Method::POST)
+            .branch(Gate::all(vec![abc.clone(), xyz]), do_a)
+            .branch(Gate::all(vec![abc.clone(), Gate::not(Gate::Always(false))]), do_b)
+            .branch(Gate::not(abc), do_c),
+    );
+    let configure = module.configure();
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(library_restapi::AppState::stateless()))
+            .configure(move |cfg| configure(cfg)),
+    )
+    .await;
+
+    // abc = false: only the last branch matches, but abc is examined by all three.
+    let request = test::TestRequest::post()
+        .uri("/shared")
+        .set_json(serde_json::json!({
+            "name": "bob",
+            "email": "bob@example.com"
+        }))
+        .to_request();
+    let _ = test::call_service(&app, request).await;
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "abc must be evaluated once on the abc=false path"
+    );
+
+    calls.store(0, Ordering::SeqCst);
+
+    // abc = true, xyz = true: first branch matches after evaluating abc once.
+    let request = test::TestRequest::post()
+        .uri("/shared")
+        .set_json(serde_json::json!({
+            "name": "root",
+            "email": "root@member.com"
+        }))
+        .to_request();
+    let _ = test::call_service(&app, request).await;
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "abc must be evaluated once on the abc=true path"
+    );
+}
+
+#[actix_web::test]
+async fn shared_sync_predicate_runs_per_branch() {
+    // Sync predicates skip the memo: a field check is cheaper than the lookup.
+    let calls = Arc::new(AtomicUsize::new(0));
+    let calls_for_gate = calls.clone();
+
+    let abc = Gate::test(move |_state, input: &CreateUser| {
+        calls_for_gate.fetch_add(1, Ordering::SeqCst);
+        Ok(input.name == "root")
+    });
+    let xyz = Gate::test(|_state, input: &CreateUser| Ok(input.email.contains("member")));
+
+    let module = Module::new("test").route(
+        Route::new("/shared-sync", "CreateUser", Method::POST)
+            .branch(Gate::all(vec![abc.clone(), xyz]), admin_controller())
+            .branch(Gate::all(vec![abc.clone(), Gate::Always(false)]), user_controller())
+            .branch(Gate::not(abc), user_controller()),
+    );
+    let configure = module.configure();
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(library_restapi::AppState::stateless()))
+            .configure(move |cfg| configure(cfg)),
+    )
+    .await;
+
+    let request = test::TestRequest::post()
+        .uri("/shared-sync")
+        .set_json(serde_json::json!({
+            "name": "bob",
+            "email": "bob@example.com"
+        }))
+        .to_request();
+    let _ = test::call_service(&app, request).await;
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        3,
+        "sync predicate runs once per branch"
+    );
 }

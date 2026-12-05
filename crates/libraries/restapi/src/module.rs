@@ -102,10 +102,22 @@ impl Module {
                         input.check().map_err(ApiError::from)?;
 
                         // Branches are evaluated in order; the first true gate wins.
+                        // A single branch cannot repeat a predicate, so only a longer
+                        // list pays for the memo.
+                        let mut memo = crate::GateMemo::default();
                         let mut output: Option<Box<dyn Output>> = None;
 
                         for branch in &branches {
-                            if branch.when.eval(&state, input.as_ref()).await? {
+                            let matched = if branches.len() > 1 {
+                                branch
+                                    .when
+                                    .eval_with(&mut memo, &state, input.as_ref())
+                                    .await?
+                            } else {
+                                branch.when.eval(&state, input.as_ref()).await?
+                            };
+
+                            if matched {
                                 output = Some((branch.controller)(&state, input).await?);
                                 break;
                             }

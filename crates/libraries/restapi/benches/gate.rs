@@ -386,6 +386,111 @@ fn shape(bencher: divan::Bencher, gate: Gate, ctrl: Ctrl) {
         });
 }
 
+// Shared predicate: `n` branches where every branch reuses one expensive check.
+// Without a per-request memo each branch evaluates `shared`, so cost grows with `n`.
+// The hardcoded side evaluates the shared check once, then loops over the distinct ones.
+
+/// Branches `All([shared, distinct_i])`, plus the hardcoded equivalent.
+///
+/// Only the last branch's distinct predicate matches, so every earlier branch evaluates
+/// `shared` on the way to failing. That is the shape where the memo pays off.
+fn shared_predicate_case(n: usize) -> (Vec<Gate>, Ctrl) {
+    let shared = Gate::test(|_, input: &BenchUser| Ok(input.tenant > 0));
+
+    let gates = (0..n)
+        .map(|i| {
+            let distinct = Gate::test(move |_, input: &BenchUser| {
+                Ok(i == n - 1 && input.flags & 1 != 0)
+            });
+            Gate::all(vec![shared.clone(), distinct])
+        })
+        .collect();
+
+    let ctrl: Ctrl = Arc::new(move |_state, input| {
+        let user = library_restapi::downcast::<BenchUser>(input.as_ref()).expect("downcast");
+        let shared_verdict = user.tenant > 0;
+        let mut matched = false;
+        for i in 0..n {
+            if shared_verdict && i == n - 1 && user.flags & 1 != 0 {
+                matched = true;
+                break;
+            }
+        }
+        Box::pin(async move {
+            if matched {
+                Ok(Box::new(AdminResponse { id: 1, role: "admin".into() }) as Box<dyn Output>)
+            } else {
+                Ok(Box::new(UserResponse { id: 2, name: "user".into() }) as Box<dyn Output>)
+            }
+        })
+    });
+
+    (gates, ctrl)
+}
+
+#[divan::bench(args = [1, 2, 4, 8])]
+fn shared_predicate_gate(bencher: divan::Bencher, n: usize) {
+    let body = user_body();
+    let state = AppState::stateless();
+    let (gates, ctrl) = shared_predicate_case(n);
+
+    bencher
+        .counter(divan::counter::ItemsCount::new(n as u64))
+        .bench(|| {
+            let input = parse("BenchUser", &body).expect("parse");
+            // One memo shared across branches, matching `Module::configure`.
+            let mut memo = library_restapi::GateMemo::default();
+            for gate in &gates {
+                let matched = ready(gate.eval_with(
+                    &mut memo,
+                    divan::black_box(&state),
+                    input.as_ref(),
+                ))
+                .expect("eval");
+                if matched {
+                    break;
+                }
+            }
+            divan::black_box(ready(ctrl(&state, input)).expect("controller"));
+        });
+}
+
+#[divan::bench(args = [1, 2, 4, 8])]
+fn shared_predicate_gate_unmemoised(bencher: divan::Bencher, n: usize) {
+    let body = user_body();
+    let state = AppState::stateless();
+    let (gates, ctrl) = shared_predicate_case(n);
+
+    bencher
+        .counter(divan::counter::ItemsCount::new(n as u64))
+        .bench(|| {
+            let input = parse("BenchUser", &body).expect("parse");
+            // Fresh memo per branch: the pre-memo behaviour, kept for comparison.
+            for gate in &gates {
+                let matched =
+                    ready(gate.eval(divan::black_box(&state), input.as_ref())).expect("eval");
+                if matched {
+                    break;
+                }
+            }
+            divan::black_box(ready(ctrl(&state, input)).expect("controller"));
+        });
+}
+
+#[divan::bench(args = [1, 2, 4, 8])]
+fn shared_predicate_hardcoded(bencher: divan::Bencher, n: usize) {
+    let body = user_body();
+    let state = AppState::stateless();
+    let (_, ctrl) = shared_predicate_case(n);
+
+    bencher
+        .counter(divan::counter::ItemsCount::new(n as u64))
+        .bench(|| {
+            let input = parse("BenchUser", &body).expect("parse");
+            divan::black_box(ready(ctrl(divan::black_box(&state), input)).expect("controller"));
+        });
+}
+
 // Full request: parse, validate, decide, serialize.
 
 #[divan::bench(args = [1, 16])]

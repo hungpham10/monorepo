@@ -5,9 +5,9 @@
 //!
 //! Scope limit: the counter is a single global atomic, so the measurement runs
 //! single-threaded and records the exact allocation count, not a rate. The test asserts
-//! the count is monotonic in predicate count (16 predicates allocates strictly more
-//! than 1) and prints the table; it does not assert exact per-call numbers, which
-//! would be brittle across rustc versions.
+//! that the sync gate count is flat in predicate count (a pure sync tree allocates one
+//! root future, not one per node) and prints the table; it does not assert exact
+//! per-call numbers, which would be brittle across rustc versions.
 
 use library_restapi::{ApiError, AppState, Gate, Input, Output, parse};
 use serde::{Deserialize, Serialize};
@@ -171,7 +171,7 @@ fn gate_allocations_scaling() {
     println!("predicates | gate_allocs | hardcoded_allocs | ratio");
     println!("-----------|-------------|------------------|------");
 
-    let mut prev_gate = 0;
+    let mut prev_gate = None;
     let mut prev_hard = 0;
 
     for n in [1, 2, 4, 8, 16] {
@@ -207,14 +207,17 @@ fn gate_allocations_scaling() {
             n, gate_allocs, hard_allocs, ratio
         );
 
-        // Monotonicity: more predicates → strictly more allocs
-        assert!(
-            gate_allocs > prev_gate,
-            "gate allocs must grow with predicate count"
-        );
+        // A tree of synchronous predicates walks without allocating per node, so the
+        // count is flat in predicate count (the root future plus `parse`).
+        if let Some(prev) = prev_gate {
+            assert_eq!(
+                gate_allocs, prev,
+                "sync gate allocs must not grow with predicate count"
+            );
+        }
         assert!(hard_allocs >= prev_hard, "hardcoded allocs must not shrink");
 
-        prev_gate = gate_allocs;
+        prev_gate = Some(gate_allocs);
         prev_hard = hard_allocs;
     }
 
