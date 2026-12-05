@@ -1,0 +1,58 @@
+---
+import { graphqlFetch } from '../lib/graphql';
+import type { SiteConfig } from '../env.d.ts';
+
+// Site lấy từ Astro.locals.site (middleware theo Host) — slug quyết định tenant
+// GraphQL nào được gọi. Không hard-code tenant trong component.
+interface Props {
+  site?: SiteConfig | null;
+}
+const { site = null } = Astro.props;
+
+const defaultNavigation = [
+  { label: 'Trang chủ', url: '/' },
+  { label: 'Mèo', url: '/category/meo' },
+  { label: 'Chó', url: '/category/cho' },
+  { label: 'Kiến thức', url: '/kiến-thức' },
+  { label: 'Lazy Cat', url: '/lazy-cat' },
+];
+
+let navigation = defaultNavigation;
+
+try {
+  const query = `
+    query Navigation {
+      navigation {
+        label
+        url
+      }
+    }
+  `;
+  const res = await graphqlFetch(query, undefined, site ? { slug: site.slug } : undefined);
+  // Navigation rỗng (tenant chưa có tab `site` / bundle trống) → giữ fallback,
+  // tránh header mất hết link.
+  if (Array.isArray(res?.data?.navigation) && res.data.navigation.length > 0) {
+    navigation = res.data.navigation;
+  }
+} catch (e) {
+  navigation = defaultNavigation;
+}
+---
+
+<header class="lc-header">
+  <div class="flex items-center justify-between w-full px-4">
+    <!-- Logo theo Figma: 54×62, chứa "LAZY CAT" + "Petverse" nhỏ bên trong, không có text "Lazy Cat Petverse" đầy đủ -->
+    <a href="/" class="lc-logo mx-auto">
+      <div class="lc-logo-badge">
+        <span class="lc-logo-text-lazy">LAZY CAT</span>
+        <span class="lc-logo-text-petverse">Petverse</span>
+      </div>
+    </a>
+    <!-- Icon align-right ở bên phải -->
+    <button class="lc-header-icon">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M3 12h18M3 12l4-4M3 12l4 4" stroke="#111827" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </button>
+  </div>
+</header>

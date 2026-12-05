@@ -1,0 +1,64 @@
+---
+import '../../styles/global.css';
+import Header from '../../components/Header.astro';
+import ThemeVars from '../../components/ThemeVars.astro';
+import Footer from '../../components/Footer.astro';
+import { graphqlFetch } from '../../lib/graphql';
+import type { SiteConfig } from '../../env.d.ts';
+
+// Site theo Host (middleware); slug quyết định tenant cho API/GraphQL.
+const site = Astro.locals.site as SiteConfig | null;
+
+// Dynamic route (output: 'server') — KHÔNG khai báo getStaticPaths:
+// Astro sẽ cảnh báo và bỏ qua, và danh sách id cứng sẽ sai với dữ liệu thật.
+const { id } = Astro.params;
+
+let product: any = null;
+
+try {
+  const query = `
+    query ProductPage($id: ID!) {
+      product(id: $id) {
+        id
+        name
+        description
+        imageUrl
+        price
+        proteinPct
+        carbPct
+      }
+    }
+  `;
+  const res = await graphqlFetch(query, { id }, site ? { slug: site.slug } : undefined);
+  product = res?.data?.product || null;
+} catch (e) {
+  product = null;
+}
+---
+
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <ThemeVars site={site} />
+    <title>Chi tiết sản phẩm | {site?.brand ?? 'Lazy Cat Petverse'}</title>
+    <meta name="lc-api-base" content={site ? `/api/${site.slug}/v1` : ''} />
+  </head>
+  <body class="bg-background text-text">
+    <Header site={site} />
+    <main class="lc-page px-4 mt-4 space-y-3">
+      <div class="w-full h-48 bg-gray-50 flex items-center justify-center rounded-md">
+        <span class="text-xs text-gray-400">Ảnh sản phẩm</span>
+      </div>
+      <h1 class="text-lg font-semibold">{product?.name || 'Sản phẩm'}</h1>
+      <p class="text-base font-semibold">{product?.price || ''}</p>
+      <div class="flex items-center gap-2 text-sm text-gray-600">
+        {product?.proteinPct && <span>🥩 ĐẠM (DMB) {product.proteinPct}%</span>}
+        {product?.carbPct && <span>🌾 CARB (DMB) {product.carbPct}%</span>}
+      </div>
+      <p class="text-sm text-gray-700">{product?.description || ''}</p>
+      <button class="lc-product-card-btn max-w-[200px]">So sánh</button>
+    </main>
+    <Footer site={site} />
+  </body>
+</html>

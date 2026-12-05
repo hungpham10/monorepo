@@ -1,0 +1,46 @@
+---
+import '../../styles/global.css';
+import Header from '../../components/Header.astro';
+import ThemeVars from '../../components/ThemeVars.astro';
+import Footer from '../../components/Footer.astro';
+import ProductGrid from '../../components/ProductGrid.svelte';
+import { categoryLabels } from '../../sites/petverse/config';
+import type { SiteConfig } from '../../env.d.ts';
+
+// Slug danh mục từ URL (VD /category/meo, /category/cho)
+const { slug } = Astro.params;
+
+// Site được middleware gắn theo Host (xem src/middleware.ts)
+const site = Astro.locals.site as SiteConfig | null;
+
+// Map slug sản phẩm → URL đẹp của site này (theo tenants.toml + config)
+const apiBase = site ? `/api/${site.slug}/v1` : '';
+
+// Nhãn danh mục
+const categoryLabel = categoryLabels[slug] ?? slug;
+
+// Nếu không có site (host lạ), middleware đã trả 404 trước khi đến đây.
+---
+
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <ThemeVars site={site} />
+    <title>{categoryLabel} | {site?.brand ?? 'Lazy Cat Petverse'}</title>
+    <meta name="x-data-version" content="" />
+    <meta name="lc-api-base" content={apiBase} />
+  </head>
+  <body class="bg-background text-text">
+    <Header site={site} />
+    <main class="lc-page px-4 mt-4">
+      <h1 class="text-lg font-semibold">{categoryLabel}</h1>
+      <ProductGrid
+        client:load
+        apiBase={apiBase}
+        category={categoryLabel}
+      />
+    </main>
+    <Footer site={site} />
+  </body>
+</html>

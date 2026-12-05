@@ -1,0 +1,10 @@
+# tenants.toml — nguồn sự thật hostname → tenant (cùng format backend).
+# Đọc bởi frontend registry.ts qua env TENANTS_FILE (mặc định ./tenants.toml).
+
+[petverse]
+hosts = ["petverse.vn", "www.petverse.vn", "localhost", "127.0.0.1"]
+slug = "petverse"
+brand = "Lazy Cat Petverse"
+theme.tokens = { primary = "#f59e0b", bg = "#fff7ed" }
+sheet_id = ""          # để trống → dùng DATA_SHEET_URL/incoming; điền khi có Sheet riêng
+refresh_secret = { env = "REFRESH_SECRET_PETVERSE" }
