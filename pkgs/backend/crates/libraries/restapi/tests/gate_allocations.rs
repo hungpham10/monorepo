@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll, Waker};
 
-/// Controller type used by the hardcoded path.
+/// Handler type used by the hardcoded path.
 type Ctrl = Arc<
     dyn Fn(
             &AppState,

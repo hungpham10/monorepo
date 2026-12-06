@@ -180,5 +180,27 @@ macro_rules! define_registry {
 
             decode_data(query).map_err($crate::ParseError::from)
         }
+
+        #[doc(hidden)]
+        pub fn input_names() -> ::std::vec::Vec<&'static str> {
+            let mut names: ::std::vec::Vec<&'static str> = $crate::inventory::iter::<$entry>()
+                .map(|entry| entry.name)
+                .collect();
+            names.sort_unstable();
+            names.dedup();
+            names
+        }
+
+        #[doc(hidden)]
+        pub fn input_contains(name: &str) -> bool {
+            static TABLE: ::std::sync::OnceLock<::std::collections::HashSet<&'static str>> =
+                ::std::sync::OnceLock::new();
+            let table = TABLE.get_or_init(|| {
+                $crate::inventory::iter::<$entry>()
+                    .map(|entry| entry.name)
+                    .collect()
+            });
+            table.contains(name)
+        }
     };
 }

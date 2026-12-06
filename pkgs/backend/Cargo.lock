@@ -2595,6 +2595,7 @@ dependencies = [
  "erased-serde",
  "inventory",
  "library-typetag",
+ "macro-restapi",
  "resolver",
  "sea-orm",
  "secret",
@@ -2712,6 +2713,11 @@ dependencies = [
 [[package]]
 name = "macro-restapi"
 version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "macro-typetag"

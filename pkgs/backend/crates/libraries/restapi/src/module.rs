@@ -6,9 +6,9 @@ use actix_web::{Route as ActixRoute, http::Method, web};
 
 use crate::{ApiError, AppState, Input, Output, parse_data};
 
-/// Async controller signature. Receives shared state and the deserialized input,
+/// Async handler signature. Receives shared state and the deserialized input,
 /// returns an output or an error.
-pub type Controller = Arc<
+pub type Handler = Arc<
     dyn Fn(
             &AppState,
             Box<dyn Input>,
@@ -17,16 +17,16 @@ pub type Controller = Arc<
         + Sync,
 >;
 
-/// One conditional branch: gate + controller.
+/// One conditional branch: gate + handler.
 #[derive(Clone)]
 pub struct Branch {
     pub when: crate::Gate,
-    pub controller: Controller,
+    pub handler: Handler,
 }
 
 /// One route entry in a module.
 pub struct Route {
-    pub path: &'static str,
+    pub path: String,
     pub input: &'static str,
     pub method: Method,
     pub branches: Vec<Branch>,
@@ -34,9 +34,9 @@ pub struct Route {
 
 impl Route {
     /// Create a new route with the given path, input type name, and HTTP method.
-    pub fn new(path: &'static str, input: &'static str, method: Method) -> Self {
+    pub fn new(path: impl Into<String>, input: &'static str, method: Method) -> Self {
         Self {
-            path,
+            path: path.into(),
             input,
             method,
             branches: Vec::new(),
@@ -44,31 +44,31 @@ impl Route {
     }
 
     /// Add a conditional branch. Branches are evaluated in order; the first
-    /// whose gate returns `true` runs its controller. Append a default branch
+    /// whose gate returns `true` runs its handler. Append a default branch
     /// with `Gate::Always(true)` to catch unmatched requests.
-    pub fn branch(mut self, when: crate::Gate, controller: Controller) -> Self {
-        self.branches.push(Branch { when, controller });
+    pub fn branch(mut self, when: crate::Gate, handler: Handler) -> Self {
+        self.branches.push(Branch { when, handler });
         self
     }
 
     /// Convenience: add a default branch that always runs.
-    pub fn default_branch(self, controller: Controller) -> Self {
-        self.branch(crate::Gate::Always(true), controller)
+    pub fn default_branch(self, handler: Handler) -> Self {
+        self.branch(crate::Gate::Always(true), handler)
     }
 }
 
 /// Groups related routes and exposes a `Configure` closure for `serve`.
 pub struct Module {
     #[allow(dead_code)]
-    name: &'static str,
+    name: String,
     routes: Vec<Route>,
 }
 
 impl Module {
     /// Create a new module with a logical name (used for logging/debugging).
-    pub fn new(name: &'static str) -> Self {
+    pub fn new(name: impl Into<String>) -> Self {
         Self {
-            name,
+            name: name.into(),
             routes: Vec::new(),
         }
     }
@@ -129,7 +129,7 @@ impl Module {
                             };
 
                             if matched {
-                                output = Some((branch.controller)(&state, input).await?);
+                                output = Some((branch.handler)(&state, input).await?);
                                 break;
                             }
                         }
@@ -148,7 +148,7 @@ impl Module {
                     }
                 };
 
-                cfg.route(route.path, ActixRoute::new().method(method).to(handler));
+                cfg.route(route.path.as_str(), ActixRoute::new().method(method).to(handler));
             }
         })
     }

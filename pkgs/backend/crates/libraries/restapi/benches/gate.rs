@@ -23,7 +23,7 @@ use std::pin::{Pin, pin};
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
-/// Controller type used by the hardcoded variants.
+/// Handler type used by the hardcoded variants.
 type Ctrl = Arc<
     dyn Fn(
             &AppState,
@@ -258,7 +258,7 @@ fn predicates_gate(bencher: divan::Bencher, n: usize) {
             let input = parse_data("BenchUser", &body).expect("parse_data");
             let verdict = ready(gate.eval(divan::black_box(&state), input.as_ref())).expect("eval");
             assert!(verdict, "predicates_gate requires a matching gate");
-            divan::black_box(ready(ctrl(&state, input)).expect("controller"));
+            divan::black_box(ready(ctrl(&state, input)).expect("handler"));
         });
 }
 
@@ -272,7 +272,7 @@ fn predicates_hardcoded(bencher: divan::Bencher, n: usize) {
         .counter(divan::counter::ItemsCount::new(n))
         .bench(|| {
             let input = parse_data("BenchUser", &body).expect("parse_data");
-            divan::black_box(ready(ctrl(divan::black_box(&state), input)).expect("controller"));
+            divan::black_box(ready(ctrl(divan::black_box(&state), input)).expect("handler"));
         });
 }
 
@@ -291,7 +291,7 @@ fn branches_gate(bencher: divan::Bencher, n: usize) {
             let input = parse_data("BenchUser", &body).expect("parse_data");
             let verdict = ready(gate.eval(divan::black_box(&state), input.as_ref())).expect("eval");
             assert!(verdict, "branches_gate requires the last branch to match");
-            divan::black_box(ready(ctrl(&state, input)).expect("controller"));
+            divan::black_box(ready(ctrl(&state, input)).expect("handler"));
         });
 }
 
@@ -305,7 +305,7 @@ fn branches_hardcoded(bencher: divan::Bencher, n: usize) {
         .counter(divan::counter::ItemsCount::new(n))
         .bench(|| {
             let input = parse_data("BenchUser", &body).expect("parse_data");
-            divan::black_box(ready(ctrl(divan::black_box(&state), input)).expect("controller"));
+            divan::black_box(ready(ctrl(divan::black_box(&state), input)).expect("handler"));
         });
 }
 
@@ -325,7 +325,7 @@ fn depth_gate(bencher: divan::Bencher, depth: usize) {
             divan::black_box(
                 ready(gate.eval(divan::black_box(&state), input.as_ref())).expect("eval"),
             );
-            divan::black_box(ready(ctrl(&state, input)).expect("controller"));
+            divan::black_box(ready(ctrl(&state, input)).expect("handler"));
         });
 }
 
@@ -339,7 +339,7 @@ fn depth_hardcoded(bencher: divan::Bencher, depth: usize) {
         .counter(divan::counter::ItemsCount::new(depth))
         .bench(|| {
             let input = parse_data("BenchUser", &body).expect("parse_data");
-            divan::black_box(ready(ctrl(divan::black_box(&state), input)).expect("controller"));
+            divan::black_box(ready(ctrl(divan::black_box(&state), input)).expect("handler"));
         });
 }
 
@@ -382,7 +382,7 @@ fn shape(bencher: divan::Bencher, gate: Gate, ctrl: Ctrl) {
             divan::black_box(
                 ready(gate.eval(divan::black_box(&state), input.as_ref())).expect("eval"),
             );
-            divan::black_box(ready(ctrl(&state, input)).expect("controller"));
+            divan::black_box(ready(ctrl(&state, input)).expect("handler"));
         });
 }
 
@@ -451,7 +451,7 @@ fn shared_predicate_gate(bencher: divan::Bencher, n: usize) {
                     break;
                 }
             }
-            divan::black_box(ready(ctrl(&state, input)).expect("controller"));
+            divan::black_box(ready(ctrl(&state, input)).expect("handler"));
         });
 }
 
@@ -473,7 +473,7 @@ fn shared_predicate_gate_unmemoised(bencher: divan::Bencher, n: usize) {
                     break;
                 }
             }
-            divan::black_box(ready(ctrl(&state, input)).expect("controller"));
+            divan::black_box(ready(ctrl(&state, input)).expect("handler"));
         });
 }
 
@@ -487,7 +487,7 @@ fn shared_predicate_hardcoded(bencher: divan::Bencher, n: usize) {
         .counter(divan::counter::ItemsCount::new(n as u64))
         .bench(|| {
             let input = parse_data("BenchUser", &body).expect("parse_data");
-            divan::black_box(ready(ctrl(divan::black_box(&state), input)).expect("controller"));
+            divan::black_box(ready(ctrl(divan::black_box(&state), input)).expect("handler"));
         });
 }
 
@@ -507,7 +507,7 @@ fn request_gate(bencher: divan::Bencher, n: usize) {
             input.check().expect("check");
             let verdict = ready(gate.eval(divan::black_box(&state), input.as_ref())).expect("eval");
             assert!(verdict, "request_gate requires a matching gate");
-            let output = ready(ctrl(&state, input)).expect("controller");
+            let output = ready(ctrl(&state, input)).expect("handler");
             to_json(output.as_ref()).expect("serialize");
         });
 }
@@ -523,7 +523,7 @@ fn request_hardcoded(bencher: divan::Bencher, n: usize) {
         .bench(|| {
             let input = parse_data("BenchUser", &body).expect("parse_data");
             input.check().expect("check");
-            let output = ready(ctrl(divan::black_box(&state), input)).expect("controller");
+            let output = ready(ctrl(divan::black_box(&state), input)).expect("handler");
             to_json(output.as_ref()).expect("serialize");
         });
 }

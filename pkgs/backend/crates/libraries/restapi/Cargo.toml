@@ -6,6 +6,7 @@ edition = "2024"
 [dev-dependencies]
 divan = "0.1.21"
 library-typetag = { path = "../typetag" }
+serde = { workspace = true, features = ["derive"] }
 
 [[bench]]
 name = "parse"
@@ -37,3 +38,4 @@ serde_yaml = { workspace = true }
 typetag = { workspace = true }
 inventory = { workspace = true }
 erased-serde = { workspace = true }
+macro-restapi = { path = "../../macros/restapi" }

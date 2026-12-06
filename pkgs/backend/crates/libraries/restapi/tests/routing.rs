@@ -95,7 +95,7 @@ struct UserFallback {
 
 impl Output for UserFallback {}
 
-fn user_controller() -> library_restapi::Controller {
+fn user_handler() -> library_restapi::Handler {
     Arc::new(|_state, _input| {
         Box::pin(async {
             Ok(Box::new(UserCreated {
@@ -106,7 +106,7 @@ fn user_controller() -> library_restapi::Controller {
     })
 }
 
-fn admin_controller() -> library_restapi::Controller {
+fn admin_handler() -> library_restapi::Handler {
     Arc::new(|_state, _input| {
         Box::pin(async {
             Ok(Box::new(AdminCreated {
@@ -162,7 +162,7 @@ impl Input for StatusInput {
     }
 }
 
-fn status_controller() -> library_restapi::Controller {
+fn status_handler() -> library_restapi::Handler {
     Arc::new(|_state, input| {
         let status = library_restapi::downcast::<StatusInput>(input.as_ref())
             .expect("downcast")
@@ -193,9 +193,9 @@ fn make_module() -> Module {
             Route::new("/users", "CreateUser", Method::POST)
                 .branch(
                     Gate::test(|_state, input: &CreateUser| Ok(input.name == "admin")),
-                    admin_controller(),
+                    admin_handler(),
                 )
-                .default_branch(user_controller()),
+                .default_branch(user_handler()),
         )
         .route(
             Route::new("/admin", "admin.flag", Method::POST)
@@ -229,7 +229,7 @@ fn make_module() -> Module {
             }),
         ))
         .route(
-            Route::new("/status", "status.input", Method::POST).default_branch(status_controller()),
+            Route::new("/status", "status.input", Method::POST).default_branch(status_handler()),
         )
 }
 
@@ -537,7 +537,7 @@ async fn validation_runs_before_gates() {
 async fn unmatched_route_returns_forbidden() {
     let module = Module::new("test").route(
         Route::new("/closed", "CreateUser", Method::POST)
-            .branch(Gate::Always(false), user_controller()),
+            .branch(Gate::Always(false), user_handler()),
     );
     let configure = module.configure();
     let app = test::init_service(
@@ -559,16 +559,16 @@ async fn unmatched_route_returns_forbidden() {
 }
 
 #[actix_web::test]
-async fn gate_error_skips_controller() {
+async fn gate_error_skips_handler() {
     let module = Module::new("test").route(
         Route::new("/broken", "CreateUser", Method::POST)
             .branch(
                 Gate::test(|_state, _input: &CreateUser| {
                     Err(library_restapi::ApiError::internal("boom"))
                 }),
-                user_controller(),
+                user_handler(),
             )
-            .default_branch(admin_controller()),
+            .default_branch(admin_handler()),
     );
     let configure = module.configure();
     let app = test::init_service(
@@ -595,15 +595,15 @@ async fn nested_if_else_flat() {
     let abc = Gate::test(|_state, input: &CreateUser| Ok(input.name == "root"));
     let xyz = Gate::test(|_state, input: &CreateUser| Ok(input.email.contains("member")));
 
-    let do_a = admin_controller();
-    let do_b: library_restapi::Controller = Arc::new(|_state, _input| {
+    let do_a = admin_handler();
+    let do_b: library_restapi::Handler = Arc::new(|_state, _input| {
         Box::pin(async {
             Ok(Box::new(AdminInternal {
                 role: "member".into(),
             }) as Box<dyn Output>)
         })
     });
-    let do_c = user_controller();
+    let do_c = user_handler();
 
     let module = Module::new("test").route(
         Route::new("/nested", "CreateUser", Method::POST)
@@ -657,13 +657,13 @@ async fn nested_if_else_flat() {
 }
 
 #[actix_web::test]
-async fn nested_inside_controller() {
+async fn nested_inside_handler() {
     // The outer branch dispatches to do_a_or_b, which contains the inner if/else.
     // This keeps the inner decision out of the route table and avoids evaluating
     // abc twice.
     let abc = Gate::test(|_state, input: &CreateUser| Ok(input.name == "root"));
 
-    let do_a_or_b: library_restapi::Controller = Arc::new(|_state, input| {
+    let do_a_or_b: library_restapi::Handler = Arc::new(|_state, input| {
         let user = library_restapi::downcast::<CreateUser>(input.as_ref()).expect("downcast");
         let role = if user.email.contains("member") {
             "member".into()
@@ -674,7 +674,7 @@ async fn nested_inside_controller() {
             Ok(Box::new(AdminInternal { role }) as Box<dyn Output>)
         })
     });
-    let do_c = user_controller();
+    let do_c = user_handler();
 
     let module = Module::new("test").route(
         Route::new("/nested-ctrl", "CreateUser", Method::POST)
@@ -737,9 +737,9 @@ async fn shared_predicate_evaluated_once() {
     });
     let xyz = Gate::test(|_state, input: &CreateUser| Ok(input.email.contains("member")));
 
-    let do_a = admin_controller();
-    let do_b = user_controller();
-    let do_c: library_restapi::Controller = Arc::new(|_state, _input| {
+    let do_a = admin_handler();
+    let do_b = user_handler();
+    let do_c: library_restapi::Handler = Arc::new(|_state, _input| {
         Box::pin(async {
             Ok(Box::new(AdminInternal {
                 role: "fallback".into(),
@@ -808,9 +808,9 @@ async fn shared_sync_predicate_runs_per_branch() {
 
     let module = Module::new("test").route(
         Route::new("/shared-sync", "CreateUser", Method::POST)
-            .branch(Gate::all(vec![abc.clone(), xyz]), admin_controller())
-            .branch(Gate::all(vec![abc.clone(), Gate::Always(false)]), user_controller())
-            .branch(Gate::not(abc), user_controller()),
+            .branch(Gate::all(vec![abc.clone(), xyz]), admin_handler())
+            .branch(Gate::all(vec![abc.clone(), Gate::Always(false)]), user_handler())
+            .branch(Gate::not(abc), user_handler()),
     );
     let configure = module.configure();
     let app = test::init_service(

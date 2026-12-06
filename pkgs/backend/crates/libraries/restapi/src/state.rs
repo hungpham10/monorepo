@@ -1,5 +1,7 @@
+use std::any::{Any, TypeId};
+use std::collections::HashMap;
 use std::io::Error;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use resolver::Resolver;
 use sea_orm::DatabaseConnection;
@@ -9,6 +11,7 @@ use secret::Secret;
 pub struct AppState {
     secret: Arc<Secret>,
     resolver: Option<Arc<Resolver>>,
+    extensions: Arc<RwLock<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>>,
 }
 
 impl AppState {
@@ -19,6 +22,7 @@ impl AppState {
         Ok(Self {
             secret,
             resolver: Some(resolver),
+            extensions: Arc::new(RwLock::new(HashMap::new())),
         })
     }
 
@@ -30,6 +34,7 @@ impl AppState {
         Self {
             secret: Arc::new(Secret::stateless()),
             resolver: None,
+            extensions: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 
@@ -42,5 +47,60 @@ impl AppState {
             .as_ref()
             .expect("AppState has no database backend")
             .database(tenant_id)
+    }
+
+    pub fn insert<T: Send + Sync + 'static>(&self, value: Arc<T>) -> Option<Arc<T>> {
+        let mut map = self
+            .extensions
+            .write()
+            .expect("AppState extensions poisoned");
+        map.insert(TypeId::of::<T>(), value)
+            .and_then(|old| old.downcast::<T>().ok())
+    }
+
+    pub fn extension<T: Send + Sync + 'static>(&self) -> Option<Arc<T>> {
+        let map = self
+            .extensions
+            .read()
+            .expect("AppState extensions poisoned");
+        map.get(&TypeId::of::<T>())
+            .cloned()
+            .and_then(|value| value.downcast::<T>().ok())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug, PartialEq)]
+    struct Counter(u32);
+
+    #[test]
+    fn extensions_roundtrip_and_replace() {
+        let state = AppState::stateless();
+        assert!(state.extension::<Counter>().is_none());
+
+        let first = Arc::new(Counter(1));
+        assert!(state.insert(first.clone()).is_none());
+        assert_eq!(state.extension::<Counter>().as_deref(), Some(&Counter(1)));
+
+        let second = Arc::new(Counter(2));
+        let old = state.insert(second.clone()).expect("previous value");
+        assert_eq!(old.as_ref(), &Counter(1));
+        assert_eq!(state.extension::<Counter>().as_deref(), Some(&Counter(2)));
+    }
+
+    #[test]
+    fn extensions_wrong_type_is_none_and_clone_shares() {
+        let state = AppState::stateless();
+        state.insert(Arc::new(Counter(7)));
+
+        assert!(state.extension::<String>().is_none());
+
+        let clone = state.clone();
+        assert_eq!(clone.extension::<Counter>().as_deref(), Some(&Counter(7)));
+        clone.insert(Arc::new(Counter(9)));
+        assert_eq!(state.extension::<Counter>().as_deref(), Some(&Counter(9)));
     }
 }

@@ -46,6 +46,18 @@ fn parses_by_config_name() {
 }
 
 #[test]
+fn introspection_lists_registered_inputs() {
+    let names = library_restapi::input_names();
+    assert!(names.contains(&"CreateUser"));
+    assert!(names.contains(&"order.create"));
+    let mut sorted = names.clone();
+    sorted.sort_unstable();
+    assert_eq!(names, sorted);
+    assert!(library_restapi::input_contains("CreateUser"));
+    assert!(!library_restapi::input_contains("Nope"));
+}
+
+#[test]
 fn rejects_unknown_name() {
     let error = parse_data("Nope", br#"{"name":"ada"}"#)
         .err()
