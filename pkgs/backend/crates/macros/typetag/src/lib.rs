@@ -49,7 +49,7 @@ pub fn register(args: TokenStream, input: TokenStream) -> TokenStream {
 
         library_typetag::__private::inventory::submit! {
             <dyn #trait_path>::typetag_register_input(#name, {
-                fn decode(
+                fn decode_data(
                     bytes: &[u8],
                 ) -> ::core::result::Result<
                     ::std::boxed::Box<dyn #trait_path>,
@@ -59,7 +59,19 @@ pub fn register(args: TokenStream, input: TokenStream) -> TokenStream {
                         library_typetag::__private::serde_json::from_slice(bytes)?;
                     ::core::result::Result::Ok(::std::boxed::Box::new(value))
                 }
-                decode
+                decode_data
+            }, {
+                fn decode_query(
+                    query: &[u8],
+                ) -> ::core::result::Result<
+                    ::std::boxed::Box<dyn #trait_path>,
+                    library_typetag::__private::serde_urlencoded::de::Error,
+                > {
+                    let value: #self_ty =
+                        library_typetag::__private::serde_urlencoded::from_bytes(query)?;
+                    ::core::result::Result::Ok(::std::boxed::Box::new(value))
+                }
+                decode_query
             })
         }
     }

@@ -40,11 +40,21 @@ local function prepare_auth()
     return config, opts, session_opts
 end
 
--- Publish identity through nginx variables (set in server block, read by locations)
+-- Publish identity through nginx variables (set in server block, read by locations).
+-- Roles come from the user's actual claim (required_claim, default "roles"),
+-- never from config.required_roles (that is the allowlist, not the user's roles).
+local function user_roles_from_claim(id_token, config)
+    local raw = id_token[config.required_claim or "roles"]
+    if not raw then return "" end
+    if type(raw) == "string" then return raw end
+    if type(raw) == "table" then return table.concat(raw, ",") end
+    return ""
+end
+
 local function publish_identity(id_token, user, config)
     ngx.var.lc_user_id = id_token.sub or ""
     ngx.var.lc_user_email = user and user.email or ""
-    ngx.var.lc_user_roles = config.required_roles and table.concat(config.required_roles, ",") or ""
+    ngx.var.lc_user_roles = user_roles_from_claim(id_token, config)
     ngx.var.lc_tenant_slug = config.id and tostring(config.id) or ""
 end
 

@@ -2613,6 +2613,7 @@ dependencies = [
  "macro-typetag",
  "serde",
  "serde_json",
+ "serde_urlencoded",
  "typetag",
 ]
 

@@ -9,6 +9,10 @@ use library_typetag::ParseError;
 pub struct ApiError {
     pub status: actix_web::http::StatusCode,
     pub message: String,
+    pub headers: Vec<(
+        actix_web::http::header::HeaderName,
+        actix_web::http::header::HeaderValue,
+    )>,
 }
 
 impl fmt::Display for ApiError {
@@ -29,9 +33,12 @@ impl ResponseError for ApiError {
     }
 
     fn error_response(&self) -> actix_web::HttpResponse {
-        actix_web::HttpResponse::build(self.status)
-            .content_type("application/json")
-            .json(serde_json::json!({ "error": self.message }))
+        let mut builder = actix_web::HttpResponse::build(self.status);
+        builder.content_type("application/json");
+        for (name, value) in &self.headers {
+            builder.insert_header((name.clone(), value.clone()));
+        }
+        builder.json(serde_json::json!({ "error": self.message }))
     }
 }
 
@@ -40,6 +47,24 @@ impl ApiError {
         Self {
             status,
             message: message.into(),
+            headers: Vec::new(),
+        }
+    }
+
+    pub fn with_header(
+        mut self,
+        name: actix_web::http::header::HeaderName,
+        value: actix_web::http::header::HeaderValue,
+    ) -> Self {
+        self.headers.push((name, value));
+        self
+    }
+
+    pub fn retry_after(self, seconds: u64) -> Self {
+        let value = actix_web::http::header::HeaderValue::from_str(&seconds.to_string());
+        match value {
+            Ok(value) => self.with_header(actix_web::http::header::RETRY_AFTER, value),
+            Err(_) => self,
         }
     }
 
@@ -59,6 +84,18 @@ impl ApiError {
         Self::new(actix_web::http::StatusCode::FORBIDDEN, message)
     }
 
+    pub fn unauthorized(message: impl Into<String>) -> Self {
+        Self::new(actix_web::http::StatusCode::UNAUTHORIZED, message)
+    }
+
+    pub fn too_many_requests(message: impl Into<String>) -> Self {
+        Self::new(actix_web::http::StatusCode::TOO_MANY_REQUESTS, message)
+    }
+
+    pub fn service_unavailable(message: impl Into<String>) -> Self {
+        Self::new(actix_web::http::StatusCode::SERVICE_UNAVAILABLE, message)
+    }
+
     pub fn internal(message: impl Into<String>) -> Self {
         Self::new(actix_web::http::StatusCode::INTERNAL_SERVER_ERROR, message)
     }
@@ -71,6 +108,7 @@ impl From<ParseError> for ApiError {
                 ApiError::bad_request(format!("unknown input type: {name}"))
             }
             ParseError::SerdeJson(error) => ApiError::bad_request(error.to_string()),
+            ParseError::SerdeQuery(error) => ApiError::bad_request(error.to_string()),
         }
     }
 }

@@ -1,4 +1,4 @@
-use library_restapi::{Input, ParseError, parse};
+use library_restapi::{Input, ParseError, parse_data};
 
 #[derive(Debug, serde::Deserialize)]
 #[allow(dead_code)]
@@ -26,6 +26,10 @@ struct CreateOrder {
 
 #[library_typetag::register(name = "order.create")]
 impl Input for CreateOrder {
+    fn check(&self) -> Result<(), Vec<library_restapi::FieldError>> {
+        Ok(())
+    }
+
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
@@ -33,17 +37,17 @@ impl Input for CreateOrder {
 
 #[test]
 fn parses_by_config_name() {
-    let user = parse("CreateUser", br#"{"name":"ada","email":"ada@example.com"}"#)
+    let user = parse_data("CreateUser", br#"{"name":"ada","email":"ada@example.com"}"#)
         .expect("registered name resolves");
     assert!(user.check().is_ok());
 
-    let order = parse("order.create", br#"{"id":7}"#).expect("explicit name resolves");
+    let order = parse_data("order.create", br#"{"id":7}"#).expect("explicit name resolves");
     assert!(order.check().is_ok());
 }
 
 #[test]
 fn rejects_unknown_name() {
-    let error = parse("Nope", br#"{"name":"ada"}"#)
+    let error = parse_data("Nope", br#"{"name":"ada"}"#)
         .err()
         .expect("must fail");
     assert!(matches!(error, ParseError::UnknownType(name) if name == "Nope"));
@@ -51,7 +55,7 @@ fn rejects_unknown_name() {
 
 #[test]
 fn rejects_bad_body_without_tag() {
-    let error = parse("CreateUser", br#"{"name":"ada"}"#)
+    let error = parse_data("CreateUser", br#"{"name":"ada"}"#)
         .err()
         .expect("missing field");
     assert!(matches!(error, ParseError::SerdeJson(_)));
@@ -61,7 +65,7 @@ fn rejects_bad_body_without_tag() {
 #[test]
 fn body_has_no_type_field() {
     // The config name selects the type; the payload stays untagged.
-    let user = parse("CreateUser", br#"{"name":"ada","email":"ada@example.com"}"#)
+    let user = parse_data("CreateUser", br#"{"name":"ada","email":"ada@example.com"}"#)
         .expect("untagged body parses");
     assert!(matches!(user, _));
 }

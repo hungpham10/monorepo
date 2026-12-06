@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use actix_web::{App, http::Method, test, web};
-use library_restapi::{Gate, Input, Module, Output, Route, parse};
+use library_restapi::{Gate, Input, Module, Output, Route, parse_data};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -117,6 +117,76 @@ fn admin_controller() -> library_restapi::Controller {
     })
 }
 
+#[derive(Debug, Deserialize, Serialize)]
+struct QueryUser {
+    name: String,
+    email: String,
+}
+
+#[library_typetag::register(name = "query.user")]
+impl Input for QueryUser {
+    fn check(&self) -> Result<(), Vec<library_restapi::FieldError>> {
+        if self.name.trim().is_empty() {
+            return Err(vec![library_restapi::FieldError {
+                field: "name",
+                message: "required",
+            }]);
+        }
+        if !self.email.contains('@') {
+            return Err(vec![library_restapi::FieldError {
+                field: "email",
+                message: "invalid",
+            }]);
+        }
+        Ok(())
+    }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct StatusInput {
+    status: u16,
+}
+
+#[library_typetag::register(name = "status.input")]
+impl Input for StatusInput {
+    fn check(&self) -> Result<(), Vec<library_restapi::FieldError>> {
+        Ok(())
+    }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
+
+fn status_controller() -> library_restapi::Controller {
+    Arc::new(|_state, input| {
+        let status = library_restapi::downcast::<StatusInput>(input.as_ref())
+            .expect("downcast")
+            .status;
+        Box::pin(async move {
+            let error = match status {
+                400 => library_restapi::ApiError::bad_request("bad"),
+                401 => library_restapi::ApiError::unauthorized("no").with_header(
+                    actix_web::http::header::WWW_AUTHENTICATE,
+                    actix_web::http::header::HeaderValue::from_static("Basic"),
+                ),
+                403 => library_restapi::ApiError::forbidden("no"),
+                404 => library_restapi::ApiError::not_found("no"),
+                422 => library_restapi::ApiError::validation("field: message"),
+                429 => library_restapi::ApiError::too_many_requests("slow").retry_after(30),
+                500 => library_restapi::ApiError::internal("boom"),
+                503 => library_restapi::ApiError::service_unavailable("down").retry_after(30),
+                _ => library_restapi::ApiError::bad_request("unknown status"),
+            };
+            Err(error)
+        })
+    })
+}
+
 fn make_module() -> Module {
     Module::new("test")
         .route(
@@ -149,12 +219,128 @@ fn make_module() -> Module {
                     })
                 })),
         )
+        .route(Route::new("/query", "query.user", Method::GET).default_branch(
+            Arc::new(|_state, input| {
+                let user = library_restapi::downcast::<QueryUser>(input.as_ref()).expect("downcast");
+                let name = user.name.clone();
+                Box::pin(async move {
+                    Ok(Box::new(UserCreated { id: 5, name }) as Box<dyn Output>)
+                })
+            }),
+        ))
+        .route(
+            Route::new("/status", "status.input", Method::POST).default_branch(status_controller()),
+        )
+}
+
+#[actix_web::test]
+async fn error_status_matrix_and_headers() {
+    let module = make_module();
+    let configure = module.configure();
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(library_restapi::AppState::stateless()))
+            .configure(move |cfg| configure(cfg)),
+    )
+    .await;
+
+    for (status, expected) in [
+        (400u16, 400u16),
+        (401, 401),
+        (403, 403),
+        (404, 404),
+        (422, 422),
+        (429, 429),
+        (500, 500),
+        (503, 503),
+    ] {
+        let request = test::TestRequest::post()
+            .uri("/status")
+            .set_json(serde_json::json!({"status": status}))
+            .to_request();
+        let response = test::call_service(&app, request).await;
+        assert_eq!(response.status().as_u16(), expected, "status {status}");
+        let body: ErrorBody = test::read_body_json(response).await;
+        assert!(!body.error.is_empty(), "status {status} body");
+    }
+
+    let unauthorized = test::TestRequest::post()
+        .uri("/status")
+        .set_json(serde_json::json!({"status": 401}))
+        .to_request();
+    let response = test::call_service(&app, unauthorized).await;
+    assert_eq!(
+        response
+            .headers()
+            .get(actix_web::http::header::WWW_AUTHENTICATE)
+            .and_then(|v| v.to_str().ok()),
+        Some("Basic")
+    );
+
+    let too_many = test::TestRequest::post()
+        .uri("/status")
+        .set_json(serde_json::json!({"status": 429}))
+        .to_request();
+    let response = test::call_service(&app, too_many).await;
+    assert_eq!(
+        response
+            .headers()
+            .get(actix_web::http::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok()),
+        Some("30")
+    );
+
+    let unavailable = test::TestRequest::post()
+        .uri("/status")
+        .set_json(serde_json::json!({"status": 503}))
+        .to_request();
+    let response = test::call_service(&app, unavailable).await;
+    assert_eq!(response.status(), 503);
+    assert_eq!(
+        response
+            .headers()
+            .get(actix_web::http::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok()),
+        Some("30")
+    );
+    assert!(
+        response
+            .headers()
+            .get(actix_web::http::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v.contains("application/json"))
+            .unwrap_or(false)
+    );
+}
+
+#[actix_web::test]
+async fn query_string_decodes_for_get() {
+    let module = make_module();
+    let configure = module.configure();
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(library_restapi::AppState::stateless()))
+            .configure(move |cfg| configure(cfg)),
+    )
+    .await;
+
+    let ok = test::TestRequest::get()
+        .uri("/query?name=ada&email=ada%40example.com")
+        .to_request();
+    let body: UserCreated = test::read_body_json(test::call_service(&app, ok).await).await;
+    assert_eq!(body.name, "ada");
+
+    let missing = test::TestRequest::get()
+        .uri("/query?name=ada")
+        .to_request();
+    let response = test::call_service(&app, missing).await;
+    assert_eq!(response.status(), 400);
 }
 
 #[actix_web::test]
 async fn gate_always() {
     let state = library_restapi::AppState::stateless();
-    let input = parse("CreateUser", br#"{"name":"x","email":"x@y.z"}"#).expect("parse");
+    let input = parse_data("CreateUser", br#"{"name":"x","email":"x@y.z"}"#).expect("parse_data");
 
     assert!(
         Gate::Always(true)
@@ -173,7 +359,7 @@ async fn gate_always() {
 #[actix_web::test]
 async fn gate_all_short_circuits() {
     let state = library_restapi::AppState::stateless();
-    let input = parse("CreateUser", br#"{"name":"x","email":"x@y.z"}"#).expect("parse");
+    let input = parse_data("CreateUser", br#"{"name":"x","email":"x@y.z"}"#).expect("parse_data");
 
     let gate = Gate::All(vec![
         Gate::test(|_state, _input: &CreateUser| Ok(false)),
@@ -186,7 +372,7 @@ async fn gate_all_short_circuits() {
 #[actix_web::test]
 async fn gate_any_short_circuits() {
     let state = library_restapi::AppState::stateless();
-    let input = parse("CreateUser", br#"{"name":"x","email":"x@y.z"}"#).expect("parse");
+    let input = parse_data("CreateUser", br#"{"name":"x","email":"x@y.z"}"#).expect("parse_data");
 
     let gate = Gate::Any(vec![
         Gate::test(|_state, _input: &CreateUser| Ok(true)),
@@ -199,7 +385,7 @@ async fn gate_any_short_circuits() {
 #[actix_web::test]
 async fn gate_not_and_xor() {
     let state = library_restapi::AppState::stateless();
-    let input = parse("CreateUser", br#"{"name":"x","email":"x@y.z"}"#).expect("parse");
+    let input = parse_data("CreateUser", br#"{"name":"x","email":"x@y.z"}"#).expect("parse_data");
 
     let not = Gate::Not(Box::new(Gate::Always(false)));
     assert!(not.eval(&state, input.as_ref()).await.expect("eval"));
@@ -214,7 +400,7 @@ async fn gate_not_and_xor() {
 #[actix_web::test]
 async fn gate_types_must_match_input() {
     let state = library_restapi::AppState::stateless();
-    let input = parse("CreateUser", br#"{"name":"x","email":"x@y.z"}"#).expect("parse");
+    let input = parse_data("CreateUser", br#"{"name":"x","email":"x@y.z"}"#).expect("parse_data");
 
     let gate = Gate::test(|_state, _input: &AdminFlag| Ok(true));
     let error = gate
@@ -228,7 +414,7 @@ async fn gate_types_must_match_input() {
 #[actix_web::test]
 async fn mixed_sync_async_short_circuits() {
     let state = library_restapi::AppState::stateless();
-    let input = parse("CreateUser", br#"{"name":"x","email":"x@y.z"}"#).expect("parse");
+    let input = parse_data("CreateUser", br#"{"name":"x","email":"x@y.z"}"#).expect("parse_data");
 
     let gate = Gate::all(vec![
         Gate::test(|_state, _input: &CreateUser| Ok(false)),
@@ -243,7 +429,7 @@ async fn mixed_sync_async_short_circuits() {
 #[actix_web::test]
 async fn mixed_tree_memoises_async_leaf_across_branches() {
     let state = library_restapi::AppState::stateless();
-    let input = parse("CreateUser", br#"{"name":"x","email":"x@y.z"}"#).expect("parse");
+    let input = parse_data("CreateUser", br#"{"name":"x","email":"x@y.z"}"#).expect("parse_data");
 
     let calls = Arc::new(AtomicUsize::new(0));
     let calls_for_gate = calls.clone();

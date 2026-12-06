@@ -56,4 +56,36 @@ function _M.get_tenant_config(host, oidc_name)
     return internal_call(host, path)
 end
 
+-- GraphQL edge gate: allow only remote_addr inside INTERNAL_GRAPHQL_ALLOW_CIDRS.
+--
+-- TODO: implement real CIDR matching (or vendor resty.iputils). Until then this
+-- matches an entry only when it is the exact address or an exact-host /32 or
+-- /128 (e.g. "127.0.0.1", "127.0.0.1/32", "::1/128"); broader ranges such as
+-- "10.0.0.0/8" do not match yet.
+local function ip_allowed(remote, allowlist)
+    if not remote or not allowlist or allowlist == "" then
+        return false
+    end
+    for entry in allowlist:gmatch("[^,%s]+") do
+        -- TODO: replace with CIDR matching. Current behaviour only matches when
+        -- the address equals the entry (a /32 or /128 also reduces to this).
+        local base = entry:match("^([^/]+)")
+        if base == remote then
+            return true
+        end
+    end
+    return false
+end
+
+-- Called from access_by_lua_block for /api/<slug>/graphql.
+-- Non-allowlisted callers get 404 (not 403) so the endpoint stays hidden.
+function _M.graphql_gate()
+    local allowlist = os.getenv("INTERNAL_GRAPHQL_ALLOW_CIDRS")
+    local remote = ngx.var.remote_addr
+    if not ip_allowed(remote, allowlist) then
+        ngx.log(ngx.WARN, "[graphql] denied remote_addr=", remote or "nil")
+        ngx.exit(404)
+    end
+end
+
 return _M

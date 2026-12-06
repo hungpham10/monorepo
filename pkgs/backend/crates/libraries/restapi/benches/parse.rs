@@ -4,9 +4,9 @@
 //! fastest/slowest/median/mean per case; the per-case spread is the reliability signal
 //! that the old CV table reported explicitly.
 //!
-//! Run with `cargo bench -p library-restapi --bench parse`.
+//! Run with `cargo bench -p library-restapi --bench parse_data`.
 
-use library_restapi::{Input, parse};
+use library_restapi::{Input, parse_data};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::hint::black_box;
@@ -71,7 +71,7 @@ fn decode_table() -> HashMap<&'static str, Decode> {
 #[divan::bench]
 fn small_inventory_parse(bencher: divan::Bencher) {
     let bytes = serde_json::to_vec(&body()).expect("serialize");
-    bencher.bench(|| black_box(parse(black_box("CreateUser"), black_box(&bytes)).expect("parse")));
+    bencher.bench(|| black_box(parse_data(black_box("CreateUser"), black_box(&bytes)).expect("parse_data")));
 }
 
 #[divan::bench]
@@ -108,7 +108,7 @@ fn large_inventory_parse(bencher: divan::Bencher, extra: usize) {
     let bytes = serde_json::to_vec(&body_padded(extra)).expect("serialize");
     bencher
         .counter(divan::counter::BytesCount::of_slice(&bytes))
-        .bench(|| black_box(parse(black_box("CreateUser"), black_box(&bytes)).expect("parse")));
+        .bench(|| black_box(parse_data(black_box("CreateUser"), black_box(&bytes)).expect("parse_data")));
 }
 
 #[divan::bench(args = [32, 64, 128, 256, 512, 1024])]

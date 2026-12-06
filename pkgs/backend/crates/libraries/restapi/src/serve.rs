@@ -15,7 +15,11 @@ async fn health() -> HttpResponse {
 }
 
 #[actix_web::main]
-pub async fn serve(path: String, configures: Vec<Configure>) -> Result<(), Error> {
+pub async fn serve(
+    path: String,
+    data: AppState,
+    configures: Vec<Configure>,
+) -> Result<(), Error> {
     let _ = remove_file(&path);
 
     let prometheus = PrometheusMetricsBuilder::new("api")
@@ -27,8 +31,6 @@ pub async fn serve(path: String, configures: Vec<Configure>) -> Result<(), Error
                 format!("build prometheus metric failed: {error}"),
             )
         })?;
-    let data = AppState::new().await?;
-
     // Factory chạy lại cho mỗi worker, nên configures phải clone được.
     HttpServer::new(move || {
         let mut app = App::new()

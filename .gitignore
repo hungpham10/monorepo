@@ -71,7 +71,6 @@ build/
 # Playground
 playground/
 sources/
-plans/
 test-results/
 
 # Local runtime configs (xem biến OPSENSE_CONFIG_TOML trong docker-compose.yml)
@@ -110,3 +109,4 @@ pkgs/loadtest/report.*
 
 # source review
 sources/
+

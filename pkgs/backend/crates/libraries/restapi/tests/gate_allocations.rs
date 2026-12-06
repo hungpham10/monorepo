@@ -9,7 +9,7 @@
 //! root future, not one per node) and prints the table; it does not assert exact
 //! per-call numbers, which would be brittle across rustc versions.
 
-use library_restapi::{ApiError, AppState, Gate, Input, Output, parse};
+use library_restapi::{ApiError, AppState, Gate, Input, Output, parse_data};
 use serde::{Deserialize, Serialize};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::pin::{Pin, pin};
@@ -180,19 +180,19 @@ fn gate_allocations_scaling() {
 
         // Warm-up
         for _ in 0..3 {
-            let input = parse("BenchUser", &body).unwrap();
+            let input = parse_data("BenchUser", &body).unwrap();
             let _ = ready(gate.eval(&st, input.as_ref()));
-            let input = parse("BenchUser", &body).unwrap();
+            let input = parse_data("BenchUser", &body).unwrap();
             let _ = ready(ctrl(&st, input));
         }
 
         let gate_allocs = count_allocs(|| {
-            let input = parse("BenchUser", &body).unwrap();
+            let input = parse_data("BenchUser", &body).unwrap();
             let _ = ready(gate.eval(&st, input.as_ref()));
         });
 
         let hard_allocs = count_allocs(|| {
-            let input = parse("BenchUser", &body).unwrap();
+            let input = parse_data("BenchUser", &body).unwrap();
             let _ = ready(ctrl(&st, input));
         });
 
@@ -208,7 +208,7 @@ fn gate_allocations_scaling() {
         );
 
         // A tree of synchronous predicates walks without allocating per node, so the
-        // count is flat in predicate count (the root future plus `parse`).
+        // count is flat in predicate count (the root future plus `parse_data`).
         if let Some(prev) = prev_gate {
             assert_eq!(
                 gate_allocs, prev,

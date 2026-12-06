@@ -7,7 +7,7 @@
 //! - predicate count: marginal cost of one more predicate
 //! - branch count: match on the last branch, so every earlier gate runs
 //! - depth: nesting cost, using an `Xor` chain that never short-circuits
-//! - full request: parse, validate, decide, serialize
+//! - full request: parse_data, validate, decide, serialize
 //!
 //! Not measured: TCP, HTTP parsing, actix framing, middleware. Those are identical on
 //! both paths and would swamp the dispatch difference.
@@ -17,7 +17,7 @@
 //!
 //! Run with `cargo bench -p library-restapi --bench gate`.
 
-use library_restapi::{ApiError, AppState, Gate, Input, Output, parse, to_json};
+use library_restapi::{ApiError, AppState, Gate, Input, Output, parse_data, to_json};
 use serde::{Deserialize, Serialize};
 use std::pin::{Pin, pin};
 use std::sync::Arc;
@@ -255,7 +255,7 @@ fn predicates_gate(bencher: divan::Bencher, n: usize) {
     bencher
         .counter(divan::counter::ItemsCount::new(n))
         .bench(|| {
-            let input = parse("BenchUser", &body).expect("parse");
+            let input = parse_data("BenchUser", &body).expect("parse_data");
             let verdict = ready(gate.eval(divan::black_box(&state), input.as_ref())).expect("eval");
             assert!(verdict, "predicates_gate requires a matching gate");
             divan::black_box(ready(ctrl(&state, input)).expect("controller"));
@@ -271,7 +271,7 @@ fn predicates_hardcoded(bencher: divan::Bencher, n: usize) {
     bencher
         .counter(divan::counter::ItemsCount::new(n))
         .bench(|| {
-            let input = parse("BenchUser", &body).expect("parse");
+            let input = parse_data("BenchUser", &body).expect("parse_data");
             divan::black_box(ready(ctrl(divan::black_box(&state), input)).expect("controller"));
         });
 }
@@ -288,7 +288,7 @@ fn branches_gate(bencher: divan::Bencher, n: usize) {
     bencher
         .counter(divan::counter::ItemsCount::new(n))
         .bench(|| {
-            let input = parse("BenchUser", &body).expect("parse");
+            let input = parse_data("BenchUser", &body).expect("parse_data");
             let verdict = ready(gate.eval(divan::black_box(&state), input.as_ref())).expect("eval");
             assert!(verdict, "branches_gate requires the last branch to match");
             divan::black_box(ready(ctrl(&state, input)).expect("controller"));
@@ -304,7 +304,7 @@ fn branches_hardcoded(bencher: divan::Bencher, n: usize) {
     bencher
         .counter(divan::counter::ItemsCount::new(n))
         .bench(|| {
-            let input = parse("BenchUser", &body).expect("parse");
+            let input = parse_data("BenchUser", &body).expect("parse_data");
             divan::black_box(ready(ctrl(divan::black_box(&state), input)).expect("controller"));
         });
 }
@@ -321,7 +321,7 @@ fn depth_gate(bencher: divan::Bencher, depth: usize) {
     bencher
         .counter(divan::counter::ItemsCount::new(depth))
         .bench(|| {
-            let input = parse("BenchUser", &body).expect("parse");
+            let input = parse_data("BenchUser", &body).expect("parse_data");
             divan::black_box(
                 ready(gate.eval(divan::black_box(&state), input.as_ref())).expect("eval"),
             );
@@ -338,7 +338,7 @@ fn depth_hardcoded(bencher: divan::Bencher, depth: usize) {
     bencher
         .counter(divan::counter::ItemsCount::new(depth))
         .bench(|| {
-            let input = parse("BenchUser", &body).expect("parse");
+            let input = parse_data("BenchUser", &body).expect("parse_data");
             divan::black_box(ready(ctrl(divan::black_box(&state), input)).expect("controller"));
         });
 }
@@ -378,7 +378,7 @@ fn shape(bencher: divan::Bencher, gate: Gate, ctrl: Ctrl) {
     bencher
         .counter(divan::counter::ItemsCount::new(16_u64))
         .bench(|| {
-            let input = parse("BenchUser", &body).expect("parse");
+            let input = parse_data("BenchUser", &body).expect("parse_data");
             divan::black_box(
                 ready(gate.eval(divan::black_box(&state), input.as_ref())).expect("eval"),
             );
@@ -437,7 +437,7 @@ fn shared_predicate_gate(bencher: divan::Bencher, n: usize) {
     bencher
         .counter(divan::counter::ItemsCount::new(n as u64))
         .bench(|| {
-            let input = parse("BenchUser", &body).expect("parse");
+            let input = parse_data("BenchUser", &body).expect("parse_data");
             // One memo shared across branches, matching `Module::configure`.
             let mut memo = library_restapi::GateMemo::default();
             for gate in &gates {
@@ -464,7 +464,7 @@ fn shared_predicate_gate_unmemoised(bencher: divan::Bencher, n: usize) {
     bencher
         .counter(divan::counter::ItemsCount::new(n as u64))
         .bench(|| {
-            let input = parse("BenchUser", &body).expect("parse");
+            let input = parse_data("BenchUser", &body).expect("parse_data");
             // Fresh memo per branch: the pre-memo behaviour, kept for comparison.
             for gate in &gates {
                 let matched =
@@ -486,12 +486,12 @@ fn shared_predicate_hardcoded(bencher: divan::Bencher, n: usize) {
     bencher
         .counter(divan::counter::ItemsCount::new(n as u64))
         .bench(|| {
-            let input = parse("BenchUser", &body).expect("parse");
+            let input = parse_data("BenchUser", &body).expect("parse_data");
             divan::black_box(ready(ctrl(divan::black_box(&state), input)).expect("controller"));
         });
 }
 
-// Full request: parse, validate, decide, serialize.
+// Full request: parse_data, validate, decide, serialize.
 
 #[divan::bench(args = [1, 16])]
 fn request_gate(bencher: divan::Bencher, n: usize) {
@@ -503,7 +503,7 @@ fn request_gate(bencher: divan::Bencher, n: usize) {
     bencher
         .counter(divan::counter::ItemsCount::new(n))
         .bench(|| {
-            let input = parse("BenchUser", &body).expect("parse");
+            let input = parse_data("BenchUser", &body).expect("parse_data");
             input.check().expect("check");
             let verdict = ready(gate.eval(divan::black_box(&state), input.as_ref())).expect("eval");
             assert!(verdict, "request_gate requires a matching gate");
@@ -521,7 +521,7 @@ fn request_hardcoded(bencher: divan::Bencher, n: usize) {
     bencher
         .counter(divan::counter::ItemsCount::new(n))
         .bench(|| {
-            let input = parse("BenchUser", &body).expect("parse");
+            let input = parse_data("BenchUser", &body).expect("parse_data");
             input.check().expect("check");
             let output = ready(ctrl(divan::black_box(&state), input)).expect("controller");
             to_json(output.as_ref()).expect("serialize");

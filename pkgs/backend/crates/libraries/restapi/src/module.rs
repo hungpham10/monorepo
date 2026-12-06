@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use actix_web::{Route as ActixRoute, http::Method, web};
 
-use crate::{ApiError, AppState, Input, Output, parse};
+use crate::{ApiError, AppState, Input, Output, parse_data};
 
 /// Async controller signature. Receives shared state and the deserialized input,
 /// returns an output or an error.
@@ -89,15 +89,26 @@ impl Module {
                 let input_name = route.input;
                 let branches = route.branches.clone();
                 let method = route.method.clone();
+                let handler_method = method.clone();
 
-                let handler = move |body: web::Bytes, state: web::Data<crate::AppState>| {
+                let handler = move |req: actix_web::HttpRequest,
+                                    body: web::Bytes,
+                                    state: web::Data<crate::AppState>| {
                     let input_name = input_name;
                     let branches = branches.clone();
                     let state = state.as_ref().clone();
+                    let query = req.query_string().as_bytes().to_vec();
+                    let method = handler_method.clone();
 
                     async move {
-                        let body = &body[..];
-                        let input = parse(input_name, body).map_err(ApiError::from)?;
+                        let input = if method == actix_web::http::Method::GET
+                            || method == actix_web::http::Method::HEAD
+                        {
+                            crate::parse_query(input_name, &query).map_err(ApiError::from)?
+                        } else {
+                            let body = &body[..];
+                            parse_data(input_name, body).map_err(ApiError::from)?
+                        };
 
                         input.check().map_err(ApiError::from)?;
 

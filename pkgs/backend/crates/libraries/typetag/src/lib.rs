@@ -12,7 +12,7 @@
 //!     fn check(&self) -> Result<(), Vec<FieldError>>;
 //! }
 //!
-//! library_typetag::define_registry!(dyn Input, InputEntry, parse);
+//! library_typetag::define_registry!(dyn Input, InputEntry, parse_data, parse_query);
 //!
 //! #[derive(serde::Deserialize)]
 //! struct CreateUser { name: String }
@@ -21,7 +21,7 @@
 //! #[library_typetag::register]
 //! impl Input for CreateUser { ... }
 //!
-//! let input = parse("CreateUser", body)?;
+//! let input = parse_data("CreateUser", body)?;
 //! ```
 
 use std::error::Error as StdError;
@@ -31,6 +31,8 @@ use std::fmt;
 pub use inventory;
 #[doc(hidden)]
 pub use serde_json;
+#[doc(hidden)]
+pub use serde_urlencoded;
 /// Adds the annotated impl to the config registry.
 pub use typetag_macros::register;
 
@@ -39,6 +41,7 @@ pub use typetag_macros::register;
 pub enum ParseError {
     UnknownType(String),
     SerdeJson(serde_json::Error),
+    SerdeQuery(serde_urlencoded::de::Error),
 }
 
 impl fmt::Display for ParseError {
@@ -46,6 +49,7 @@ impl fmt::Display for ParseError {
         match self {
             ParseError::UnknownType(name) => write!(f, "unknown input type: {name}"),
             ParseError::SerdeJson(error) => write!(f, "{error}"),
+            ParseError::SerdeQuery(error) => write!(f, "{error}"),
         }
     }
 }
@@ -54,6 +58,7 @@ impl StdError for ParseError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
             ParseError::SerdeJson(error) => Some(error),
+            ParseError::SerdeQuery(error) => Some(error),
             ParseError::UnknownType(_) => None,
         }
     }
@@ -65,22 +70,32 @@ impl From<serde_json::Error> for ParseError {
     }
 }
 
+impl From<serde_urlencoded::de::Error> for ParseError {
+    fn from(error: serde_urlencoded::de::Error) -> Self {
+        ParseError::SerdeQuery(error)
+    }
+}
+
 /// Items the generated code references.
 #[doc(hidden)]
 pub mod __private {
     pub use crate::ParseError;
     pub use crate::inventory;
     pub use crate::serde_json;
+    pub use crate::serde_urlencoded;
 
     /// Parse function stored in the registry.
     pub type Decode<T> = fn(&[u8]) -> Result<Box<T>, serde_json::Error>;
+    /// Query-string parse function stored in the registry.
+    pub type DecodeQuery<T> = fn(&[u8]) -> Result<Box<T>, serde_urlencoded::de::Error>;
 }
 
 /// Declare a config registry for the trait object type `$object`.
 ///
 /// Generates in the calling module:
 /// - `$entry`: a record type registered with `inventory`
-/// - `$parse`: `fn(&str, &[u8]) -> Result<Box<$object>, ParseError>`
+/// - `$parse`: `fn(&str, &[u8]) -> Result<Box<$object>, ParseError>` (JSON body; callable name is whatever caller passes, e.g. `parse_data`)
+/// - `$parse_query`: `fn(&str, &[u8]) -> Result<Box<$object>, ParseError>`
 /// - an inherent `const fn typetag_register_input` on `impl dyn $object`
 ///
 /// The inherent function is what `#[register]` calls, mirroring `typetag`'s
@@ -88,15 +103,16 @@ pub mod __private {
 /// name `$entry`, so it expands cleanly from any module.
 ///
 /// ```ignore
-/// library_typetag::define_registry!(dyn Input, InputEntry, parse);
+/// library_typetag::define_registry!(dyn Input, InputEntry, parse_data, parse_query);
 /// ```
 #[macro_export]
 macro_rules! define_registry {
-    ($object:ty, $entry:ident, $parse:ident) => {
+    ($object:ty, $entry:ident, $parse:ident, $parse_query:ident) => {
         #[doc(hidden)]
         pub struct $entry {
             pub name: &'static str,
-            pub decode: $crate::__private::Decode<$object>,
+            pub decode_data: $crate::__private::Decode<$object>,
+            pub decode_query: $crate::__private::DecodeQuery<$object>,
         }
 
         $crate::inventory::collect!($entry);
@@ -106,9 +122,14 @@ macro_rules! define_registry {
             #[allow(dead_code)]
             pub const fn typetag_register_input(
                 name: &'static str,
-                decode: $crate::__private::Decode<$object>,
+                decode_data: $crate::__private::Decode<$object>,
+                decode_query: $crate::__private::DecodeQuery<$object>,
             ) -> $entry {
-                $entry { name, decode }
+                $entry {
+                    name,
+                    decode_data,
+                    decode_query,
+                }
             }
         }
 
@@ -124,16 +145,40 @@ macro_rules! define_registry {
             let table = TABLE.get_or_init(|| {
                 let mut map = ::std::collections::HashMap::new();
                 for entry in $crate::inventory::iter::<$entry> {
-                    map.insert(entry.name, entry.decode);
+                    map.insert(entry.name, entry.decode_data);
                 }
                 map
             });
 
-            let decode = table
+            let decode_data = table
                 .get(configured)
                 .ok_or_else(|| $crate::ParseError::UnknownType(configured.to_owned()))?;
 
-            decode(body).map_err($crate::ParseError::from)
+            decode_data(body).map_err($crate::ParseError::from)
+        }
+
+        #[doc(hidden)]
+        pub fn $parse_query(
+            configured: &str,
+            query: &[u8],
+        ) -> ::core::result::Result<::std::boxed::Box<$object>, $crate::ParseError> {
+            static TABLE: ::std::sync::OnceLock<
+                ::std::collections::HashMap<&'static str, $crate::__private::DecodeQuery<$object>>,
+            > = ::std::sync::OnceLock::new();
+
+            let table = TABLE.get_or_init(|| {
+                let mut map = ::std::collections::HashMap::new();
+                for entry in $crate::inventory::iter::<$entry> {
+                    map.insert(entry.name, entry.decode_query);
+                }
+                map
+            });
+
+            let decode_data = table
+                .get(configured)
+                .ok_or_else(|| $crate::ParseError::UnknownType(configured.to_owned()))?;
+
+            decode_data(query).map_err($crate::ParseError::from)
         }
     };
 }
