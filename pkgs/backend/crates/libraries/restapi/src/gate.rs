@@ -3,6 +3,8 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use serde::Deserialize;
+
 use crate::{ApiError, AppState, Input};
 
 /// Boxed future returned by async predicates.
@@ -12,12 +14,17 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub type Test = Arc<
     dyn for<'a> Fn(&'a AppState, &'a dyn Input) -> BoxFuture<'a, Result<bool, ApiError>>
         + Send
-        + Sync,
+        + Sync
+        + 'static,
 >;
 
 /// Synchronous predicate: `Fn(&AppState, &dyn Input) -> Result<bool, ApiError>`
-pub type SyncTest =
-    Arc<dyn for<'a> Fn(&'a AppState, &'a dyn Input) -> Result<bool, ApiError> + Send + Sync>;
+pub type SyncTest = Arc<
+    dyn for<'a> Fn(&'a AppState, &'a dyn Input) -> Result<bool, ApiError>
+        + Send
+        + Sync
+        + 'static,
+>;
 
 /// Predicate results computed during one request.
 ///
@@ -87,6 +94,8 @@ impl GateMemo {
 /// database query for `Gate::test_async`, which the [`GateMemo`] avoids.
 #[derive(Clone)]
 pub enum Gate {
+    /// Named gate reference (resolved before runtime).
+    Named(String),
     /// Constant true/false.
     Always(bool),
     /// Single synchronous predicate. Evaluated without allocating a future.
@@ -173,6 +182,35 @@ impl Gate {
         Gate::Test(test)
     }
 
+    /// Resolve `Gate::Named` references into registered gates.
+    pub fn resolve_names(self) -> Result<Gate, crate::AssemblyError> {
+        match self {
+            Gate::Named(name) => crate::gate(&name).ok_or_else(|| crate::AssemblyError {
+                file: None,
+                system: None,
+                module: None,
+                route: None,
+                field: "gate",
+                message: format!("unknown gate \"{name}\""),
+            }),
+            Gate::Always(_) | Gate::Sync(_) | Gate::Test(_) => Ok(self),
+            Gate::All(children) => children
+                .into_iter()
+                .map(|child| child.resolve_names())
+                .collect::<Result<Vec<_>, _>>()
+                .map(Gate::all),
+            Gate::Any(children) => children
+                .into_iter()
+                .map(|child| child.resolve_names())
+                .collect::<Result<Vec<_>, _>>()
+                .map(Gate::any),
+            Gate::Not(child) => child
+                .resolve_names()
+                .map(Gate::not),
+            Gate::Xor(a, b) => Ok(Gate::xor(a.resolve_names()?, b.resolve_names()?)),
+        }
+    }
+
     /// Evaluate the gate against state and input.
     ///
     /// A tree of synchronous predicates is walked without allocating a future. A tree
@@ -212,6 +250,7 @@ impl Gate {
     /// [`Gate::async_walk`] instead.
     fn eval_sync(&self, state: &AppState, input: &dyn Input) -> Option<Result<bool, ApiError>> {
         Some(match self {
+            Gate::Named(name) => Err(ApiError::internal(format!("unresolved gate name: {name}"))),
             Gate::Always(v) => Ok(*v),
             Gate::Sync(test) => test(state, input),
             Gate::All(children) => {
@@ -266,6 +305,7 @@ impl Gate {
     ) -> BoxFuture<'a, Result<bool, ApiError>> {
         let fut = async move {
             match self {
+                Gate::Named(name) => Err(ApiError::internal(format!("unresolved gate name: {name}"))),
                 Gate::Always(v) => Ok(*v),
                 Gate::Sync(test) => test(state, input),
                 Gate::Test(test) => memo.verdict(state, input, test).await,
@@ -297,5 +337,77 @@ impl Gate {
             }
         };
         Box::pin(fut)
+    }
+}
+
+
+
+
+
+impl std::fmt::Debug for Gate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Gate::Named(name) => write!(f, "Named({name:?})"),
+            Gate::Always(v) => write!(f, "Always({v})"),
+            Gate::Sync(_) => write!(f, "Sync(..)"),
+            Gate::Test(_) => write!(f, "Test(..)"),
+            Gate::All(v) => write!(f, "All({v:?})"),
+            Gate::Any(v) => write!(f, "Any({v:?})"),
+            Gate::Not(v) => write!(f, "Not({v:?})"),
+            Gate::Xor(a,b) => write!(f, "Xor({a:?}, {b:?})"),
+        }
+    }
+}
+impl<'de> Deserialize<'de> for Gate {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        use serde::de::Error;
+
+        let value = serde_json::Value::deserialize(deserializer)?;
+        fn convert(value: serde_json::Value) -> Result<Gate, String> {
+            match value {
+                serde_json::Value::String(name) => Ok(Gate::Named(name)),
+                serde_json::Value::Object(map) => {
+                    if map.len() != 1 {
+                        return Err("gate object must have exactly one key".into());
+                    }
+                    let (key, value) = map.into_iter().next().expect("one key");
+                    match key.as_str() {
+                        "all" => Ok(Gate::all(
+                            value
+                                .as_array()
+                                .ok_or("`all` must be an array")?
+                                .iter()
+                                .cloned()
+                                .map(convert)
+                                .collect::<Result<Vec<_>, _>>()?,
+                        )),
+                        "any" => Ok(Gate::any(
+                            value
+                                .as_array()
+                                .ok_or("`any` must be an array")?
+                                .iter()
+                                .cloned()
+                                .map(convert)
+                                .collect::<Result<Vec<_>, _>>()?,
+                        )),
+                        "not" => Ok(Gate::not(convert(value)?)),
+                        "xor" => {
+                            let array = value.as_array().ok_or("`xor` must be an array")?;
+                            if array.len() != 2 {
+                                return Err("`xor` must have two items".into());
+                            }
+                            Ok(Gate::xor(convert(array[0].clone())?, convert(array[1].clone())?))
+                        }
+                        other => Err(format!("unknown gate key: {other}")),
+                    }
+                }
+                _ => Err("gate must be a string or object".into()),
+            }
+        }
+
+        convert(value).map_err(D::Error::custom)
     }
 }

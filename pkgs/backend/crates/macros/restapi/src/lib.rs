@@ -35,15 +35,30 @@ fn reject_generics(item: &ItemFn) -> Result<(), Error> {
 
 #[proc_macro_attribute]
 pub fn handler(args: TokenStream, input: TokenStream) -> TokenStream {
-    let item = parse_macro_input!(input as ItemFn);
-    let name = match parse_name(args) {
+    let name = match parse_name(args.clone()) {
         Ok(name) => name,
         Err(err) => return err.to_compile_error().into(),
     };
+
+    if let Ok(item) = syn::parse::<syn::ItemStruct>(input.clone()) {
+        let ident = &item.ident;
+        let expanded = quote! {
+            #item
+
+            library_restapi::__private::inventory::submit! {
+                library_restapi::HandlerEntry {
+                    name: #name,
+                    build: || ::std::sync::Arc::new(#ident),
+                }
+            }
+        };
+        return expanded.into();
+    }
+
+    let item = parse_macro_input!(input as ItemFn);
     if let Err(err) = reject_generics(&item) {
         return err.to_compile_error().into();
     }
-
     let ident = &item.sig.ident;
     let expanded = quote! {
         #item

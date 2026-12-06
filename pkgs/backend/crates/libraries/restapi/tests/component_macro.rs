@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
 use library_restapi::{
-    AppState, AssemblyContext, ComponentSpec, Gate, Handler, Input, Output, RouteSpec,
+    AppState, AssemblyContext, Component, Gate, Handler, Input, Output, Route,
     component_names, gate, handler, handler_names,
 };
 use serde::{Deserialize, Serialize};
@@ -39,8 +39,8 @@ struct PongOutput {
 impl Output for PongOutput {}
 
 #[library_restapi::handler(name = "test.echo")]
-fn echo() -> Handler {
-    Arc::new(|_state, input| {
+fn echo() -> std::sync::Arc<dyn Handler> {
+    library_restapi::handler_fn(|_state, input| {
         let input = library_restapi::downcast::<PingInput>(input.as_ref()).expect("downcast");
         let message = input.message.clone();
         Box::pin(async move { Ok(Box::new(PongOutput { message }) as Box<dyn Output>) })
@@ -54,13 +54,11 @@ fn always_gate() -> Gate {
 
 #[library_restapi::component(name = "test.sample")]
 #[allow(clippy::result_large_err)]
-fn sample(ctx: &AssemblyContext) -> Result<ComponentSpec, library_restapi::AssemblyError> {
+fn sample(ctx: &AssemblyContext) -> Result<Component, library_restapi::AssemblyError> {
     let _ = ctx;
-    Ok(ComponentSpec::new("sample").route(RouteSpec::get(
-        "/ping",
-        "PingInput",
-        "test.echo",
-    )))
+    Ok(Component::new("sample").route(
+        Route::new("/ping", "PingInput", actix_web::http::Method::GET).default_branch("test.echo"),
+    ))
 }
 
 #[test]
@@ -80,7 +78,7 @@ fn macro_registries_resolve_and_run() {
             Poll::Pending => panic!("test future must be ready"),
         }
     }
-    let output = block_on(handler_impl(&state, input)).expect("handler runs");
+    let output = block_on(handler_impl.handle(&state, input)).expect("handler runs");
     let pong = library_restapi::to_json(output.as_ref()).expect("serialize");
     assert!(String::from_utf8_lossy(&pong).contains("\"message\":\"hi\""));
 }

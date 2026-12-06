@@ -202,5 +202,12 @@ macro_rules! define_registry {
             });
             table.contains(name)
         }
+
+        #[doc(hidden)]
+        pub fn input_name(name: &str) -> Option<&'static str> {
+            $crate::inventory::iter::<$entry>()
+                .find(|entry| entry.name == name)
+                .map(|entry| entry.name)
+        }
     };
 }

@@ -16,6 +16,14 @@ harness = false
 name = "gate"
 harness = false
 
+[[bench]]
+name = "component"
+harness = false
+
+[[bench]]
+name = "assembly"
+harness = false
+
 [dependencies]
 secret = { path = "../secret" }
 resolver = { path = "../resolver" }

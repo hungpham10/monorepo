@@ -1,13 +1,50 @@
 use std::collections::HashSet;
-use std::sync::OnceLock;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, OnceLock};
 
-use actix_web::http::Method;
 
-use crate::{AppState, Gate, Handler, Route};
+use crate::{ApiError, AppState, Gate, Input, Output};
+
+/// Async request handler. Receives shared state and the deserialized input,
+/// returns an output or an error.
+pub trait Handler: Send + Sync {
+    fn handle(
+        &self,
+        state: &AppState,
+        input: Box<dyn Input>,
+    ) -> Pin<Box<dyn Future<Output = Result<Box<dyn Output>, ApiError>> + Send + '_>>;
+}
+
+pub struct FnHandler<F>(pub F);
+impl<F> Handler for FnHandler<F>
+where
+    F: Fn(&AppState, Box<dyn Input>) -> Pin<Box<dyn Future<Output = Result<Box<dyn Output>, ApiError>> + Send>>
+        + Send
+        + Sync,
+{
+    fn handle(
+        &self,
+        state: &AppState,
+        input: Box<dyn Input>,
+    ) -> Pin<Box<dyn Future<Output = Result<Box<dyn Output>, ApiError>> + Send + '_>> {
+        (self.0)(state, input)
+    }
+}
+
+pub fn handler_fn<F>(f: F) -> Arc<dyn Handler>
+where
+    F: Fn(&AppState, Box<dyn Input>) -> Pin<Box<dyn Future<Output = Result<Box<dyn Output>, ApiError>> + Send>>
+        + Send
+        + Sync
+        + 'static,
+{
+    Arc::new(FnHandler(f))
+}
 
 pub struct HandlerEntry {
     pub name: &'static str,
-    pub build: fn() -> Handler,
+    pub build: fn() -> Arc<dyn Handler>,
 }
 
 inventory::collect!(HandlerEntry);
@@ -25,7 +62,7 @@ pub fn handler_names() -> Vec<&'static str> {
     names
 }
 
-pub fn handler(name: &str) -> Option<Handler> {
+pub fn handler(name: &str) -> Option<Arc<dyn Handler>> {
     static TABLE: OnceLock<HashSet<&'static str>> = OnceLock::new();
     let table = TABLE.get_or_init(|| {
         inventory::iter::<HandlerEntry>()
@@ -67,87 +104,36 @@ pub fn gate(name: &str) -> Option<Gate> {
         .map(|entry| (entry.build)())
 }
 
-pub struct ComponentSpec {
+/// A named group of routes returned by a component.
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+pub struct Component {
+    #[serde(default)]
     pub name: String,
-    pub routes: Vec<RouteSpec>,
+    #[serde(default)]
+    pub routes: Vec<crate::Route>,
 }
 
-impl ComponentSpec {
-    pub fn new(name: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            routes: Vec::new(),
-        }
-    }
-
-    pub fn route(mut self, route: RouteSpec) -> Self {
-        self.routes.push(route);
-        self
-    }
+impl Component {
+    pub fn new(name: impl Into<String>) -> Self { Self { name: name.into(), routes: Vec::new() } }
+    pub fn route(mut self, route: crate::Route) -> Self { self.routes.push(route); self }
 }
 
-pub struct RouteSpec {
-    pub method: Method,
-    pub path: String,
-    pub input: &'static str,
-    pub branches: Vec<BranchSpec>,
+pub struct ComponentEntry {
+    pub name: &'static str,
+    pub build: fn(&AssemblyContext) -> Result<Component, AssemblyError>,
+}
+inventory::collect!(ComponentEntry);
+
+pub fn component_names() -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = inventory::iter::<ComponentEntry>().map(|e| e.name).collect();
+    names.sort_unstable();
+    names.dedup();
+    names
 }
 
-impl RouteSpec {
-    pub fn new(method: Method, path: impl Into<String>, input: &'static str) -> Self {
-        Self {
-            method,
-            path: path.into(),
-            input,
-            branches: Vec::new(),
-        }
-    }
-
-    pub fn get(path: impl Into<String>, input: &'static str, handler: &'static str) -> Self {
-        Self::new(Method::GET, path, input).branch(BranchSpec::new(GateSpec::Named("always".into()), handler))
-    }
-
-    pub fn post(path: impl Into<String>, input: &'static str, handler: &'static str) -> Self {
-        Self::new(Method::POST, path, input).branch(BranchSpec::new(GateSpec::Named("always".into()), handler))
-    }
-
-    pub fn put(path: impl Into<String>, input: &'static str, handler: &'static str) -> Self {
-        Self::new(Method::PUT, path, input).branch(BranchSpec::new(GateSpec::Named("always".into()), handler))
-    }
-
-    pub fn patch(path: impl Into<String>, input: &'static str, handler: &'static str) -> Self {
-        Self::new(Method::PATCH, path, input).branch(BranchSpec::new(GateSpec::Named("always".into()), handler))
-    }
-
-    pub fn delete(path: impl Into<String>, input: &'static str, handler: &'static str) -> Self {
-        Self::new(Method::DELETE, path, input).branch(BranchSpec::new(GateSpec::Named("always".into()), handler))
-    }
-
-    pub fn branch(mut self, branch: BranchSpec) -> Self {
-        self.branches.push(branch);
-        self
-    }
-}
-
-pub struct BranchSpec {
-    pub gate: GateSpec,
-    pub handler: &'static str,
-}
-
-impl BranchSpec {
-    pub fn new(gate: GateSpec, handler: &'static str) -> Self {
-        Self { gate, handler }
-    }
-}
-
-#[derive(Clone)]
-pub enum GateSpec {
-    Named(String),
-    Direct(Gate),
-    All(Vec<GateSpec>),
-    Any(Vec<GateSpec>),
-    Not(Box<GateSpec>),
-    Xor(Box<GateSpec>, Box<GateSpec>),
+#[allow(clippy::result_large_err)]
+pub fn component(ctx: &AssemblyContext, name: &str) -> Option<Result<Component, AssemblyError>> {
+    inventory::iter::<ComponentEntry>().find(|e| e.name == name).map(|e| (e.build)(ctx))
 }
 
 pub struct AssemblyContext {
@@ -158,6 +144,7 @@ pub struct AssemblyContext {
     pub state: AppState,
 }
 
+#[derive(Debug)]
 pub struct AssemblyError {
     pub file: Option<String>,
     pub system: Option<String>,
@@ -170,109 +157,10 @@ pub struct AssemblyError {
 impl std::fmt::Display for AssemblyError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}: {}", self.field, self.message)?;
-        if let Some(route) = &self.route {
-            write!(f, " (route {route})")?;
-        }
+        if let Some(system) = &self.system { write!(f, " (system {system})")?; }
+        if let Some(module) = &self.module { write!(f, " (module {module})")?; }
+        if let Some(route) = &self.route { write!(f, " (route {route})")?; }
+        if let Some(file) = &self.file { write!(f, " ({file})")?; }
         Ok(())
     }
-}
-
-pub struct ComponentEntry {
-    pub name: &'static str,
-    pub build: fn(&AssemblyContext) -> Result<ComponentSpec, AssemblyError>,
-}
-
-inventory::collect!(ComponentEntry);
-
-pub fn component_names() -> Vec<&'static str> {
-    let mut names: Vec<&'static str> = inventory::iter::<ComponentEntry>()
-        .map(|entry| entry.name)
-        .collect();
-    names.sort_unstable();
-    names.dedup();
-    names
-}
-
-#[allow(clippy::result_large_err)]
-pub fn component(
-    ctx: &AssemblyContext,
-    name: &str,
-) -> Option<Result<ComponentSpec, AssemblyError>> {
-    inventory::iter::<ComponentEntry>()
-        .find(|entry| entry.name == name)
-        .map(|entry| (entry.build)(ctx))
-}
-
-#[allow(clippy::result_large_err)]
-fn resolve_gate_spec(spec: &GateSpec) -> Result<Gate, AssemblyError> {
-    match spec {
-        GateSpec::Named(name) => gate(name).ok_or_else(|| AssemblyError {
-            file: None,
-            system: None,
-            module: None,
-            route: None,
-            field: "gate",
-            message: format!("unknown gate \"{name}\""),
-        }),
-        GateSpec::Direct(gate) => Ok(gate.clone()),
-        GateSpec::All(children) => children
-            .iter()
-            .map(resolve_gate_spec)
-            .collect::<Result<Vec<_>, _>>()
-            .map(Gate::all),
-        GateSpec::Any(children) => children
-            .iter()
-            .map(resolve_gate_spec)
-            .collect::<Result<Vec<_>, _>>()
-            .map(Gate::any),
-        GateSpec::Not(child) => resolve_gate_spec(child).map(Gate::not),
-        GateSpec::Xor(a, b) => Ok(Gate::xor(resolve_gate_spec(a)?, resolve_gate_spec(b)?)),
-    }
-}
-
-#[allow(clippy::result_large_err)]
-pub fn build_route(ctx: &AssemblyContext, spec: RouteSpec) -> Result<Route, AssemblyError> {
-    let _ = ctx;
-    if !crate::input_contains(spec.input) {
-        return Err(AssemblyError {
-            file: None,
-            system: None,
-            module: None,
-            route: Some(spec.path.clone()),
-            field: "input",
-            message: format!("unknown input \"{}\"", spec.input),
-        });
-    }
-
-    let mut branches = Vec::with_capacity(spec.branches.len());
-    for branch_spec in spec.branches {
-        let handler_impl = match handler(branch_spec.handler) {
-            Some(handler) => handler,
-            None => {
-                return Err(AssemblyError {
-                    file: None,
-                    system: None,
-                    module: None,
-                    route: Some(spec.path.clone()),
-                    field: "handler",
-                    message: format!("unknown handler \"{}\"", branch_spec.handler),
-                });
-            }
-        };
-        let gate_impl = resolve_gate_spec(&branch_spec.gate).map_err(|mut err| {
-            err.route = Some(spec.path.clone());
-            err
-        })?;
-        branches.push(crate::Branch {
-            when: gate_impl,
-            handler: handler_impl,
-        });
-    }
-
-    Ok(Route {
-        path: spec.path,
-        input: spec.input,
-        method: spec.method,
-        branches,
-    })
 }

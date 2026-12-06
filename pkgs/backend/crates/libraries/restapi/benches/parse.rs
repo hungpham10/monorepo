@@ -148,3 +148,39 @@ fn large_value_roundtrip(bencher: divan::Bencher, extra: usize) {
 fn main() {
     divan::main();
 }
+
+#[derive(Debug, Deserialize)]
+#[allow(dead_code)]
+struct QueryUser {
+    name: String,
+    email: String,
+}
+
+#[library_typetag::register]
+impl Input for QueryUser {
+    fn check(&self) -> Result<(), Vec<library_restapi::FieldError>> {
+        Ok(())
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
+
+fn user_json() -> Vec<u8> {
+    serde_json::to_vec(&body()).expect("serialize")
+}
+
+#[divan::bench]
+fn parse_query_missing_field(bencher: divan::Bencher) {
+    bencher.bench(|| {
+        black_box(library_restapi::parse_query(black_box("QueryUser"), black_box(b"name=ada")).err());
+    });
+}
+
+#[divan::bench]
+fn parse_unknown_input(bencher: divan::Bencher) {
+    let bytes = user_json();
+    bencher.bench(|| {
+        black_box(parse_data(black_box("Nope"), black_box(&bytes)).err());
+    });
+}

@@ -1,67 +1,112 @@
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use actix_web::{Route as ActixRoute, http::Method, web};
+use serde::{Deserialize, de};
 
-use crate::{ApiError, AppState, Input, Output, parse_data};
+use crate::{ApiError, Gate, Output, parse_data};
 
-/// Async handler signature. Receives shared state and the deserialized input,
-/// returns an output or an error.
-pub type Handler = Arc<
-    dyn Fn(
-            &AppState,
-            Box<dyn Input>,
-        ) -> Pin<Box<dyn Future<Output = Result<Box<dyn Output>, ApiError>> + Send>>
-        + Send
-        + Sync,
->;
-
-/// One conditional branch: gate + handler.
 #[derive(Clone)]
+pub enum HandlerRef {
+    Name(String),
+    Direct(Arc<dyn crate::Handler>),
+}
+
+impl std::fmt::Debug for HandlerRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            HandlerRef::Name(name) => write!(f, "Name({name:?})"),
+            HandlerRef::Direct(_) => write!(f, "Direct(..)"),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for HandlerRef {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let name = String::deserialize(deserializer)?;
+        Ok(HandlerRef::Name(name))
+    }
+}
+
+impl From<&str> for HandlerRef {
+    fn from(value: &str) -> Self { HandlerRef::Name(value.to_owned()) }
+}
+impl From<String> for HandlerRef {
+    fn from(value: String) -> Self { HandlerRef::Name(value) }
+}
+impl From<Arc<dyn crate::Handler>> for HandlerRef {
+    fn from(value: Arc<dyn crate::Handler>) -> Self { HandlerRef::Direct(value) }
+}
+
+/// One conditional branch: gate + handler name/reference.
+#[derive(Clone, Debug, Deserialize)]
 pub struct Branch {
-    pub when: crate::Gate,
-    pub handler: Handler,
+    pub when: Gate,
+    pub handler: HandlerRef,
 }
 
 /// One route entry in a module.
+#[derive(Clone, Debug, Deserialize)]
 pub struct Route {
     pub path: String,
-    pub input: &'static str,
+    pub input: String,
+    #[serde(deserialize_with = "de_method")]
     pub method: Method,
+    #[serde(default)]
     pub branches: Vec<Branch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handler: Option<HandlerRef>,
 }
 
 impl Route {
     /// Create a new route with the given path, input type name, and HTTP method.
-    pub fn new(path: impl Into<String>, input: &'static str, method: Method) -> Self {
+    pub fn new(path: impl Into<String>, input: impl Into<String>, method: Method) -> Self {
         Self {
             path: path.into(),
-            input,
+            input: input.into(),
             method,
             branches: Vec::new(),
+            handler: None,
         }
     }
 
-    /// Add a conditional branch. Branches are evaluated in order; the first
-    /// whose gate returns `true` runs its handler. Append a default branch
-    /// with `Gate::Always(true)` to catch unmatched requests.
-    pub fn branch(mut self, when: crate::Gate, handler: Handler) -> Self {
-        self.branches.push(Branch { when, handler });
+    /// Add a conditional branch by handler name. Branches are evaluated in order;
+    /// the first whose gate returns `true` runs its handler.
+    pub fn branch(mut self, when: Gate, handler: impl Into<HandlerRef>) -> Self {
+        self.branches.push(Branch {
+            when,
+            handler: handler.into(),
+        });
         self
     }
 
     /// Convenience: add a default branch that always runs.
-    pub fn default_branch(self, handler: Handler) -> Self {
-        self.branch(crate::Gate::Always(true), handler)
+    pub fn default_branch(self, handler: impl Into<HandlerRef>) -> Self {
+        self.branch(Gate::Always(true), handler)
     }
 }
 
+fn de_method<'de, D>(deserializer: D) -> Result<Method, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let s = String::deserialize(deserializer)?;
+    Method::from_bytes(s.to_uppercase().as_bytes()).map_err(de::Error::custom)
+}
+
 /// Groups related routes and exposes a `Configure` closure for `serve`.
+#[derive(Clone, Debug, Deserialize)]
 pub struct Module {
-    #[allow(dead_code)]
-    name: String,
-    routes: Vec<Route>,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub prefix: Option<String>,
+    #[serde(default)]
+    pub component: Option<String>,
+    #[serde(default)]
+    pub routes: Vec<Route>,
 }
 
 impl Module {
@@ -69,6 +114,8 @@ impl Module {
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
+            prefix: None,
+            component: None,
             routes: Vec::new(),
         }
     }
@@ -79,22 +126,86 @@ impl Module {
         self
     }
 
-    /// Build the `Configure` closure that registers all routes on the actix `App`.
-    /// This matches the signature `serve` expects.
+    /// Resolve handler/gate/input names and build the `Configure` closure.
     pub fn configure(self) -> crate::Configure {
-        let routes = self.routes;
+        self.try_configure().expect("invalid module configuration")
+    }
 
-        Arc::new(move |cfg: &mut web::ServiceConfig| {
-            for route in &routes {
-                let input_name = route.input;
-                let branches = route.branches.clone();
-                let method = route.method.clone();
+    /// Resolve handler/gate/input names and build the `Configure` closure.
+    pub fn try_configure(self) -> Result<crate::Configure, crate::AssemblyError> {
+        let mut resolved_routes = Vec::with_capacity(self.routes.len());
+
+        for route in self.routes {
+            let input = crate::input_name(&route.input).ok_or_else(|| crate::AssemblyError {
+                file: None,
+                system: None,
+                module: Some(self.name.clone()),
+                route: Some(format!("{} {}", route.method, route.path)),
+                field: "input",
+                message: format!("unknown input \"{}\"", route.input),
+            })?;
+
+            let mut branches = Vec::with_capacity(route.branches.len());
+            for branch in route.branches {
+                let handler = match &branch.handler {
+                    HandlerRef::Direct(handler) => handler.clone(),
+                    HandlerRef::Name(name) => crate::handler(name).ok_or_else(|| crate::AssemblyError {
+                        file: None,
+                        system: None,
+                        module: Some(self.name.clone()),
+                        route: Some(format!("{} {}", route.method, route.path)),
+                        field: "handler",
+                        message: format!("unknown handler \"{name}\""),
+                    })?,
+                };
+                let gate = branch.when.resolve_names().map_err(|mut err| {
+                    err.module = Some(self.name.clone());
+                    err.route = Some(format!("{} {}", route.method, route.path));
+                    err
+                })?;
+                branches.push((gate, handler));
+            }
+
+            if let Some(handler_name) = &route.handler {
+                let handler = match handler_name {
+                    HandlerRef::Direct(handler) => handler.clone(),
+                    HandlerRef::Name(name) => crate::handler(name).ok_or_else(|| crate::AssemblyError {
+                        file: None,
+                        system: None,
+                        module: Some(self.name.clone()),
+                        route: Some(format!("{} {}", route.method, route.path)),
+                        field: "handler",
+                        message: format!("unknown handler \"{name}\""),
+                    })?,
+                };
+                branches.push((Gate::Always(true), handler));
+            }
+
+            if branches.is_empty() {
+                return Err(crate::AssemblyError {
+                    file: None,
+                    system: None,
+                    module: Some(self.name.clone()),
+                    route: Some(format!("{} {}", route.method, route.path)),
+                    field: "branches",
+                    message: "route must declare `handler` or non-empty `branches`".into(),
+                });
+            }
+
+            resolved_routes.push((route.path, input, route.method, branches));
+        }
+
+        Ok(Arc::new(move |cfg: &mut web::ServiceConfig| {
+            for (path, input_name, method, branches) in &resolved_routes {
+                let branches = branches.clone();
+                let method = method.clone();
                 let handler_method = method.clone();
+                let input_name: &'static str = *input_name;
+                let path = path.clone();
 
                 let handler = move |req: actix_web::HttpRequest,
                                     body: web::Bytes,
                                     state: web::Data<crate::AppState>| {
-                    let input_name = input_name;
                     let branches = branches.clone();
                     let state = state.as_ref().clone();
                     let query = req.query_string().as_bytes().to_vec();
@@ -112,24 +223,18 @@ impl Module {
 
                         input.check().map_err(ApiError::from)?;
 
-                        // Branches are evaluated in order; the first true gate wins.
-                        // A single branch cannot repeat a predicate, so only a longer
-                        // list pays for the memo.
                         let mut memo = crate::GateMemo::default();
                         let mut output: Option<Box<dyn Output>> = None;
 
-                        for branch in &branches {
+                        for (gate, handler) in &branches {
                             let matched = if branches.len() > 1 {
-                                branch
-                                    .when
-                                    .eval_with(&mut memo, &state, input.as_ref())
-                                    .await?
+                                gate.eval_with(&mut memo, &state, input.as_ref()).await?
                             } else {
-                                branch.when.eval(&state, input.as_ref()).await?
+                                gate.eval(&state, input.as_ref()).await?
                             };
 
                             if matched {
-                                output = Some((branch.handler)(&state, input).await?);
+                                output = Some(handler.handle(&state, input).await?);
                                 break;
                             }
                         }
@@ -148,8 +253,8 @@ impl Module {
                     }
                 };
 
-                cfg.route(route.path.as_str(), ActixRoute::new().method(method).to(handler));
+                cfg.service(web::resource(path).route(ActixRoute::new().method(method).to(handler)));
             }
-        })
+        }))
     }
 }

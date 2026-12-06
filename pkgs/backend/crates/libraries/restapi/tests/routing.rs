@@ -95,8 +95,8 @@ struct UserFallback {
 
 impl Output for UserFallback {}
 
-fn user_handler() -> library_restapi::Handler {
-    Arc::new(|_state, _input| {
+fn user_handler() -> std::sync::Arc<dyn library_restapi::Handler> {
+    library_restapi::handler_fn(|_state, _input| {
         Box::pin(async {
             Ok(Box::new(UserCreated {
                 id: 2,
@@ -105,9 +105,8 @@ fn user_handler() -> library_restapi::Handler {
         })
     })
 }
-
-fn admin_handler() -> library_restapi::Handler {
-    Arc::new(|_state, _input| {
+fn admin_handler() -> std::sync::Arc<dyn library_restapi::Handler> {
+    library_restapi::handler_fn(|_state, _input| {
         Box::pin(async {
             Ok(Box::new(AdminCreated {
                 id: 1,
@@ -162,8 +161,8 @@ impl Input for StatusInput {
     }
 }
 
-fn status_handler() -> library_restapi::Handler {
-    Arc::new(|_state, input| {
+fn status_handler() -> std::sync::Arc<dyn library_restapi::Handler> {
+    library_restapi::handler_fn(|_state, input| {
         let status = library_restapi::downcast::<StatusInput>(input.as_ref())
             .expect("downcast")
             .status;
@@ -201,7 +200,7 @@ fn make_module() -> Module {
             Route::new("/admin", "admin.flag", Method::POST)
                 .branch(
                     Gate::test(|_state, input: &AdminFlag| Ok(input.flags & 0b1 != 0)),
-                    Arc::new(|_state, _input| {
+                    library_restapi::handler_fn(|_state, _input| {
                         Box::pin(async {
                             Ok(Box::new(AdminCreated {
                                 id: 3,
@@ -210,7 +209,7 @@ fn make_module() -> Module {
                         })
                     }),
                 )
-                .default_branch(Arc::new(|_state, _input| {
+                .default_branch(library_restapi::handler_fn(|_state, _input| {
                     Box::pin(async {
                         Ok(Box::new(UserCreated {
                             id: 4,
@@ -220,7 +219,7 @@ fn make_module() -> Module {
                 })),
         )
         .route(Route::new("/query", "query.user", Method::GET).default_branch(
-            Arc::new(|_state, input| {
+            library_restapi::handler_fn(|_state, input| {
                 let user = library_restapi::downcast::<QueryUser>(input.as_ref()).expect("downcast");
                 let name = user.name.clone();
                 Box::pin(async move {
@@ -596,7 +595,7 @@ async fn nested_if_else_flat() {
     let xyz = Gate::test(|_state, input: &CreateUser| Ok(input.email.contains("member")));
 
     let do_a = admin_handler();
-    let do_b: library_restapi::Handler = Arc::new(|_state, _input| {
+    let do_b = library_restapi::handler_fn(|_state, _input| {
         Box::pin(async {
             Ok(Box::new(AdminInternal {
                 role: "member".into(),
@@ -663,7 +662,7 @@ async fn nested_inside_handler() {
     // abc twice.
     let abc = Gate::test(|_state, input: &CreateUser| Ok(input.name == "root"));
 
-    let do_a_or_b: library_restapi::Handler = Arc::new(|_state, input| {
+    let do_a_or_b = library_restapi::handler_fn(|_state, input| {
         let user = library_restapi::downcast::<CreateUser>(input.as_ref()).expect("downcast");
         let role = if user.email.contains("member") {
             "member".into()
@@ -739,7 +738,7 @@ async fn shared_predicate_evaluated_once() {
 
     let do_a = admin_handler();
     let do_b = user_handler();
-    let do_c: library_restapi::Handler = Arc::new(|_state, _input| {
+    let do_c = library_restapi::handler_fn(|_state, _input| {
         Box::pin(async {
             Ok(Box::new(AdminInternal {
                 role: "fallback".into(),

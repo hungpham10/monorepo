@@ -24,14 +24,23 @@ use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
 /// Handler type used by the hardcoded variants.
-type Ctrl = Arc<
-    dyn Fn(
-            &AppState,
-            Box<dyn Input>,
-        ) -> Pin<Box<dyn Future<Output = Result<Box<dyn Output>, ApiError>> + Send>>
-        + Send
-        + Sync,
->;
+type Ctrl = Arc<dyn library_restapi::Handler>;
+
+struct FnHandler<F>(F);
+impl<F> library_restapi::Handler for FnHandler<F>
+where
+    F: Fn(&AppState, Box<dyn Input>) -> Pin<Box<dyn Future<Output = Result<Box<dyn Output>, ApiError>> + Send>> + Send + Sync,
+{
+    fn handle(&self, state: &AppState, input: Box<dyn Input>) -> Pin<Box<dyn Future<Output = Result<Box<dyn Output>, ApiError>> + Send + '_>> {
+        (self.0)(state, input)
+    }
+}
+fn make_ctrl<F>(f: F) -> Ctrl
+where
+    F: Fn(&AppState, Box<dyn Input>) -> Pin<Box<dyn Future<Output = Result<Box<dyn Output>, ApiError>> + Send>> + Send + Sync + 'static,
+{
+    Arc::new(FnHandler(f))
+}
 
 /// Poll a future once; panic if it yields.
 ///
@@ -165,7 +174,7 @@ fn gate_any_of_alls() -> Gate {
 // Hardcoded equivalents. Each downcasts once, then compares fields directly.
 
 fn hardcoded_all(n: usize) -> Ctrl {
-    Arc::new(move |_state, input| {
+    make_ctrl(move |_state, input| {
         let user = library_restapi::downcast::<BenchUser>(input.as_ref()).expect("downcast");
         let mut ok = true;
         for _ in 0..n {
@@ -191,7 +200,7 @@ fn hardcoded_all(n: usize) -> Ctrl {
 }
 
 fn hardcoded_xor_chain(depth: usize) -> Ctrl {
-    Arc::new(move |_state, input| {
+    make_ctrl(move |_state, input| {
         let user = library_restapi::downcast::<BenchUser>(input.as_ref()).expect("downcast");
         let mut xor = true;
         for _ in 0..depth {
@@ -214,7 +223,7 @@ fn hardcoded_xor_chain(depth: usize) -> Ctrl {
 }
 
 fn hardcoded_not_all(n: usize) -> Ctrl {
-    Arc::new(move |_state, input| {
+    make_ctrl(move |_state, input| {
         let user = library_restapi::downcast::<BenchUser>(input.as_ref()).expect("downcast");
         let mut all = true;
         for _ in 0..n {
@@ -258,7 +267,7 @@ fn predicates_gate(bencher: divan::Bencher, n: usize) {
             let input = parse_data("BenchUser", &body).expect("parse_data");
             let verdict = ready(gate.eval(divan::black_box(&state), input.as_ref())).expect("eval");
             assert!(verdict, "predicates_gate requires a matching gate");
-            divan::black_box(ready(ctrl(&state, input)).expect("handler"));
+            divan::black_box(ready(ctrl.handle(&state, input)).expect("handler"));
         });
 }
 
@@ -272,7 +281,7 @@ fn predicates_hardcoded(bencher: divan::Bencher, n: usize) {
         .counter(divan::counter::ItemsCount::new(n))
         .bench(|| {
             let input = parse_data("BenchUser", &body).expect("parse_data");
-            divan::black_box(ready(ctrl(divan::black_box(&state), input)).expect("handler"));
+            divan::black_box(ready(ctrl.handle(divan::black_box(&state), input)).expect("handler"));
         });
 }
 
@@ -291,7 +300,7 @@ fn branches_gate(bencher: divan::Bencher, n: usize) {
             let input = parse_data("BenchUser", &body).expect("parse_data");
             let verdict = ready(gate.eval(divan::black_box(&state), input.as_ref())).expect("eval");
             assert!(verdict, "branches_gate requires the last branch to match");
-            divan::black_box(ready(ctrl(&state, input)).expect("handler"));
+            divan::black_box(ready(ctrl.handle(&state, input)).expect("handler"));
         });
 }
 
@@ -305,7 +314,7 @@ fn branches_hardcoded(bencher: divan::Bencher, n: usize) {
         .counter(divan::counter::ItemsCount::new(n))
         .bench(|| {
             let input = parse_data("BenchUser", &body).expect("parse_data");
-            divan::black_box(ready(ctrl(divan::black_box(&state), input)).expect("handler"));
+            divan::black_box(ready(ctrl.handle(divan::black_box(&state), input)).expect("handler"));
         });
 }
 
@@ -325,7 +334,7 @@ fn depth_gate(bencher: divan::Bencher, depth: usize) {
             divan::black_box(
                 ready(gate.eval(divan::black_box(&state), input.as_ref())).expect("eval"),
             );
-            divan::black_box(ready(ctrl(&state, input)).expect("handler"));
+            divan::black_box(ready(ctrl.handle(&state, input)).expect("handler"));
         });
 }
 
@@ -339,7 +348,7 @@ fn depth_hardcoded(bencher: divan::Bencher, depth: usize) {
         .counter(divan::counter::ItemsCount::new(depth))
         .bench(|| {
             let input = parse_data("BenchUser", &body).expect("parse_data");
-            divan::black_box(ready(ctrl(divan::black_box(&state), input)).expect("handler"));
+            divan::black_box(ready(ctrl.handle(divan::black_box(&state), input)).expect("handler"));
         });
 }
 
@@ -382,7 +391,7 @@ fn shape(bencher: divan::Bencher, gate: Gate, ctrl: Ctrl) {
             divan::black_box(
                 ready(gate.eval(divan::black_box(&state), input.as_ref())).expect("eval"),
             );
-            divan::black_box(ready(ctrl(&state, input)).expect("handler"));
+            divan::black_box(ready(ctrl.handle(&state, input)).expect("handler"));
         });
 }
 
@@ -406,7 +415,7 @@ fn shared_predicate_case(n: usize) -> (Vec<Gate>, Ctrl) {
         })
         .collect();
 
-    let ctrl: Ctrl = Arc::new(move |_state, input| {
+    let ctrl: Ctrl = make_ctrl(move |_state, input| {
         let user = library_restapi::downcast::<BenchUser>(input.as_ref()).expect("downcast");
         let shared_verdict = user.tenant > 0;
         let mut matched = false;
@@ -451,7 +460,7 @@ fn shared_predicate_gate(bencher: divan::Bencher, n: usize) {
                     break;
                 }
             }
-            divan::black_box(ready(ctrl(&state, input)).expect("handler"));
+            divan::black_box(ready(ctrl.handle(&state, input)).expect("handler"));
         });
 }
 
@@ -473,7 +482,7 @@ fn shared_predicate_gate_unmemoised(bencher: divan::Bencher, n: usize) {
                     break;
                 }
             }
-            divan::black_box(ready(ctrl(&state, input)).expect("handler"));
+            divan::black_box(ready(ctrl.handle(&state, input)).expect("handler"));
         });
 }
 
@@ -487,7 +496,7 @@ fn shared_predicate_hardcoded(bencher: divan::Bencher, n: usize) {
         .counter(divan::counter::ItemsCount::new(n as u64))
         .bench(|| {
             let input = parse_data("BenchUser", &body).expect("parse_data");
-            divan::black_box(ready(ctrl(divan::black_box(&state), input)).expect("handler"));
+            divan::black_box(ready(ctrl.handle(divan::black_box(&state), input)).expect("handler"));
         });
 }
 
@@ -507,7 +516,7 @@ fn request_gate(bencher: divan::Bencher, n: usize) {
             input.check().expect("check");
             let verdict = ready(gate.eval(divan::black_box(&state), input.as_ref())).expect("eval");
             assert!(verdict, "request_gate requires a matching gate");
-            let output = ready(ctrl(&state, input)).expect("handler");
+            let output = ready(ctrl.handle(&state, input)).expect("handler");
             to_json(output.as_ref()).expect("serialize");
         });
 }
@@ -523,7 +532,70 @@ fn request_hardcoded(bencher: divan::Bencher, n: usize) {
         .bench(|| {
             let input = parse_data("BenchUser", &body).expect("parse_data");
             input.check().expect("check");
-            let output = ready(ctrl(divan::black_box(&state), input)).expect("handler");
+            let output = ready(ctrl.handle(divan::black_box(&state), input)).expect("handler");
             to_json(output.as_ref()).expect("serialize");
         });
+}
+
+// Edge cases: error / validation / mismatch paths (realtime cost).
+
+#[divan::bench]
+fn validation_fail(bencher: divan::Bencher) {
+    let body = serde_json::to_vec(&serde_json::json!({
+        "name": "",
+        "email": "nope",
+        "tenant": 1,
+        "flags": 0,
+    })).expect("serialize");
+    bencher.bench(|| {
+        let input = parse_data("BenchUser", &body).expect("parse_data");
+        divan::black_box(input.check().is_err());
+    });
+}
+
+#[divan::bench]
+fn gate_error(bencher: divan::Bencher) {
+    let body = user_body();
+    let state = AppState::stateless();
+    let gate = Gate::test(|_state, _input: &BenchUser| Err(ApiError::internal("boom")));
+    bencher.bench(|| {
+        let input = parse_data("BenchUser", &body).expect("parse_data");
+        divan::black_box(ready(gate.eval(divan::black_box(&state), input.as_ref())).is_err());
+    });
+}
+
+#[divan::bench]
+fn no_branch_match(bencher: divan::Bencher) {
+    let body = user_body();
+    let state = AppState::stateless();
+    let gate = Gate::Always(false);
+    bencher.bench(|| {
+        let input = parse_data("BenchUser", &body).expect("parse_data");
+        let matched = ready(gate.eval(divan::black_box(&state), input.as_ref())).expect("eval");
+        assert!(!matched);
+        divan::black_box(ApiError::forbidden("no branch matched"));
+    });
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct OtherInput {
+    #[allow(dead_code)]
+    value: u32,
+}
+
+#[library_typetag::register]
+impl Input for OtherInput {
+    fn check(&self) -> Result<(), Vec<library_restapi::FieldError>> { Ok(()) }
+    fn as_any(&self) -> &dyn std::any::Any { self }
+}
+
+#[divan::bench]
+fn type_mismatch(bencher: divan::Bencher) {
+    let body = user_body();
+    let state = AppState::stateless();
+    let gate = Gate::test(|_state, _input: &OtherInput| Ok(true));
+    bencher.bench(|| {
+        let input = parse_data("BenchUser", &body).expect("parse_data");
+        divan::black_box(ready(gate.eval(divan::black_box(&state), input.as_ref())).is_err());
+    });
 }
