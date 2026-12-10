@@ -9,11 +9,12 @@
 **Docs:** `docs/06-tenant-bundle.md`, `docs/05-database.md §10 (D1)`,
 `docs/01-frontend-designation.md §2–3`.
 
-> **Trạng thái:** D1 SQL **DONE**; 1E.2 `bundle`+`catalog` **DONE**; 1E.3 FE loader
-> CHƯA làm (frontend vẫn `tenants.toml` + `toml` dep, GraphQL fallback `:3000`,
-> API `/v1/products/${id}`).
+> **Trạng thái:** D1 SQL **DONE**; 1E.2 `bundle`+`catalog` **DONE**; 1E.3–1E.6 **DONE**
+> (FE đọc `BUNDLE_FILE`, bỏ `tenants.toml`/`toml`, fix drift `:3000` →
+> `:80`, `/v1/product?id=`, compare `ids=` một tham số, double-`/v1`).
+> Image: `BUNDLE_FILE=/var/lib/lazycat/bundle.json` (supervisord + Earthfile).
 >
-> **Ưu tiên tiếp:** 1E.3 (FE bundle loader), rồi Đợt 2. Exporter (X1.3) dùng `bundle`.
+> **Ưu tiên tiếp:** Đợt 2. Exporter (X1.3, Đợt 4) ghi đè `bundle.json` dùng `bundle`.
 
 ## Thứ tự
 
@@ -21,10 +22,10 @@
 1E.7  SQL tối thiểu (D1.1–D1.4) — **làm D1.2 trước**
 1E.1  npm ci (F1.1)
 1E.2  bundle + catalog models (X1.1) — DONE
-1E.3  bundle loader TS (X1.2)
-1E.4  middleware + test host (F1.2, F1.3)
-1E.5  sửa drift client (F1.4)
-1E.6  build với bundle (F1.5)
+1E.3  bundle loader TS (X1.2) — DONE
+1E.4  middleware + test host (F1.2, F1.3) — DONE
+1E.5  sửa drift client (F1.4) — DONE
+1E.6  build với bundle (F1.5) — DONE
 ```
 
 ---
@@ -167,10 +168,18 @@ pkgs/backend/Cargo.toml            # thêm member "crates/models/bundle", "crate
 
 ---
 
-## 1E.3 — Bundle tay + loader TypeScript (X1.2)
+## 1E.3 — Bundle tay + loader TypeScript (X1.2) — **DONE**
 
 **Mục tiêu:** frontend bỏ `tenants.toml`, đọc `BUNDLE_FILE` bằng `fs`, host → site, fail
 closed.
+
+> **Triển khai thực tế (2026-12-10):** `pkgs/frontend/bundle.json` là **bản copy
+> byte-for-byte** của fixture Rust `crates/models/bundle/tests/fixtures/bundle.json`
+> (không gõ tay fixture riêng như JSON mẫu ở bước 1) — test `registry.test.ts`
+> assert hai file identical, và chính fixture Rust làm `BUNDLE_FILE` cho test
+> host. Reload/fail-safe nằm ở `bundle.test.ts` (TTL=0, ép mtime). Image wiring:
+> `Earthfile` COPY fixture → `/var/lib/lazycat/bundle.json`, `conf/supervisord.conf`
+> đặt `BUNDLE_FILE` cho cả api + astro.
 
 **File**
 
@@ -237,7 +246,7 @@ pkgs/frontend/package.json / package-lock.json  # bỏ "toml"
 
 ---
 
-## 1E.4 — Middleware + test host (F1.2, F1.3)
+## 1E.4 — Middleware + test host (F1.2, F1.3) — **DONE**
 
 ### F1.2 — Test host/port/uppercase
 
@@ -256,7 +265,7 @@ Thuộc 1E.3 bước 6; tách commit riêng. **Done:** 5 case host chạy xanh.
 
 ---
 
-## 1E.5 — Sửa drift client (F1.4)
+## 1E.5 — Sửa drift client (F1.4) — **DONE**
 
 **File:** `pkgs/frontend/src/lib/api.ts`, `pkgs/frontend/src/lib/graphql.ts`, `Earthfile`.
 
@@ -273,7 +282,7 @@ Thuộc 1E.3 bước 6; tách commit riêng. **Done:** 5 case host chạy xanh.
 
 ---
 
-## 1E.6 — Build với bundle (F1.5)
+## 1E.6 — Build với bundle (F1.5) — **DONE**
 
 **Bước**
 

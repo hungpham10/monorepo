@@ -8,7 +8,7 @@ const runtimeEnv = (
   globalThis as { process?: { env?: Record<string, string | undefined> } }
 ).process?.env;
 export const GRAPHQL_BASE =
-  runtimeEnv?.INTERNAL_GRAPHQL_URL ?? 'http://127.0.0.1:3000';
+  runtimeEnv?.INTERNAL_GRAPHQL_URL ?? 'http://127.0.0.1:80';
 // PUBLIC_USE_MOCK là env public → Vite/substitution tại build; image build với
 // PUBLIC_USE_MOCK=false nên nhánh mock bị loại khỏi bundle (dead-code elimination).
 const USE_MOCK = import.meta.env.PUBLIC_USE_MOCK !== 'false';

@@ -2,9 +2,9 @@
 
 interface ImportMetaEnv {
   readonly PUBLIC_API_BASE_URL?: string;    // để trống: same-origin, nginx proxy /api/<slug>/v1/* lên backend
-  readonly INTERNAL_GRAPHQL_URL?: string;   // base-only (không chứa slug), ví dụ http://127.0.0.1:3000
+  readonly INTERNAL_GRAPHQL_URL?: string;   // base-only (không chứa slug), ví dụ http://127.0.0.1:80
   readonly PUBLIC_USE_MOCK?: string;
-  readonly TENANTS_FILE?: string;           // đường dẫn tenants.toml (registry.ts đọc bằng fs lúc chạy)
+  readonly BUNDLE_FILE?: string;            // đường dẫn bundle.json (backend sinh; registry.ts đọc bằng fs lúc chạy)
   readonly DEFAULT_SITE?: string;           // chỉ bật trong dev, prod không set (fail-closed)
 }
 
@@ -20,9 +20,12 @@ declare namespace App {
 
 export interface SiteConfig {
   slug: string;
+  tenantId: number;
   hosts: string[];
   brand: string;
   theme: {
-    tokens: Record<string, unknown>;
+    tokens: Record<string, string>;
   };
+  rules: import('./sites/bundle').Rule[];
+  files: import('./sites/bundle').FileRule[];
 }

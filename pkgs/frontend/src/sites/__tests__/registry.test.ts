@@ -1,63 +1,91 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import fs from 'node:fs';
 import path from 'node:path';
 
-// `registry.ts` đọc `tenants.toml` bằng fs ở lần gọi đầu và cache lại.
-// Mỗi test set env TRƯỚC khi import module → dùng vi.resetModules().
-const IMAGE_TENANTS = path.resolve(process.cwd(), '../backend/tenants.toml');
+// `registry.ts` đọc bundle bằng fs ở lần gọi đầu và cache lại.
+// Bundle canonical cho test = CHÍNH fixture của Rust crate `bundle` (1E.2) →
+// hai phía parse cùng một shape (docs/02 §2). Mỗi test set env TRƯỚC khi
+// import module → dùng vi.resetModules().
+const RUST_FIXTURE = path.resolve(
+  process.cwd(),
+  '../backend/crates/models/bundle/tests/fixtures/bundle.json',
+);
+const DEV_BUNDLE = path.resolve(process.cwd(), 'bundle.json');
 
 async function loadRegistry() {
   vi.resetModules();
   return import('../registry');
 }
 
-describe('sites/registry (Host → tenant)', () => {
-  const original = process.env.TENANTS_FILE;
+describe('sites/registry (Host → tenant qua bundle)', () => {
+  const original = process.env.BUNDLE_FILE;
 
   beforeAll(() => {
-    // File canonical của image: chỉ có petverse.vn/www.petverse.vn (không localhost).
-    process.env.TENANTS_FILE = IMAGE_TENANTS;
+    process.env.BUNDLE_FILE = RUST_FIXTURE;
   });
 
   afterAll(() => {
-    if (original === undefined) delete process.env.TENANTS_FILE;
-    else process.env.TENANTS_FILE = original;
+    if (original === undefined) delete process.env.BUNDLE_FILE;
+    else process.env.BUNDLE_FILE = original;
   });
 
-  it('maps apex + www host to the petverse tenant', async () => {
+  it('maps apex + localhost to the petverse tenant', async () => {
     const { siteByHost } = await loadRegistry();
     expect(siteByHost('petverse.vn')?.slug).toBe('petverse');
-    expect(siteByHost('www.petverse.vn')?.slug).toBe('petverse');
-    expect(siteByHost('www.petverse.vn')?.brand).toBe('Lazy Cat Petverse');
+    expect(siteByHost('localhost')?.slug).toBe('petverse');
+    expect(siteByHost('petverse.vn')?.brand).toBe('Lazy Cat Petverse');
   });
 
-  it('strips the port before matching (Host header with :4321)', async () => {
+  it('normalizes case, port and trailing dot before matching', async () => {
     const { siteByHost } = await loadRegistry();
-    expect(siteByHost('petverse.vn:4321')?.slug).toBe('petverse');
+    expect(siteByHost('PETVERSE.VN:4321')?.slug).toBe('petverse');
+    expect(siteByHost('Petverse.VN:443.')?.slug).toBe('petverse');
+    expect(siteByHost('petverse.vn.')?.slug).toBe('petverse');
   });
 
-  it('returns null for unknown hosts (middleware → 404)', async () => {
+  it('returns null for unknown hosts and for www (edge redirects www → apex)', async () => {
     const { siteByHost } = await loadRegistry();
     expect(siteByHost('unknown.test')).toBeNull();
-    expect(siteByHost('localhost')).toBeNull(); // file của image không có localhost
+    expect(siteByHost('www.petverse.vn')).toBeNull(); // không có trong bundle
   });
 
-  it('lists each tenant once (host keys deduped by slug)', async () => {
+  it('returns full SiteConfig (tenantId, theme tokens, rules, files, hosts)', async () => {
+    const { siteByHost } = await loadRegistry();
+    const site = siteByHost('petverse.vn');
+    expect(site).not.toBeNull();
+    expect(site!.tenantId).toBe(2);
+    expect(site!.theme.tokens['--lc-primary']).toBe('#F97316');
+    expect(new Set(site!.hosts)).toEqual(new Set(['localhost', 'petverse.vn']));
+    expect(site!.files).toEqual([
+      { src: '/products/', dest: 'petverse/catalog/', required_roles: [] },
+    ]);
+    expect(site!.rules[0]).toMatchObject({ prefix: '/blog', mode: 'protected' });
+    expect(site!.rules[1]).toMatchObject({ prefix: '/blog/public', mode: 'public' });
+  });
+
+  it('lists each tenant once', async () => {
     const { listTenants } = await loadRegistry();
     const tenants = listTenants();
     expect(tenants).toHaveLength(1);
     expect(tenants[0].slug).toBe('petverse');
-    expect(tenants[0].hosts).toEqual(['petverse.vn', 'www.petverse.vn']);
+    expect(new Set(tenants[0].hosts)).toEqual(new Set(['localhost', 'petverse.vn']));
   });
 
-  it('reads TENANTS_FILE from process.env at runtime, not build time', async () => {
+  it('dev bundle.json is byte-identical to the Rust fixture (one shape)', () => {
+    expect(fs.readFileSync(DEV_BUNDLE, 'utf-8')).toBe(fs.readFileSync(RUST_FIXTURE, 'utf-8'));
+  });
+
+  it('reads BUNDLE_FILE from process.env at runtime, not build time', async () => {
+    process.env.BUNDLE_FILE = RUST_FIXTURE;
     const { siteByHost } = await loadRegistry();
-    expect(siteByHost('localhost')).toBeNull();
+    expect(siteByHost('petverse.vn')?.slug).toBe('petverse');
 
-    // Trỏ sang file dev (có localhost) → cùng module, cache mới sau resetModules.
-    process.env.TENANTS_FILE = path.resolve(process.cwd(), 'tenants.toml');
-    const dev = await loadRegistry();
-    expect(dev.siteByHost('localhost')?.slug).toBe('petverse');
+    // Trỏ sang file trống (không có host nào) → cùng host phải null.
+    const empty = path.resolve(process.cwd(), 'src/sites/__tests__/fixtures/empty-bundle.json');
+    process.env.BUNDLE_FILE = empty;
+    const alt = await loadRegistry();
+    expect(alt.siteByHost('petverse.vn')).toBeNull();
 
-    process.env.TENANTS_FILE = IMAGE_TENANTS;
+    process.env.BUNDLE_FILE = RUST_FIXTURE;
   });
 });

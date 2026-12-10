@@ -63,6 +63,8 @@ function clientOf(client?: ApiClient): ApiClient {
 }
 
 function restUrl(client: ApiClient, path: string): string {
+  // apiBase đã kết thúc bằng `/v1` (vd `/api/<slug>/v1`) → path ở đây là bare
+  // (`/search`, `/product?id=...`), KHÔNG thêm lại `/v1` (sẽ thành double /v1).
   return `${client.apiBase}${path}`;
 }
 
@@ -92,7 +94,7 @@ export async function fetchSearch(
   if (params.limit) query.set('limit', String(params.limit));
   if (params.offset) query.set('offset', String(params.offset));
 
-  const res = await fetch(restUrl(c, `/v1/search?${query.toString()}`));
+  const res = await fetch(restUrl(c, `/search?${query.toString()}`));
   return res.json();
 }
 
@@ -107,7 +109,7 @@ export async function fetchFilters(client?: ApiClient): Promise<FilterCategory[]
     return filterMocks.map((c) => ({ ...c, options: c.options.map((o) => ({ ...o })) }));
   }
 
-  const res = await fetch(restUrl(c, '/v1/filters'));
+  const res = await fetch(restUrl(c, '/filters'));
   const data = await res.json();
   // REST có thể trả mảng trực tiếp hoặc { categories: [...] }
   return Array.isArray(data) ? data : (data?.categories ?? []);
@@ -139,7 +141,7 @@ export async function fetchProducts(
   if (params?.limit) query.set('limit', String(params.limit));
   if (params?.offset) query.set('offset', String(params.offset));
 
-  const res = await fetch(restUrl(c, `/v1/products?${query.toString()}`));
+  const res = await fetch(restUrl(c, `/products?${query.toString()}`));
   return res.json();
 }
 
@@ -153,7 +155,8 @@ export async function fetchProduct(id: string, client?: ApiClient) {
     };
   }
 
-  const res = await fetch(restUrl(c, `/v1/products/${id}`));
+  // Không dùng path params (docs/architecture.md §4.1): id đi trong query.
+  const res = await fetch(restUrl(c, `/product?id=${encodeURIComponent(id)}`));
   return res.json();
 }
 
@@ -168,7 +171,7 @@ export async function submitFeedback(body: FeedbackBody, client?: ApiClient) {
     };
   }
 
-  const res = await fetch(restUrl(c, '/v1/feedback'), {
+  const res = await fetch(restUrl(c, '/feedback'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -204,8 +207,9 @@ export async function fetchCompare(ids: string[], client?: ApiClient): Promise<C
     return ids.map((id) => compareProducts.find((p) => p.id === id)).filter(Boolean);
   }
 
-  const qs = ids.map((id) => `ids=${id}`).join('&');
-  const res = await fetch(restUrl(c, `/v1/compare?${qs}`));
+  // Một tham số `ids=1,2,3` (docs/architecture.md §4.1), không lặp `ids=`.
+  const qs = `ids=${ids.map((id) => encodeURIComponent(id)).join(',')}`;
+  const res = await fetch(restUrl(c, `/compare?${qs}`));
   return res.json();
 }
 

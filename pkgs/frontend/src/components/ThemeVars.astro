@@ -1,10 +1,10 @@
 ---
-// Render THEME TOKENS của tenant (tenants.toml `theme.tokens`) thành CSS
-// variables lúc request. Thêm site mới = sửa tenants.toml + restart, không
-// build lại image và không hard-code màu trong component.
+// Render THEME TOKENS của tenant (bundle `theme.tokens`, key `--lc-*`) thành
+// CSS variables lúc request. Thêm site mới = backend export bundle mới +
+// reload, không build lại image và không hard-code màu trong component.
 //
-// Chỉ nhận key an toàn ([a-z0-9-]) và value scalar để không thể chèn CSS lạ
-// từ file config.
+// Chỉ nhận key an toàn ([a-z0-9-], có thể có tiền tố `--`) và value scalar để
+// không thể chèn CSS lạ từ file config.
 import type { SiteConfig } from '../env.d.ts';
 
 interface Props {
@@ -17,10 +17,11 @@ const tokens = (site?.theme?.tokens ?? {}) as Record<string, unknown>;
 const vars = Object.entries(tokens)
   .filter(
     ([key, value]) =>
-      /^[a-z0-9-]+$/i.test(key) &&
+      /^(--)?[a-z0-9-]+$/i.test(key) &&
       (typeof value === 'string' || typeof value === 'number'),
   )
-  .map(([key, value]) => `--lc-${key}: ${String(value)};`)
+  // Bundle keys đã là `--lc-*` (docs/06) → dùng nguyên; key trần thì thêm tiền tố.
+  .map(([key, value]) => `${key.startsWith('--') ? key : `--lc-${key}`}: ${String(value)};`)
   .join(' ');
 ---
 

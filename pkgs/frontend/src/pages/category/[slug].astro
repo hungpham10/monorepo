@@ -13,7 +13,7 @@ const { slug } = Astro.params;
 // Site được middleware gắn theo Host (xem src/middleware.ts)
 const site = Astro.locals.site as SiteConfig | null;
 
-// Map slug sản phẩm → URL đẹp của site này (theo tenants.toml + config)
+// Map slug sản phẩm → URL đẹp của site này (theo bundle + config)
 const apiBase = site ? `/api/${site.slug}/v1` : '';
 
 // Nhãn danh mục

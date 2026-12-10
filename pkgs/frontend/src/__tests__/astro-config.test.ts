@@ -9,8 +9,8 @@ import path from 'node:path';
 // Hệ quả khi danh sách rỗng:
 //   - `Astro.url.hostname === 'localhost'` → middleware Host→tenant trả 404 cho
 //     mọi host thật (petverse.vn, www.petverse.vn) → toàn site 404.
-//   - nếu tenants.toml có host `localhost` thì MỌI host lạ lại render tenant đó.
-// Danh sách Host là dữ liệu runtime (tenants.toml) nên phải dùng pattern rỗng
+//   - nếu bundle có host `localhost` thì MỌI host lạ lại render tenant đó.
+// Danh sách Host là dữ liệu runtime (bundle.json) nên phải dùng pattern rỗng
 // `{}` (khớp mọi host/protocol/port) — không thể liệt kê tĩnh ở build.
 //
 // Đọc file dạng text (không import) để test không kéo cả toolchain Astro vào.
