@@ -119,7 +119,7 @@ song song.
 | Mốc | Sau đợt | Điều kiện |
 |---|---|---|
 | C1 | 1 | `cargo test -p library-restapi` xanh (**assembly xong**; system mẫu chờ 1D); `Assembly::validate` bắt lỗi registry/shape/path/placeholder/duplicate; `npm test` xanh với bundle (**chờ 1E.3**); SQL PG bootstrap sạch (D1 xong) |
-| C2 | 2 | Boot `lazycat-api` chỉ với bundle (DB down); health/feedback chạy qua UDS; schema đầy đủ |
+| C2 | 2 | Boot `backend` chỉ với bundle (DB down); health/feedback chạy qua UDS; schema đầy đủ |
 | C3 | 3 | `/` và `/search` live qua nginx, `PUBLIC_USE_MOCK=false`, có ETag/304 |
 | C4 | 4 | Export bundle từ DB, rollback được, admin 401/403/503 đúng |
 | C5 | 5 | Trang che 302/403, `/img/` trả ảnh/default, bundle reload không restart |

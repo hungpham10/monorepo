@@ -6,7 +6,7 @@ The tenant bundle is the **only runtime configuration artifact** shared by the b
 
 ```text
 Postgres (sys_*) ──exporter (X1.3)──▶ bundle.json (DATA_DIR)
-                                          ├── lazycat-api   (TenantRuntime per slug, at startup)
+                                          ├── backend   (TenantRuntime per slug, at startup)
                                           ├── Astro         (sites/registry.ts, host → site)
                                           └── nginx Lua     (protected prefixes, filemap, OIDC config)
 ```

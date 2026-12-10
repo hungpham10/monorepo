@@ -1,4 +1,4 @@
-//! `lazycat-api` composition root.
+//! `backend` composition root.
 //!
 //! The library holds the route modules and the admin guard; `src/main.rs`
 //! wires them into the public listener (UDS + loopback TCP) at boot.

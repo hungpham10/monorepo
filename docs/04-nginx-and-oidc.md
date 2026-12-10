@@ -2,7 +2,7 @@
 
 ## 1. Purpose & scope
 
-This document describes the **edge layer**: the OpenResty/nginx image that sits in front of Astro SSR and `lazycat-api`. It covers routing, caching, multi-tenant host handling, and the optional **staff OIDC** protection implemented in Lua.
+This document describes the **edge layer**: the OpenResty/nginx image that sits in front of Astro SSR and `backend`. It covers routing, caching, multi-tenant host handling, and the optional **staff OIDC** protection implemented in Lua.
 
 Out of scope:
 
@@ -283,7 +283,7 @@ Two independent trust domains:
 | | Staff (edge) | Admin (backend) |
 |---|---|---|
 | Entry | nginx `/staff/`, `/api/staff/` | Unix socket `/var/run/lazycat-admin.sock` |
-| Auth | lua-resty-openidc at the edge | OIDC JWT verified in `lazycat-api` |
+| Auth | lua-resty-openidc at the edge | OIDC JWT verified in `backend` |
 | Identity | forwarded as `X-Edge-User-*` headers | derived from the bearer token / `Cf-Access-Jwt-Assertion` |
 | Sessions | lua-resty-session in `sessions` shm | none (stateless JWT) |
 | Failure | `302` / `401` / `403` / `503` from nginx | `401` / `403` / `503` from the dispatcher |

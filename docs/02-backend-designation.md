@@ -40,7 +40,7 @@ pkgs/backend/
         ├── data/                    # Runtime pipeline: bundle loader + `slug → TenantRuntime` map, Sheet/CSV → Snapshot → RAM per tenant, disk persistence, refresh + `/api/webhook/{id}`
         ├── feedback/                # Receive/store/forward feedback (business logic) — one file per tenant (slug)
         ├── graphql/                 # Read-only GraphQL schema + resolvers (async-graphql + DataLoader), reading the current tenant's Snapshot
-        └── api/                     # Composition root: builds modules, binds listeners, middleware, binary `lazycat-api`
+        └── api/                     # Composition root: builds modules, binds listeners, middleware, binary `backend`
 ```
 
 **Crate status (2026-12-10):**

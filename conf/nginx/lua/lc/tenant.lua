@@ -8,7 +8,7 @@
   - Fail-closed: if backend unreachable or config missing → nil
 
   The backend endpoint is protected by X-Edge-Token (shared secret between nginx
-  and lazycat-api), so it never reads from Postgres. DB down → edge auth still works.
+  and backend), so it never reads from Postgres. DB down → edge auth still works.
 --]]
 
 local cjson = require("cjson")

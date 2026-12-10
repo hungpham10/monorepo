@@ -9,25 +9,25 @@
 
 **Render principle:** "SSR everywhere, but not hard full-SSR". Every route goes through **Astro SSR** to return HTML (SEO, cacheable at the edge/proxy), but interactive pieces are split into **Svelte islands** that hydrate on the client and call REST — interaction is not stuffed into a single SSR pass.
 
-**Backend principle:** routes are **declared, not hand-registered**. The `lazycat-api` binary composes `Module`s built on the in-house `library-restapi` dispatcher: each request is decoded into a named `Input`, validated, then walks an ordered list of `Branch`es guarded by `Gate` predicates until a `Controller` runs. Details of that layer live in `docs/03-library-restapi.md`.
+**Backend principle:** routes are **declared, not hand-registered**. The `backend` binary composes `Module`s built on the in-house `library-restapi` dispatcher: each request is decoded into a named `Input`, validated, then walks an ordered list of `Branch`es guarded by `Gate` predicates until a `Controller` runs. Details of that layer live in `docs/03-library-restapi.md`.
 
 ## 2. Runtime architecture
 
 ```text
 Postgres sys_* (admin-only) ──exporter──▶ bundle.json (DATA_DIR)
-                                            ├─▶ lazycat-api   (TenantRuntime per slug, startup)
+                                            ├─▶ backend   (TenantRuntime per slug, startup)
                                             ├─▶ Astro          (registry.ts, host → site)
                                             └─▶ nginx Lua      (rules, filemap, OIDC config)
 
 Client → nginx (proxy_cache for HTML) → Astro SSR middleware (bundle host → site, sets locals.site)
-              │                              └→ POST /api/<slug>/graphql ── nginx IP gate ──→ lazycat-api → in-RAM Snapshot ← Sheet
+              │                              └→ POST /api/<slug>/graphql ── nginx IP gate ──→ backend → in-RAM Snapshot ← Sheet
               │
               ├→ /api/<slug>/v1/* (REST for islands; never cached) ─────────→ same dispatcher, same Snapshot
               ├→ /img/* (filemap lookup + S3 prefix whitelist) ─────────────→ S3 / default image
               ├→ /staff/*, /api/staff/* (optional) ── nginx OIDC ──→ Astro / backend (identity headers)
               └→ /internal/oidc/* (edge → backend, X-Edge-Token; blocked publicly)
 
-lazycat-api request path:
+backend request path:
   Module → Route(path, input name, method) → Branch(gate, controller) → Controller → Output → JSON
 ```
 
@@ -112,7 +112,7 @@ The full edge configuration — include order, Lua/OIDC, sessions, locations, an
 
 ### 3.4 Monoserver packaging (Earthfile + supervisor) & observability
 
-- **One image**, built with `Earthfile`, contains `supervisord` (PID 1) managing 4 services — `openresty (nginx)`, `lazycat-api` (unix socket), `astro` (:4321), `grafana-alloy`.
+- **One image**, built with `Earthfile`, contains `supervisord` (PID 1) managing 4 services — `openresty (nginx)`, `backend` (unix socket), `astro` (:4321), `grafana-alloy`.
 - **Astro calls GraphQL through nginx** on the same public port (`INTERNAL_GRAPHQL_URL`, base-only env) + the slug from `Astro.locals.site`; the edge IP allowlist gates it and browsers never call GraphQL.
 - **Grafana Alloy** collects: logs from `/var/log/lazycat/*.log` → `loki.write`; metrics scraped from `127.0.0.1:8081/metrics` and `127.0.0.1:8081/nginx_status` (the internal nginx block — not the public server block) → `prometheus.remote_write` to Grafana Cloud. Secrets via env: `GRAFANA_CLOUD_PROM_URL/USER/KEY`, `GRAFANA_CLOUD_LOKI_URL/KEY`.
 - **Release:** `.github/workflows/release.yml` runs `earthly build +image` and pushes `ghcr.io/<owner>/lazycat-monoserver` on `v*` tags.
@@ -244,7 +244,7 @@ The edge adds its own statuses before a request reaches the dispatcher: `302` fo
 
 ## 8. Implementation order (proposed)
 
-0. **Compose `lazycat-api` on `library-restapi`:** per-tenant modules built from the bundle, controllers capturing `TenantRuntime`, `Configure` middleware for `X-Data-Version`, public + admin sockets.
+0. **Compose `backend` on `library-restapi`:** per-tenant modules built from the bundle, controllers capturing `TenantRuntime`, `Configure` middleware for `X-Data-Version`, public + admin sockets.
 1. **`data`:** Snapshot + refresh from Sheets + disk persistence + `GET /api/<slug>/v1/health` (with `X-Data-Version`).
 2. **GraphQL (read-only) for SSR:** `products`, `product`, `filters`, `navigation`, `siteInfo` → home, category, and detail pages render and cache through nginx.
 3. **REST for islands:** `/v1/search`, `/v1/filters`, `/v1/products`, `/v1/product?id=`, `/v1/compare?ids=`, `/v1/feedback`.

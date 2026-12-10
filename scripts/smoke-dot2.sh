@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test Đợt 2 (A3.3): khởi động lazycat-api trên UDS + TCP loopback,
+# Smoke test Đợt 2 (A3.3): khởi động backend trên UDS + TCP loopback,
 # kiểm tra /healthz (cả hai socket), tenant health 503 (chưa Snapshot),
 # feedback POST 202 + JSONL. Exit != 0 nếu bất kỳ bước nào sai.
 #
@@ -8,7 +8,7 @@
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-BIN="${BIN:-$ROOT/pkgs/backend/target/debug/lazycat-api}"
+BIN="${BIN:-$ROOT/pkgs/backend/target/debug/backend}"
 PORT="${PORT:-18080}"
 TMP="$(mktemp -d)"
 SOCK="${SOCK:-$TMP/api.sock}"

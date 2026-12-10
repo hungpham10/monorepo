@@ -11,7 +11,7 @@ authors = { workspace = true }
 warnings = "deny"
 
 [[bin]]
-name = "lazycat-api"
+name = "backend"
 path = "src/main.rs"
 
 [dependencies]

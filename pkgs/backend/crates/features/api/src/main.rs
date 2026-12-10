@@ -1,4 +1,4 @@
-//! `lazycat-api` binary (Đợt 2 skeleton).
+//! `backend` binary (Đợt 2 skeleton).
 //!
 //! Env:
 //! - `BUNDLE_FILE` (default `/var/lib/lazycat/bundle.json`)
@@ -43,7 +43,7 @@ async fn main() -> std::io::Result<()> {
             }
         }
         Err(e) => {
-            eprintln!("lazycat-api: bundle load failed ({e}); tenant routes disabled");
+            eprintln!("backend: bundle load failed ({e}); tenant routes disabled");
         }
     }
 

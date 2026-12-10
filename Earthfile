@@ -1,7 +1,7 @@
 VERSION 0.8
 
 # =============================================================================
-# Lazy Cat Petverse — monoserver image (nginx + lazycat-api + astro + alloy)
+# Lazy Cat Petverse — monoserver image (nginx + backend + astro + alloy)
 # Build:  earthly +image
 # Push:   earthly +image --push --IMAGE_NAME=ghcr.io/<owner>/lazycat-monoserver
 # =============================================================================
@@ -15,7 +15,7 @@ backend:
     COPY pkgs/backend/Cargo.toml pkgs/backend/Cargo.lock ./
     COPY pkgs/backend/crates ./crates
     RUN cargo build --release --locked -p api
-    SAVE ARTIFACT target/release/lazycat-api AS LOCAL build/lazycat-api
+    SAVE ARTIFACT target/release/backend AS LOCAL build/backend
 
 # -----------------------------------------------------------------------------
 # Stage 2: build frontend Astro SSR (node adapter standalone)
@@ -90,8 +90,8 @@ image:
      && rm -rf /var/lib/apt/lists/*
 
     # binary backend
-    COPY +backend/lazycat-api /usr/local/bin/lazycat-api
-    RUN chmod +x /usr/local/bin/lazycat-api
+    COPY +backend/backend /usr/local/bin/backend
+    RUN chmod +x /usr/local/bin/backend
 
     # astro SSR (dist + node_modules + node binary)
     COPY +frontend/dist /app/astro/dist

@@ -131,7 +131,7 @@ M4.4 observability → M4.5 smoke/e2e → M4.6 release/runbook
 
 1. Sửa backend target:
    - `cargo build --release --locked -p api` (crate `api` đã tồn tại từ Đợt 2).
-   - Nếu workspace có nhiều binary, chỉ định `--bin lazycat-api`.
+   - Nếu workspace có nhiều binary, chỉ định `--bin backend`.
 2. Sửa frontend target:
    - `ARG INTERNAL_GRAPHQL_URL=http://127.0.0.1:80` (bỏ `:3000`).
    - `PUBLIC_USE_MOCK=false`.
@@ -139,7 +139,7 @@ M4.4 observability → M4.5 smoke/e2e → M4.6 release/runbook
      runtime.
    - `npm ci` dùng lockfile; cache layer.
 3. Runtime image:
-   - Copy `build/lazycat-api`, `build/astro-dist`, `build/astro-node-modules`,
+   - Copy `build/backend`, `build/astro-dist`, `build/astro-node-modules`,
      `build/node`, `conf/nginx`, Lua libs.
    - `USER` non-root cho app? nginx cần root cho :80 — dùng `nginx` master root,
      worker `nobody`; api chạy user riêng, socket `0666`/group.
@@ -156,9 +156,9 @@ M4.4 observability → M4.5 smoke/e2e → M4.6 release/runbook
 **Bước**
 
 1. Program:
-   - `bundle-init`: chạy `lazycat-api export-bundle` nếu `BUNDLE_FILE` chưa có
+   - `bundle-init`: chạy `backend export-bundle` nếu `BUNDLE_FILE` chưa có
      và `DATABASE_URL` có; `startsecs=0`, `autorestart=false`.
-   - `lazycat-api`: `priority` sau `bundle-init`; env `RUST_LOG`.
+   - `backend`: `priority` sau `bundle-init`; env `RUST_LOG`.
    - `astro`: `node ./dist/server/entry.mjs`, `HOST=127.0.0.1`, `PORT=4321`.
    - `nginx`: foreground.
    - `alloy`: config từ env.

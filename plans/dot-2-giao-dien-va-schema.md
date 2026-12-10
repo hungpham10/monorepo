@@ -1,6 +1,6 @@
 # Đợt 2 — Giao diện & schema thật
 
-**Mục tiêu:** `lazycat-api` chạy được với bundle trên UDS + loopback, có
+**Mục tiêu:** `backend` chạy được với bundle trên UDS + loopback, có
 `/health` và `/feedback`; Postgres có schema đích (RBAC, host-slug, platform
 tenant); frontend render bằng dữ liệu bundle (brand/theme/files).
 
@@ -228,7 +228,7 @@ pkgs/backend/crates/features/feedback/src/input.rs
 **Bước**
 
 1. Đảm bảo `upstream backend { server unix:/var/run/lazycat.sock; }`.
-2. Chạy `lazycat-api` với `PUBLIC_SOCK=/tmp/lazycat.sock` (dev) hoặc
+2. Chạy `backend` với `PUBLIC_SOCK=/tmp/lazycat.sock` (dev) hoặc
    `/var/run/lazycat.sock` (container).
 3. `curl --unix-socket` gọi health/feedback.
 4. Qua nginx: `curl -H 'Host: petverse.vn' http://127.0.0.1/api/petverse/v1/health`.
