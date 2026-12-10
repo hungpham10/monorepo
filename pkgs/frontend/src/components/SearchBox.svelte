@@ -1,7 +1,16 @@
 <script lang="ts">
   import { createApiClient, fetchSearch } from '../lib/api';
   import { searchStore } from '../stores/searchStore';
-  import { filterStore, toggleFilter, clearAllFilters, setFilterOpen } from '../stores/filterStore';
+  import {
+    filterStore,
+    toggleFilter,
+    clearAllFilters,
+    setFilterOpen,
+    parseFilterQuery,
+    serializeFilterQuery,
+    selectedFromQuery,
+    type FilterQueryParams,
+  } from '../stores/filterStore';
   import { filterCatalog, loadFilters } from '../stores/filterCatalogStore';
   import { applyFiltersToResults, labelFor } from '../lib/filterLogic';
   import FilterPanel from './FilterPanel.svelte';
@@ -19,7 +28,41 @@
   const client = apiBase ? createApiClient(apiBase) : undefined;
 
   // Tải bộ lọc ngay khi khởi tạo (chỉ browser) — không dùng onMount (gây lỗi hydration của island)
-  if (showFilter && browser) loadFilters(false, client);
+  if (showFilter && browser) {
+    // Đọc ?q= từ URL để reload/share giữ truy vấn (F2.3).
+    const initial = parseFilterQuery(window.location.search);
+    if (initial.q) query = initial.q;
+    loadFilters(false, client).then(() => {
+      // Đọc filter từ URL sau khi catalog có vocabulary để map sang selected.
+      const params = parseFilterQuery(window.location.search);
+      const known = ($filterCatalog.categories ?? []).flatMap((c) => c.options.map((o) => o.value));
+      const picked = selectedFromQuery(params, known);
+      if (picked.length > 0) {
+        filterStore.update((s) => ({ ...s, selected: [...new Set([...s.selected, ...picked])] }));
+      }
+    });
+  }
+
+  // Đồng bộ URL (debounce 250ms): filter/q đổi → replaceState, không reload trang.
+  let urlTimer: ReturnType<typeof setTimeout> | undefined;
+  function syncUrlSoon() {
+    if (!browser) return;
+    clearTimeout(urlTimer);
+    urlTimer = setTimeout(() => {
+      const params: FilterQueryParams = {};
+      if (query.trim()) params.q = query.trim();
+      for (const category of $filterCatalog.categories ?? []) {
+        for (const value of $filterStore.selected) {
+          if (!category.options.some((o) => o.value === value)) continue;
+          if (category.category === 'product_type') params.type = value;
+          else if (category.category === 'life_stage') params.life_stage = value;
+          else if (category.category === 'health_need') params.health_need = value;
+        }
+      }
+      const qs = serializeFilterQuery(params);
+      window.history.replaceState(null, '', qs || window.location.pathname);
+    }, 250);
+  }
 
   async function handleSearch() {
     if (!query.trim()) return;
@@ -31,6 +74,7 @@
         results: applyFiltersToResults(items, $filterStore.selected, $filterCatalog.categories),
         searched: true,
       }));
+      syncUrlSoon();
     } catch (e) {
       searchStore.update(() => ({ results: [], searched: true }));
     } finally {
@@ -80,9 +124,12 @@
       </svg>
       <input
         class="lc-search-input"
+        type="search"
+        aria-label="Tìm kiếm sản phẩm"
         placeholder="Nhập tên hạt, pate..."
         bind:value={query}
         on:keydown={handleKeydown}
+        on:input={syncUrlSoon}
       />
     </div>
     {#if showFilter}
@@ -99,10 +146,10 @@
       {#each $filterStore.selected as value}
         <span class="lc-chip-active">
           {labelFor(value, $filterCatalog.categories)}
-          <button class="lc-chip-remove" on:click={() => toggleFilter(value)} aria-label="Bỏ lọc">×</button>
+          <button class="lc-chip-remove" on:click={() => { toggleFilter(value); syncUrlSoon(); }} aria-label="Bỏ lọc">×</button>
         </span>
       {/each}
-      <span class="lc-chip-clear" on:click={clearAll}>Xoá lọc</span>
+      <span class="lc-chip-clear" on:click={() => { clearAll(); syncUrlSoon(); }}>Xoá lọc</span>
     </div>
   {/if}
 

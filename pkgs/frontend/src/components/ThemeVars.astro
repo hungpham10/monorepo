@@ -5,6 +5,7 @@
 //
 // Chỉ nhận key an toàn ([a-z0-9-], có thể có tiền tố `--`) và value scalar để
 // không thể chèn CSS lạ từ file config.
+import { themeVarsCss } from '../lib/theme';
 import type { SiteConfig } from '../env.d.ts';
 
 interface Props {
@@ -13,16 +14,8 @@ interface Props {
 
 const { site = null } = Astro.props;
 
-const tokens = (site?.theme?.tokens ?? {}) as Record<string, unknown>;
-const vars = Object.entries(tokens)
-  .filter(
-    ([key, value]) =>
-      /^(--)?[a-z0-9-]+$/i.test(key) &&
-      (typeof value === 'string' || typeof value === 'number'),
-  )
-  // Bundle keys đã là `--lc-*` (docs/06) → dùng nguyên; key trần thì thêm tiền tố.
-  .map(([key, value]) => `${key.startsWith('--') ? key : `--lc-${key}`}: ${String(value)};`)
-  .join(' ');
+const tokens = (site?.theme?.tokens ?? {}) as Record<string, string>;
+const vars = themeVarsCss(tokens);
 ---
 
 {vars && <style is:inline set:html={`:root{${vars}}`} />}

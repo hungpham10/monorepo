@@ -9,6 +9,14 @@ interface Props {
 }
 const { site = null } = Astro.props;
 
+// Logo 2 dòng suy từ brand trong bundle ("Lazy Cat Petverse" → "LAZY CAT" /
+// "Petverse"); thiếu brand → giữ fallback Figma.
+const brandWords = (site?.brand ?? '').trim().split(/\s+/).filter(Boolean);
+const logoLine1 =
+  brandWords.length > 1 ? brandWords.slice(0, -1).join(' ').toUpperCase() : 'LAZY CAT';
+const logoLine2 =
+  brandWords.length > 1 ? brandWords[brandWords.length - 1] : 'Petverse';
+
 const defaultNavigation = [
   { label: 'Trang chủ', url: '/' },
   { label: 'Mèo', url: '/category/meo' },
@@ -41,11 +49,11 @@ try {
 
 <header class="lc-header">
   <div class="flex items-center justify-between w-full px-4">
-    <!-- Logo theo Figma: 54×62, chứa "LAZY CAT" + "Petverse" nhỏ bên trong, không có text "Lazy Cat Petverse" đầy đủ -->
-    <a href="/" class="lc-logo mx-auto">
+    <!-- Logo theo Figma: 54×62, text suy từ site.brand (bundle) -->
+    <a href="/" class="lc-logo mx-auto" aria-label={site?.brand ?? 'Lazy Cat Petverse'}>
       <div class="lc-logo-badge">
-        <span class="lc-logo-text-lazy">LAZY CAT</span>
-        <span class="lc-logo-text-petverse">Petverse</span>
+        <span class="lc-logo-text-lazy">{logoLine1}</span>
+        <span class="lc-logo-text-petverse">{logoLine2}</span>
       </div>
     </a>
     <!-- Icon align-right ở bên phải -->

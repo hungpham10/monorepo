@@ -68,6 +68,18 @@ function restUrl(client: ApiClient, path: string): string {
   return `${client.apiBase}${path}`;
 }
 
+/** Ném lỗi mang status + body khi response không OK (để UI hiện được lý do). */
+async function ensureOk(res: Response): Promise<void> {
+  if (res.ok) return;
+  let body = '';
+  try {
+    body = await res.text();
+  } catch {
+    body = '';
+  }
+  throw new Error(`API ${res.status}${body ? `: ${body}` : ''}`);
+}
+
 export async function fetchSearch(
   params: SearchParams,
   client?: ApiClient,
@@ -95,6 +107,7 @@ export async function fetchSearch(
   if (params.offset) query.set('offset', String(params.offset));
 
   const res = await fetch(restUrl(c, `/search?${query.toString()}`));
+  await ensureOk(res);
   return res.json();
 }
 
@@ -110,6 +123,7 @@ export async function fetchFilters(client?: ApiClient): Promise<FilterCategory[]
   }
 
   const res = await fetch(restUrl(c, '/filters'));
+  await ensureOk(res);
   const data = await res.json();
   // REST có thể trả mảng trực tiếp hoặc { categories: [...] }
   return Array.isArray(data) ? data : (data?.categories ?? []);
@@ -142,6 +156,7 @@ export async function fetchProducts(
   if (params?.offset) query.set('offset', String(params.offset));
 
   const res = await fetch(restUrl(c, `/products?${query.toString()}`));
+  await ensureOk(res);
   return res.json();
 }
 
@@ -156,7 +171,9 @@ export async function fetchProduct(id: string, client?: ApiClient) {
   }
 
   // Không dùng path params (docs/architecture.md §4.1): id đi trong query.
-  const res = await fetch(restUrl(c, `/product?id=${encodeURIComponent(id)}`));
+  const qs = new URLSearchParams({ id });
+  const res = await fetch(restUrl(c, `/product?${qs.toString()}`));
+  await ensureOk(res);
   return res.json();
 }
 
@@ -178,6 +195,7 @@ export async function submitFeedback(body: FeedbackBody, client?: ApiClient) {
     },
     body: JSON.stringify(body),
   });
+  await ensureOk(res);
   return res.json();
 }
 
@@ -207,9 +225,14 @@ export async function fetchCompare(ids: string[], client?: ApiClient): Promise<C
     return ids.map((id) => compareProducts.find((p) => p.id === id)).filter(Boolean);
   }
 
+  // Rỗng → [] luôn, không gọi API (backend check() cũng chặn).
+  if (ids.length === 0) return [];
+
   // Một tham số `ids=1,2,3` (docs/architecture.md §4.1), không lặp `ids=`.
-  const qs = `ids=${ids.map((id) => encodeURIComponent(id)).join(',')}`;
-  const res = await fetch(restUrl(c, `/compare?${qs}`));
+  // URLSearchParams encode dấu phẩy thành %2C — backend decode lại thành ','.
+  const qs = new URLSearchParams({ ids: ids.join(',') });
+  const res = await fetch(restUrl(c, `/compare?${qs.toString()}`));
+  await ensureOk(res);
   return res.json();
 }
 

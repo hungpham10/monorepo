@@ -1,80 +1,105 @@
 import { writable, get } from 'svelte/store';
 
 const MAX_COMPARE = 4;
+/** Key cũ trước khi tách theo tenant — migrate một lần sang key theo slug. */
+const LEGACY_KEY = 'lazycat:compare';
 
-function createCompareStore() {
-  const { subscribe, set, update } = writable<string[]>([]);
+/** Storage key theo tenant: đổi tenant không lẫn danh sách so sánh. */
+export function compareStorageKey(slug: string): string {
+  return `lc.compare.${slug || 'default'}`;
+}
 
-  // Helper to safely access localStorage
-  function getLocalStorage() {
-    if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
-      return localStorage;
-    }
-    return null;
+function storage(): Storage | null {
+  if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+    return localStorage;
   }
+  return null;
+}
 
-  // Load from localStorage on init
-  const ls = getLocalStorage();
-  if (ls) {
-    try {
-      const saved = ls.getItem('lazycat:compare');
-      if (saved) {
-        set(JSON.parse(saved));
-      }
-    } catch {
-      set([]);
+/** Slug của trang hiện tại từ meta `lc-api-base` (`/api/<slug>/v1`); mặc định 'default'. */
+function slugFromPage(): string {
+  if (typeof document === 'undefined') return 'default';
+  const base =
+    document.querySelector('meta[name="lc-api-base"]')?.getAttribute('content') ?? '';
+  const match = base.match(/^\/api\/([a-z0-9-]+)\/v1/);
+  return match ? match[1] : 'default';
+}
+
+function sanitize(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((v): v is string => typeof v === 'string').slice(0, MAX_COMPARE);
+}
+
+function readInitial(key: string): string[] {
+  const ls = storage();
+  if (!ls) return [];
+  try {
+    const raw = ls.getItem(key);
+    if (raw) return sanitize(JSON.parse(raw));
+    // Migrate một lần từ key cũ (chưa tách tenant).
+    const legacy = ls.getItem(LEGACY_KEY);
+    if (legacy) {
+      const ids = sanitize(JSON.parse(legacy));
+      ls.setItem(key, JSON.stringify(ids));
+      ls.removeItem(LEGACY_KEY);
+      return ids;
     }
+  } catch {
+    return [];
   }
+  return [];
+}
 
-  return {
+/** Tạo compare store gắn với một tenant slug (key `lc.compare.<slug>`). */
+export function createCompareStore(slug: string = 'default') {
+  const key = compareStorageKey(slug);
+  const { subscribe, set, update } = writable<string[]>(readInitial(key));
+
+  const persist = (ids: string[]) => {
+    const ls = storage();
+    if (ls) ls.setItem(key, JSON.stringify(ids));
+  };
+
+  const store = {
     subscribe,
     add: (productId: string) => {
       update((ids) => {
-        if (ids.includes(productId)) return ids;
-        if (ids.length >= MAX_COMPARE) return ids;
+        if (ids.includes(productId) || ids.length >= MAX_COMPARE) return ids;
         const next = [...ids, productId];
-        const ls = getLocalStorage();
-        if (ls) {
-          ls.setItem('lazycat:compare', JSON.stringify(next));
-        }
+        persist(next);
         return next;
       });
     },
     remove: (productId: string) => {
       update((ids) => {
         const next = ids.filter((id) => id !== productId);
-        const ls = getLocalStorage();
-        if (ls) {
-          ls.setItem('lazycat:compare', JSON.stringify(next));
-        }
+        persist(next);
         return next;
       });
     },
+    toggle: (productId: string) => {
+      if (get({ subscribe }).includes(productId)) {
+        store.remove(productId);
+      } else {
+        store.add(productId);
+      }
+    },
     clear: () => {
       set([]);
-      const ls = getLocalStorage();
-      if (ls) {
-        ls.removeItem('lazycat:compare');
-      }
+      storage()?.removeItem(key);
     },
-    count: () => {
-      let c = 0;
-      subscribe((ids) => (c = ids.length))();
-      return c;
-    },
-    has: (productId: string) => {
-      let found = false;
-      subscribe((ids) => (found = ids.includes(productId)))();
-      return found;
-    },
+    count: (): number => get({ subscribe }).length,
+    has: (productId: string): boolean => get({ subscribe }).includes(productId),
     set: (ids: string[]) => {
-      set(ids);
-      const ls = getLocalStorage();
-      if (ls) {
-        ls.setItem('lazycat:compare', JSON.stringify(ids));
-      }
+      const next = sanitize(ids);
+      set(next);
+      persist(next);
     },
+    slug,
+    storageKey: key,
   };
+  return store;
 }
 
-export const compareStore = createCompareStore();
+/** Singleton cho islands: slug lấy từ meta của trang (per-tenant). */
+export const compareStore = createCompareStore(slugFromPage());

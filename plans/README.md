@@ -21,7 +21,7 @@ hiện tại và các tài liệu trong `docs/`.
 > - Đợt 4 Track A: **DONE** (`c96986e`: `tenant`/`auth`/`token`/`admin` + `crypto`,
 >   S1–S6 wiring, `cargo test` + clippy xanh). Lưu ý tên package thực tế là
 >   `crypto/tenant/token/auth/admin` (không phải `petverse-*` như plan ghi).
-> - **Ưu tiên tiếp theo:** Đợt 2 (`serve_all` + `api`/`data` skeletons, A3 health/feedback, F2/F3) → Đợt 3; 1D chạy song song/tuỳ chọn. 1E.3 đã xong nên F2/F3 có bundle loader thật.
+> - **Ưu tiên tiếp theo:** Đợt 3 (Sheet → Snapshot → GraphQL/REST live) — điều kiện tiên quyết đã đủ (1E + Đợt 2); 1D chạy song song/tuỳ chọn.
 
 ## Cách dùng
 
@@ -44,7 +44,7 @@ hiện tại và các tài liệu trong `docs/`.
 | 1C | [dot-1c-yaml-assembly.md](dot-1c-yaml-assembly.md) | Parse/validate YAML, ghép module, multi-system/instance, CLI `validate` | 1B | 3–4 ngày | **DONE** (`src/assembly/`, CLI, fixtures, `docs/07`) |
 | 1D | [dot-1d-restapi-hardening.md](dot-1d-restapi-hardening.md) | Hệ thống mẫu bằng YAML, dọn known gaps, benchmark, freeze | 1C.1+ | 2–3 ngày | **UNBLOCKED** (next) |
 | 1E | [dot-1e-bundle-va-sql.md](dot-1e-bundle-va-sql.md) | `bundle` (X1.1), loader FE (X1.2), F1, D1 SQL | — | 4–5 ngày | **D1 + 1E.2 + 1E.3–1E.6 DONE** |
-| 2 | [dot-2-giao-dien-va-schema.md](dot-2-giao-dien-va-schema.md) | Listener/health/feedback (A2, A3), schema đầy đủ (D2), frontend theo bundle (F2, F3) | Đợt 1 (1A–1E) | 1.5–2 tuần | **pending** (D2 phần lớn đã xong ở Track A; 1E.3 đã có) |
+| 2 | [dot-2-giao-dien-va-schema.md](dot-2-giao-dien-va-schema.md) | Listener/health/feedback (A2, A3), schema đầy đủ (D2), frontend theo bundle (F2, F3) | Đợt 1 (1A–1E) | 1.5–2 tuần | **DONE** (`e763050` backend + frontend cùng đợt; F2.2 polish sâu để Đợt 6) |
 | 3 | [dot-3-mvp-live.md](dot-3-mvp-live.md) | Sheet → Snapshot (M1), GraphQL + REST read-only, live qua nginx, cache/ETag/rate limit (M2) | Đợt 1, 2 | 2–2.5 tuần | **pending** |
 | 4 | [dot-4-admin-va-exporter.md](dot-4-admin-va-exporter.md) | `tenant`/`auth`/`crypto`/`token`, admin socket (D3–D6), exporter + warm start + secrets (X1.3, X1.4, X1.6) | Đợt 1, 2, 3 | 2–3 tuần | **Track A DONE** (`c96986e`); Track B pending |
 | 5 | [dot-5-edge.md](dot-5-edge.md) | Internal OIDC endpoint (E1), Lua (E2), reload (X1.5), protected prefixes (S2), sitemap (S1), `/img/` (S3) | Đợt 1, 4 | 1.5–2 tuần | **pending** |

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { homeChips } from '../lib/homeChips';
+  import { imageUrl } from '../lib/images';
   import type { FilterOption } from '../lib/mocks/filters';
 
   export let onSelect: (value: string) => void = () => {};
@@ -20,7 +21,7 @@
         on:click={() => select(chip.value)}
       >
         {#if chip.image_url}
-          <img src={chip.image_url} alt={chip.label} class="lc-chip-img" />
+          <img src={imageUrl(chip.image_url)} alt={chip.label} class="lc-chip-img" />
         {/if}
         <span class="lc-chip-label">{chip.label}</span>
       </button>

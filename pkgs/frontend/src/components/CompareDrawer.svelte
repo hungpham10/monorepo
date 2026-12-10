@@ -1,5 +1,6 @@
 <script lang="ts">
   import { compareStore } from '../stores/compareStore';
+  import { imageUrl } from '../lib/images';
   import { fetchCompare } from '../lib/api';
   import type { CompareItem } from '../lib/api';
 
@@ -52,7 +53,7 @@
         <div class="lc-drawer-list">
           {#each items as item}
             <div class="lc-drawer-item">
-              <img src={item.image_url} alt={item.name} class="lc-drawer-item-img" />
+              <img src={imageUrl(item.image_url)} alt={item.name} class="lc-drawer-item-img" />
               <div class="lc-drawer-item-info">
                 <p class="lc-drawer-item-name">{item.name}</p>
                 <p class="lc-drawer-item-price">{item.price}</p>

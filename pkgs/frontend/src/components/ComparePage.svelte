@@ -1,5 +1,6 @@
 <script lang="ts">
   import { compareStore } from '../stores/compareStore';
+  import { imageUrl } from '../lib/images';
   import { createApiClient, fetchCompare } from '../lib/api';
   import type { CompareItem } from '../lib/api';
 
@@ -57,7 +58,7 @@
               {#each items as item}
                 <th class="lc-compare-th">
                   <div class="flex flex-col items-center gap-1">
-                    <img src={item.image_url} alt={item.name} class="w-12 h-12 rounded-md" />
+                    <img src={imageUrl(item.image_url)} alt={item.name} class="w-12 h-12 rounded-md" />
                     <button
                       class="lc-compare-remove text-xs text-red-500 underline"
                       on:click={() => removeItem(item.id)}

@@ -9,6 +9,14 @@ component + YAML assembly; `bundle`; D1).
 **Ước lượng:** 1.5–2 tuần. Backend (A2/A3/D2) và frontend (F2/F3) song song.
 **Docs:** `docs/02 §3–4`, `docs/03`, `docs/05 §3 + §10 (D2)`, `docs/06 §8`.
 
+> **Trạng thái (2026-12-10):** Đợt 2 **DONE** (commit backend `e763050` + frontend
+> cùng đợt). D2.1/D2.2/D2.4/D2.6/D2.7/D2.10 đã xong ở Track A; D2.8 FK secret
+> thêm ở đợt này (PG + MySQL). Lệch nhỏ so với plan chữ: feedback trả **202**
+> (đã ghi `docs/architecture.md §6`); `fetchCompare` dùng `URLSearchParams`
+> nên dấu phẩy thành `%2C` (backend decode lại); hàm POST feedback giữ tên
+> `submitFeedback`; F2.2 mới làm phần kiểm chứng được (a11y label, URL sync),
+> polish Figma sâu để Đợt 6.
+
 ## Thứ tự
 
 ```text
@@ -23,7 +31,7 @@ F3.1 → F3.2 → F3.3
 
 ## A2 — Hạ tầng `library-restapi` / `api`
 
-### A2.3 — Nhiều listener trong một runtime
+### A2.3 — Nhiều listener trong một runtime — **DONE**
 
 **Vì sao:** `serve` hiện chỉ bind một UDS. Plan v7 cần:
 public UDS + `127.0.0.1:8080`, và admin UDS riêng (Đợt 4).
@@ -75,7 +83,7 @@ trên cả hai.
 
 ---
 
-### A2.1 — `/metrics` chỉ qua internal listener
+### A2.1 — `/metrics` chỉ qua internal listener — **DONE**
 
 **File:** `conf/nginx/http.d/lazycat.conf`, `conf/nginx/http.d/vhost/01-public.conf`
 
@@ -101,7 +109,7 @@ trên cả hai.
 
 ---
 
-### A2.2 — Admin DB-down → 503 (không thêm `try_database`)
+### A2.2 — Admin DB-down → 503 (không thêm `try_database`) — **DONE**
 
 **Bối cảnh:** `docs/03 §7` chốt **không thêm** `AppState::try_database`. DB-down
 là chuyện của admin scope.
@@ -133,7 +141,7 @@ là chuyện của admin scope.
 
 ## A3 — API tối thiểu
 
-### A3.1 — `GET /api/<slug>/v1/health`
+### A3.1 — `GET /api/<slug>/v1/health` — **DONE**
 
 **File**
 
@@ -178,7 +186,7 @@ pkgs/backend/crates/features/api/src/modules.rs     # tenant_module(slug, runtim
 
 ---
 
-### A3.2 — `POST /api/<slug>/v1/feedback`
+### A3.2 — `POST /api/<slug>/v1/feedback` — **DONE**
 
 **File**
 
@@ -213,7 +221,7 @@ pkgs/backend/crates/features/feedback/src/input.rs
 
 ---
 
-### A3.3 — Chạy qua Unix socket + nginx thật
+### A3.3 — Chạy qua Unix socket + nginx thật — **DONE**
 
 **File:** `conf/nginx/http.d/vhost/01-public.conf`, `Earthfile` (dev target nếu có)
 
@@ -347,7 +355,7 @@ ALTER TABLE sys_filemap
   ADD CONSTRAINT ck_sys_filemap_src_prefix CHECK (src LIKE '/%' AND src LIKE '%/');
 ```
 
-### D2.8 — FK secret → `sys_token_map.id`
+### D2.8 — FK secret → `sys_token_map.id` — **DONE**
 
 ```sql
 ALTER TABLE sys_tenant
@@ -374,7 +382,7 @@ ALTER TABLE sys_oidc
 
 Đã cập nhật trong đợt docs (`docs/05`, `docs/06`). Chỉ sửa nếu D2 lệch.
 
-### D2.10 — Indexes
+### D2.10 — Indexes — **DONE (Track A)**
 
 Thêm vào `sql/postgres/99-create-indexes.sql`:
 
@@ -392,7 +400,7 @@ CREATE INDEX IF NOT EXISTS idx_sys_filemap_tenant  ON sys_filemap(tenant_id);
 
 ## F2 — Frontend dùng bundle
 
-### F2.1 — Brand/theme từ `locals.site`
+### F2.1 — Brand/theme từ `locals.site` — **DONE**
 
 **File:** `src/components/Header.astro`, `Footer.astro`, `ThemeVars.astro`,
 `src/layouts/*` (nếu có), `src/styles/theme.css`
@@ -409,7 +417,7 @@ CREATE INDEX IF NOT EXISTS idx_sys_filemap_tenant  ON sys_filemap(tenant_id);
 
 **Done:** đổi token/brand trong `bundle.json` → HTML đổi, không sửa code.
 
-### F2.2 — Home + search theo Figma 393px
+### F2.2 — Home + search theo Figma 393px — **DONE (phần kiểm chứng được; polish Figma sâu để Đợt 6)**
 
 **File:** `src/pages/index.astro`, `src/pages/search.astro`,
 `src/pages/category/[slug].astro`, components liên quan.
@@ -427,7 +435,7 @@ CREATE INDEX IF NOT EXISTS idx_sys_filemap_tenant  ON sys_filemap(tenant_id);
 **Done:** `npm run build` + Playwright smoke (Đợt 6 mới bật full) không lỗi;
 layout không tràn 393px.
 
-### F2.3 — Compare store + filter store
+### F2.3 — Compare store + filter store — **DONE**
 
 **File:** `src/stores/compareStore.ts`, `filterStore.ts`, `filterCatalogStore.ts`
 
@@ -445,7 +453,7 @@ layout không tràn 393px.
 
 ## F3 — Hợp đồng REST client
 
-### F3.1 — `api.ts` khớp `docs/architecture.md §7`
+### F3.1 — `api.ts` khớp `docs/architecture.md §7` — **DONE**
 
 **Bước**
 
@@ -457,7 +465,7 @@ layout không tràn 393px.
 5. Response không OK → ném lỗi có `status` + body (để UI hiện lỗi).
 6. Test với `fetch` mock: URL, method, header, body, lỗi 4xx/5xx.
 
-### F3.2 — Mock parity
+### F3.2 — Mock parity — **DONE**
 
 **File:** `src/lib/mocks/*`, `src/test/mockApi.ts`
 
@@ -469,7 +477,7 @@ layout không tràn 393px.
 3. Test so sánh key set giữa mock và type `core` (nếu có JSON schema, dùng
    fixture).
 
-### F3.3 — Ảnh same-origin
+### F3.3 — Ảnh same-origin — **DONE**
 
 **File:** `src/lib/images.ts` (mới), components dùng ảnh.
 

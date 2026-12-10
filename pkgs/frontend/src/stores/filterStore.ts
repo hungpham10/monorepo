@@ -26,3 +26,51 @@ export function clearAllFilters() {
 export function setFilterOpen(open: boolean) {
   filterStore.update((s) => ({ ...s, open }));
 }
+
+/* ========== Đồng bộ query string (F2.3) ========== */
+
+export interface FilterQueryParams {
+  type?: string;
+  life_stage?: string;
+  health_need?: string;
+  q?: string;
+}
+
+const QUERY_KEYS = ['type', 'life_stage', 'health_need', 'q'] as const;
+
+/** Parse `?type=dry&q=mèo` (có hoặc không có dấu `?` đầu) thành params. */
+export function parseFilterQuery(search: string): FilterQueryParams {
+  const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  const out: FilterQueryParams = {};
+  for (const key of QUERY_KEYS) {
+    const value = params.get(key);
+    if (value) out[key] = value;
+  }
+  return out;
+}
+
+/** Serialize params thành query string (rỗng → ''). */
+export function serializeFilterQuery(params: FilterQueryParams): string {
+  const out = new URLSearchParams();
+  for (const key of QUERY_KEYS) {
+    const value = params[key];
+    if (value) out.set(key, value);
+  }
+  const text = out.toString();
+  return text ? `?${text}` : '';
+}
+
+/**
+ * Map query params → danh sách giá trị đã chọn cho `filterStore.selected`.
+ * Chỉ giữ giá trị thuộc từ vựng option hiện có (tránh URL rác vào state).
+ */
+export function selectedFromQuery(
+  params: FilterQueryParams,
+  knownValues: Iterable<string>,
+): string[] {
+  const known = new Set(knownValues);
+  const picked = [params.type, params.life_stage, params.health_need].filter(
+    (v): v is string => Boolean(v) && known.has(v!),
+  );
+  return [...new Set(picked)];
+}

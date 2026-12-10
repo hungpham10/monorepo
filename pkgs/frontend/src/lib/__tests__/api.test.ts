@@ -4,7 +4,12 @@ import { fetchProduct, fetchCompare, fetchProducts, fetchSearch } from '../api';
 // URL-building contract (docs/architecture.md §4.1): apiBase đã chứa `/v1`,
 // path params không tồn tại (id đi trong query), compare là một tham số ids=.
 describe('lib/api URL building (live mode)', () => {
-  const fetchMock = vi.fn(async () => ({ json: async () => ({ ok: true }) }));
+  const fetchMock = vi.fn(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ ok: true }),
+    text: async () => '',
+  }));
   const client = { apiBase: '/api/petverse/v1', slug: 'petverse' };
 
   beforeEach(() => {
@@ -26,23 +31,35 @@ describe('lib/api URL building (live mode)', () => {
     expect(url).not.toContain('/products/');
   });
 
-  it('fetchProduct encodes special characters in id', async () => {
+  it('fetchProduct encodes special characters in id (URLSearchParams)', async () => {
     await fetchProduct('a b&c=d', client);
     const url = String(fetchMock.mock.calls[0][0]);
-    expect(url).toBe('/api/petverse/v1/product?id=a%20b%26c%3Dd');
+    expect(url).toBe('/api/petverse/v1/product?id=a+b%26c%3Dd');
   });
 
-  it('fetchCompare: single ids=1,2,3 param (not repeated ids=)', async () => {
+  it('fetchCompare: single ids param (not repeated ids=)', async () => {
     await fetchCompare(['p1', 'p2', 'p3'], client);
     const url = String(fetchMock.mock.calls[0][0]);
-    expect(url).toBe('/api/petverse/v1/compare?ids=p1,p2,p3');
+    // URLSearchParams encode ',' thành %2C; backend decode lại thành "p1,p2,p3".
+    expect(url).toBe('/api/petverse/v1/compare?ids=p1%2Cp2%2Cp3');
+    expect(new URLSearchParams(url.split('?')[1]).get('ids')).toBe('p1,p2,p3');
     expect(url.match(/ids=/g)).toHaveLength(1);
   });
 
-  it('fetchCompare encodes ids', async () => {
-    await fetchCompare(['a b', 'c&d'], client);
-    const url = String(fetchMock.mock.calls[0][0]);
-    expect(url).toBe('/api/petverse/v1/compare?ids=a%20b,c%26d');
+  it('fetchCompare with no ids returns [] without calling fetch', async () => {
+    const out = await fetchCompare([], client);
+    expect(out).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('non-OK response throws with status and body', async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: false,
+      status: 503,
+      text: async () => '{"error":"snapshot not ready"}',
+      json: async () => ({}),
+    } as Response);
+    await expect(fetchProduct('p1', client)).rejects.toThrow(/503.*snapshot not ready/);
   });
 
   it('fetchProducts: list stays /v1/products with query params', async () => {
