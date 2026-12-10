@@ -3,6 +3,9 @@ name = "library-restapi"
 version = "0.1.0"
 edition = "2024"
 
+[lints.rust]
+warnings = "deny"
+
 [dev-dependencies]
 divan = "0.1.21"
 library-typetag = { path = "../typetag" }

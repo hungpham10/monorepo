@@ -1,0 +1,316 @@
+# nginx & OIDC: Lazy Cat Petverse
+
+## 1. Purpose & scope
+
+This document describes the **edge layer**: the OpenResty/nginx image that sits in front of Astro SSR and `lazycat-api`. It covers routing, caching, multi-tenant host handling, and the optional **staff OIDC** protection implemented in Lua.
+
+Out of scope:
+
+- Astro pages, islands, and client data fetching → `docs/01-frontend-designation.md`
+- Backend crates, REST/GraphQL dispatch, snapshots → `docs/02-backend-designation.md`, `docs/03-library-restapi.md`
+- Product/runtime overview → `docs/architecture.md`
+
+The config in `conf/nginx/` is the source of truth. This document explains it and records the sharp edges.
+
+## 2. File map & include order
+
+```text
+conf/nginx/
+├── http.conf                    # http {} context: env, resolver, shm, maps, cache, upstreams, logging
+├── map/
+│   └── 01-auth.conf             # $lc_scope, $lc_oidc_name
+├── http.d/
+│   ├── lazycat.conf             # server blocks: public :80 + internal 127.0.0.1:8081
+│   └── vhost/
+│       ├── 01-public.conf       # REST, images, webhook, GraphQL/admin/internal blocks, Astro SSR
+│       ├── 02-auth.conf         # exact /login, /logout, /callback
+│       └── 03-protected.conf    # /staff/ (Astro) and /api/staff/ (backend)
+└── lua/
+    └── lc/
+        ├── edge.lua             # OIDC entry points: require_user, require_user_api, login, logout, callback
+        ├── tenant.lua           # host → tenant OIDC config, cached in lc_oidc shm
+        ├── rules.lua            # protected-prefix matching + filemap lookup (bundle)
+        ├── session.lua          # per-tenant session/openidc options
+        └── internal.lua         # internal backend helpers + graphql_gate() IP allowlist
+```
+
+Include order inside `http {}`:
+
+```text
+http.conf
+  ├─ env INTERNAL_EDGE_TOKEN;
+  ├─ lua_package_path / lua_ssl_* / resolver
+  ├─ lua_shared_dict discovery jwks sessions lc_oidc lc_rules
+  ├─ include map.d/*.conf            ← repo: map/01-auth.conf
+  ├─ proxy_cache_path / upstream
+  └─ include http.d/*.conf           ← lazycat.conf
+        └─ include http.d/vhost/*.conf ← 01-public, 02-auth, 03-protected
+```
+
+Image path mapping:
+
+| Repo path | Path inside the image |
+|---|---|
+| `conf/nginx/http.conf` | `/usr/local/openresty/nginx/conf/nginx.conf` |
+| `conf/nginx/map/*.conf` | `/usr/local/openresty/nginx/conf/map.d/*.conf` |
+| `conf/nginx/http.d/**` | `/usr/local/openresty/nginx/conf/http.d/**` |
+| `conf/nginx/lua/lc/*.lua` | `/usr/local/openresty/nginx/lua/lc/*.lua` |
+
+`http.conf` is the **only** owner of `upstream`, `map`, `proxy_cache_path`, and `lua_shared_dict`; server blocks must not redeclare them. `nginx -t` runs during the image build, so duplicate declarations or dead includes fail the build instead of production.
+
+## 3. `http.conf` globals
+
+- **Environment:** `INTERNAL_EDGE_TOKEN` (OIDC config calls) and `INTERNAL_GRAPHQL_ALLOW_CIDRS` (GraphQL edge allowlist) must be declared with `env` — OpenResty strips the process environment by default, so any other variable read with `os.getenv()` returns `nil` unless it is declared too. `INTERNAL_GRAPHQL_ALLOW_CIDRS` is a comma-separated list such as `127.0.0.1/32,::1/128`.
+- **Lua runtime:** `lua_package_path` includes `/usr/local/openresty/nginx/lua/?.lua`; TLS verification uses the system CA bundle with `lua_ssl_verify_depth 5`.
+- **Resolver:** `resolver 1.1.1.1 8.8.8.8 valid=60s ipv6=off;`. A real resolver is required for OIDC discovery, JWKS, and token calls. The compose-only `127.0.0.11` used by opsense does not exist in this image.
+- **Shared dictionaries:**
+
+  | Zone | Size | Purpose |
+  |---|---:|---|
+  | `discovery` | 1m | lua-resty-openidc discovery cache |
+  | `jwks` | 1m | lua-resty-openidc JWKS cache |
+  | `sessions` | 10m | lua-resty-session storage |
+  | `lc_oidc` | 1m | host → tenant OIDC config cache (600 s) |
+  | `lc_rules` | 1m | bundle version + protected-prefix / filemap snapshot |
+
+- **Cache & upstreams:** `proxy_cache_path ... keys_zone=WEBSITE:100m inactive=60m`; `upstream backend` = `unix:/var/run/lazycat.sock` (keepalive 32); `upstream astro_ssr` = `127.0.0.1:4321` (keepalive 32).
+- **Logging:** JSON `main` / `detail` formats to stdout; errors to stderr. Alloy consumes container logs.
+- **TLS:** terminated at Cloudflare; nginx listens on `:80` only. `ssl_protocols`, session cache, and gzip are configured for completeness.
+
+## 4. Server blocks
+
+### 4.1 Public `:80` (wildcard)
+
+```nginx
+server {
+    listen 80 default_server;
+    server_name _;
+    ...
+    include /usr/local/openresty/nginx/conf/http.d/vhost/*.conf;
+}
+```
+
+- There is **one** public server block. Hosts are not rendered from a static file; every Host lands here and is resolved against the bundle at request time.
+- `Host` and `X-Forwarded-Host` are both overwritten with `$host`. This is mandatory: `@astrojs/node` builds `Astro.url` from `X-Forwarded-Host`, and trusting the client header would let a caller choose which tenant to render.
+- Cloudflare real-IP ranges are configured; `real_ip_header CF-Connecting-IP`.
+- Identity variables are initialised empty and only populated by Lua in protected locations:
+  `$lc_user_id`, `$lc_user_email`, `$lc_user_roles`, `$lc_tenant_slug`.
+- Astro middleware resolves the site from Host and returns `404` for unknown hosts. The edge does **not** own the host list; the bundle does (`docs/06-tenant-bundle.md`).
+
+### 4.2 Internal `127.0.0.1:8081`
+
+Separate loopback listener for operations:
+
+| Location | Purpose |
+|---|---|
+| `= /healthz` | container `HEALTHCHECK`, independent of tenants/Astro |
+| `= /metrics` | Prometheus scrape by Alloy (`allow 127.0.0.1; deny all;`) |
+| `= /nginx_status` | `stub_status` for Alloy (`allow 127.0.0.1; deny all;`) |
+
+Because it is a separate listener, it cannot be reached through the public block.
+
+## 5. Locations
+
+| Location | Upstream | Cache | Auth | Notes |
+|---|---|---|---|---|
+| `^~ /api/admin/` | — | — | — | Explicit `404`; admin never uses public nginx |
+| `^~ /internal/` | — | — | — | Explicit `404`; backend-only OIDC endpoints |
+| `= /login` | — | — | `lc.edge.login()` | Starts the OIDC flow |
+| `= /logout` | — | — | `lc.edge.logout()` | Destroys session, IdP logout |
+| `= /callback` | — | `no-store` | `lc.edge.callback()` | Completes the flow, sets the session cookie |
+| `^~ /staff/` | `astro_ssr` | bypass | `lc.edge.require_user()` | Staff UI; identity headers forwarded |
+| `^~ /api/staff/` | `backend` | bypass | `lc.edge.require_user_api()` | Staff API; `401` JSON when unauthenticated |
+| `~ ^/api/[a-z0-9-]+/v1/` | `backend` | bypass | none | Public REST for islands; never cached |
+| `^~ /img/` | `backend`/S3 | bypass | none (or rule roles) | Filemap lookup + tenant S3 prefix whitelist; default image on miss |
+| `~ ^/api/webhook/[a-z0-9-]+$` | `backend` | bypass | backend HMAC | Rebuild webhook |
+| `~ ^/api/[a-z0-9-]+/graphql` | `backend` | bypass | IP allowlist (`lc.internal.graphql_gate`) | `404` unless `remote_addr` is in `INTERNAL_GRAPHQL_ALLOW_CIDRS` |
+| `/` | `astro_ssr` | `WEBSITE`, 60 s fallback | none | Public HTML |
+
+Notes:
+
+- `^~` prefixes (`/staff/`, `/api/staff/`, `/api/admin/`, `/internal/`) stop regex evaluation, so the generic REST/GraphQL regexes cannot capture them.
+- `/api/admin/` is blocked at the edge even though the REST regex would match `/api/admin/v1/*`. The backend also fails closed, so this is defence in depth.
+- `/internal/` is the edge-to-backend control surface (see §8). It must never be reachable publicly.
+- **GraphQL runs on the single public port.** Astro calls `http://127.0.0.1:80/api/<slug>/graphql`. `graphql_gate()` allows the request only when `remote_addr` is in `INTERNAL_GRAPHQL_ALLOW_CIDRS`; otherwise it returns `404` (not `403`, to avoid revealing the endpoint). External Cloudflare traffic is never in the allowlist.
+- **Protected prefixes** come from the bundle. The edge evaluates them in `access_by_lua` before proxying any public location: unauthenticated → `302 /login?next=<path>`; authenticated without the role → `403`; authorized → proxy. Matching is by the longest prefix, and a tie resolves to protected (fail-closed). Protected responses bypass `proxy_cache` and set `Cache-Control: private, no-store`.
+- Reserved tenant slugs: `admin`, `webhook`, `healthz`, `metrics`, `s`. The exporter and the bundle loader reject them; nginx only needs the regex `[a-z0-9-]+`.
+
+## 6. Edge OIDC
+
+OIDC protection is **optional and scoped to staff routes**. The public site and the public REST API never trigger Lua auth.
+
+### 6.1 Scope maps (`map/01-auth.conf`)
+
+```nginx
+map $uri $lc_scope {
+    default        0;      # public: no Lua
+    ~^/staff/      1;      # staff UI: redirect to IdP
+    ~^/api/staff/  2;      # staff API: 401 JSON
+}
+
+map $uri $lc_oidc_name {
+    default        "default";
+}
+```
+
+`$lc_scope` selects the failure mode; `$lc_oidc_name` selects which OIDC provider entry to load. The name is a hook for a future second provider; today every tenant uses `default`.
+
+### 6.2 Entry points (`lua/lc/edge.lua`)
+
+| Function | Used by | Behaviour |
+|---|---|---|
+| `login()` | `= /login` | Resolves tenant config, starts `openidc.authenticate` (redirect) |
+| `callback()` | `= /callback` | Completes the flow, publishes identity, redirects to the original target |
+| `logout()` | `= /logout` | Destroys the session and calls the IdP end-session endpoint if available |
+| `require_user()` | `/staff/` | UI: redirect when unauthenticated; `403` for a missing role; `503` fail-closed |
+| `require_user_api()` | `/api/staff/` | API: `401` JSON instead of a redirect; `403` for a missing role; `503` fail-closed |
+
+`require_user` and `require_user_api` share the same authentication/role logic; only the unauthenticated response differs.
+
+### 6.3 Tenant config resolution (`lua/lc/tenant.lua`)
+
+On a cache miss (`lc_oidc` shm, 600 s TTL), Lua connects to the backend **over the Unix socket** and calls:
+
+```text
+GET /internal/oidc/<host>/config?name=<oidc_name>
+Host: <host>
+X-Edge-Token: $INTERNAL_EDGE_TOKEN
+```
+
+The backend returns the tenant's OIDC configuration from **RAM** (decrypted from the bundle at startup; the backend does not query Postgres here):
+
+```json
+{
+  "id": "petverse",
+  "tenant_id": 2,
+  "issuer": "https://idp.example.com",
+  "client_id": "...",
+  "client_secret": "...",
+  "session_secret": "...",
+  "protected": true,
+  "required_roles": ["staff"],
+  "expected_alg": "RS256"
+}
+```
+
+- `/internal/oidc/<host>/id` also exists and is intended to expose the tenant id, but the current Lua only fetches `/config`.
+- `id` is the **slug** (never a number): it is used as `lazycat:<id>` audience and as `X-Edge-Tenant`. `tenant_id` is separate and numeric.
+- The call is authenticated with `X-Edge-Token` against `INTERNAL_EDGE_TOKEN`; it is not an admin call and does not use the admin socket.
+- Any non-`200`, connection failure, or missing required field (`issuer`, `client_id`, `client_secret`) returns `nil`; callers then fail closed with `503`.
+- Caching in `lc_oidc` means a config change can take up to 600 s to reach the edge. Restart nginx (or flush the zone) for an immediate effect.
+- If the bundle is missing or `MASTER_KEY` cannot decrypt the secrets, the backend reports the tenant as having no usable OIDC config, and protected pages fail closed while public pages keep serving.
+
+### 6.4 Sessions (`lua/lc/session.lua`)
+
+| Option | Value |
+|---|---|
+| Storage | `shm` zone `sessions`, prefix `lc:` |
+| Audience | `lazycat:<config.id>` — isolates tenants |
+| Secret | `config.session_secret`, falling back to `OIDC_SESSION_SECRET` |
+| Cookie | HttpOnly, Secure, SameSite=Lax |
+| Timeouts | 30 min idle, 8 h rolling, 24 h absolute |
+
+`shm` storage is single-replica only. A later multi-replica deployment needs Redis (or another shared session store). The fallback `OIDC_SESSION_SECRET` is not declared in `http.conf`, so it is `nil` unless the env declaration is added; per-tenant `session_secret` is the intended source.
+
+### 6.5 Role gate & identity publication
+
+If `required_roles` is non-empty, the user must hold at least one of the listed roles using `required_claim` (default `roles`). **Roles are hierarchical:** the bundle's `role_closure` expands the user's roles to include inherited parents before the check, so a user holding `admin` satisfies a rule that requires `staff` when `admin → staff`. A missing role produces `403` with `{ "error": "Insufficient role", "required": [...] }`.
+
+On success, Lua publishes:
+
+| nginx variable | Value |
+|---|---|
+| `$lc_user_id` | `id_token.sub` |
+| `$lc_user_email` | `user.email` |
+| `$lc_user_roles` | comma-joined roles from the user's claim (`required_claim`, default `roles`) — **not** `required_roles` |
+| `$lc_tenant_slug` | `config.id` |
+
+`/staff/` forwards all four as `X-Edge-User-Id`, `X-Edge-User-Email`, `X-Edge-User-Roles`, `X-Edge-Tenant`. `/api/staff/` forwards id, roles, and tenant.
+
+These headers are trusted only because `/staff/` and `/api/staff/` are the only locations that set them and the backend is reached through the local socket.
+
+### 6.6 Failure matrix
+
+| Situation | UI (`/staff/`) | API (`/api/staff/`) |
+|---|---|---|
+| No OIDC config / backend unreachable | `503` JSON | `503` JSON |
+| IdP unreachable | `503` JSON | `503` JSON |
+| Unauthenticated | `302` to IdP (handled by openidc) | `401` JSON |
+| Authenticated, role missing | `403` JSON | `403` JSON |
+| Authenticated, role present | proxy to Astro + identity headers | proxy to backend + identity headers |
+
+All error bodies are JSON `{ "error": string }`, except `302` redirects.
+
+## 7. Caching & security matrix
+
+| Surface | Cache | `Set-Cookie` | Auth |
+|---|---|---|---|
+| Public HTML (`/`) | `WEBSITE`, 60 s fallback; Astro sets the real TTL | hidden | none |
+| Public REST (`/api/<slug>/v1/`) | bypass (never cached) | — | none |
+| Public images (`/img/`) | bypass | — | none / filemap roles |
+| Protected pages (bundle rules) | bypass + `private, no-store` | forwarded | edge session + role |
+| Webhook | bypass | — | backend HMAC + timestamp |
+| Staff UI / API | bypass (`no-store`) | forwarded | edge OIDC |
+| `/callback` | `no-store` | session cookie | edge OIDC |
+| `/login`, `/logout` | not cached (no explicit cache header) | session cookie | edge OIDC |
+| Admin / internal | not proxied publicly | — | backend / edge token |
+
+- Cache key is `"$scheme$host$uri$is_args$args"`, so tenants never share entries.
+- `proxy_hide_header Set-Cookie` is applied to public HTML only.
+- `proxy_cache_lock` + `use_stale` + `background_update` protect against stampedes; Astro cannot provide that.
+- `proxy_cache_valid` values are fallbacks; Astro decides the real TTL through `Cache-Control` / `X-Accel-Expires`.
+
+## 8. Backend contract for the edge
+
+The edge expects the following endpoints on the **public** Unix socket, hidden from the outside by `location ^~ /internal/ { return 404; }`:
+
+| Endpoint | Response | Purpose |
+|---|---|---|
+| `GET /internal/oidc/<host>/id` | `{ "id": "<tenant>" }` | tenant lookup (currently unused by Lua) |
+| `GET /internal/oidc/<host>/config?name=<name>` | OIDC config object (§6.3) | edge login/session configuration |
+
+Rules:
+
+- Every call carries `X-Edge-Token`; the backend must reject missing/incorrect tokens.
+- `<host>` is the request host, URI-escaped, and is the **only** selector. The backend resolves host → slug through the bundle; the contract is host-based, not slug-based.
+- The backend must answer without Postgres: OIDC config comes from the in-RAM bundle (secrets decrypted with `MASTER_KEY`). This preserves "DB down → public site and edge auth still work".
+- These endpoints are not part of REST v1 and are never exposed to browsers.
+
+## 9. Boundary: edge auth vs backend auth
+
+Two independent trust domains:
+
+| | Staff (edge) | Admin (backend) |
+|---|---|---|
+| Entry | nginx `/staff/`, `/api/staff/` | Unix socket `/var/run/lazycat-admin.sock` |
+| Auth | lua-resty-openidc at the edge | OIDC JWT verified in `lazycat-api` |
+| Identity | forwarded as `X-Edge-User-*` headers | derived from the bearer token / `Cf-Access-Jwt-Assertion` |
+| Sessions | lua-resty-session in `sessions` shm | none (stateless JWT) |
+| Failure | `302` / `401` / `403` / `503` from nginx | `401` / `403` / `503` from the dispatcher |
+
+Admin never goes through nginx. Staff never goes through the admin socket. A change to one must not weaken the other.
+
+## 10. Operational notes
+
+- **Build-time validation:** `nginx -t` runs while building the image, catching duplicate `upstream`/`map`, bad includes, and Lua syntax errors.
+- **Config propagation:** OIDC config is cached for 600 s. Tenant host/slug/rule changes are published by the bundle exporter; nginx reloads `lc_rules` when the bundle version changes and needs no per-tenant edit. A **new slug** still requires a backend restart.
+- **Single replica:** `sessions`, `lc_oidc`, and `lc_rules` are in-memory. Horizontal scaling requires a shared session store and a cache strategy.
+- **Logs:** nginx JSON logs go to stdout/stderr and are collected by Alloy. Do not log bearer tokens or session cookies; the current formats do not.
+- **Rate limiting:** basic `limit_req_zone` applies to the public write/search surfaces — `POST /api/<slug>/v1/feedback` (for example 10 req/min/IP, burst 5) and `GET /api/<slug>/v1/search` (for example 5 req/s/IP). Exceeding it returns `429` before the request reaches the backend; this is what keeps feedback JSONL from filling the disk.
+- **TLS:** Cloudflare terminates TLS; `X-Forwarded-Proto` is pinned to `https`. Do not expose `:80` directly.
+- **GraphQL gate:** the allowlist is IP-based, not an auth token. Any process inside the container that reaches loopback can still call GraphQL; keep the allowlist tight and consider adding an internal token later. **TODO:** `graphql_gate()` must implement real CIDR matching (or vendor `resty.iputils`); until then it matches an exact address or a /32 / /128, so broader ranges do not work.
+
+## 11. Known gaps
+
+Recorded as observed state, not as a work list.
+
+| Gap | Detail |
+|---|---|
+| GraphQL CIDR matcher (TODO) | `graphql_gate()` needs real CIDR parsing; until implemented it matches an exact address or /32 / /128 only. |
+| Dead `fetch_tenant_id()` | Defined in `tenant.lua` but never called; only `/config` is fetched. |
+| Protected-prefix engine (S2.1) | Prefix matching, login redirect, `403`, and cache bypass are designed but not implemented yet. |
+| Filemap image serving (S3.1) | `/img/` lookup, tenant S3 prefix whitelist, and default image are designed but not implemented yet. |
+| `OIDC_SESSION_SECRET` fallback | Read by `session.lua` but not declared in `http.conf`, so it is always `nil`. |
+| Sessions are single-replica | `shm` only; Redis is required before scaling out. |
+| Config cache latency | Up to 600 s after an OIDC config change; flush `lc_oidc` or restart for immediate effect. |
+| No `/staff/` design | `01-frontend-designation.md` has no staff pages; `/staff/` currently proxies Astro SSR without a documented route. |

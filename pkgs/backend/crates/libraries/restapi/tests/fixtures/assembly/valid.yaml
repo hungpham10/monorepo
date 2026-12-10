@@ -1,0 +1,28 @@
+version: 1
+systems:
+  platform:
+    prefix: ""
+    modules:
+      - component: test.sample
+  petverse:
+    prefix: /api/${slug}
+    params:
+      slug: petverse
+    modules:
+      - name: public
+        routes:
+          - method: GET
+            path: /v1/health
+            input: PingInput
+            controller: test.echo
+      - name: admin
+        prefix: /admin
+        routes:
+          - method: POST
+            path: /v1/status
+            input: PingInput
+            branches:
+              - gate: test.always
+                controller: test.echo
+              - gate: always
+                controller: test.echo

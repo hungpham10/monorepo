@@ -183,6 +183,7 @@ impl Gate {
     }
 
     /// Resolve `Gate::Named` references into registered gates.
+    #[allow(clippy::result_large_err)]
     pub fn resolve_names(self) -> Result<Gate, crate::AssemblyError> {
         match self {
             Gate::Named(name) => crate::gate(&name).ok_or_else(|| crate::AssemblyError {

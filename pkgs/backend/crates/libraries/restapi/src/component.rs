@@ -9,6 +9,7 @@ use crate::{ApiError, AppState, Gate, Input, Output};
 /// Async request handler. Receives shared state and the deserialized input,
 /// returns an output or an error.
 pub trait Handler: Send + Sync {
+    #[allow(clippy::type_complexity)]
     fn handle(
         &self,
         state: &AppState,
@@ -152,6 +153,19 @@ pub struct AssemblyError {
     pub route: Option<String>,
     pub field: &'static str,
     pub message: String,
+}
+
+impl AssemblyError {
+    pub fn new(field: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            file: None,
+            system: None,
+            module: None,
+            route: None,
+            field,
+            message: message.into(),
+        }
+    }
 }
 
 impl std::fmt::Display for AssemblyError {

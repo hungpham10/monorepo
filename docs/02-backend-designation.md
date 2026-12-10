@@ -1,0 +1,169 @@
+# Backend Architecture: Lazy Cat Petverse
+
+## 1. Overview
+
+- **Language:** Rust.
+- **Web framework:** Actix, used through the in-house `library-restapi` dispatcher. Routes are declared as data (`Module` → `Route` → `Branch`/`Gate` → `Handler`), not registered one by one. Do not introduce a second routing style (Axum or hand-written `App::route` tables) for new endpoints.
+- **Structure:** a Rust workspace of small crates, each with a single responsibility. `api` is the composition root; feature crates export inputs, outputs, and handlers.
+- **Project name (single word):** `lazycat` — platform (image, binary). First site uses slug `petverse` → API `/api/petverse/v1/`.
+- **Multi-tenant:** one backend process serves multiple tenants. Tenant configuration is stored in **Postgres** (`sys_tenant`/`sys_host_slug`/`sys_oidc`/RBAC) and delivered to the runtime as a versioned **bundle**; public requests never query the DB. URLs use the `/api/<slug>/v1/` template. See `docs/architecture.md §2.1`, `docs/05-database.md`, and `docs/06-tenant-bundle.md`.
+- **Algorithms / ML:** `opsense-mlib` is a **plan** (`../opsense-rs/crates/opsense-mlib`, outside this repo) and is **not linked** into the workspace. `search` currently uses an internal BM25 scorer and builds independently.
+- **Data source:** Google Sheets → periodic refresh → **in-RAM Snapshot** (read-only for requests), also **persisted to disk** for warm starts.
+- **Cache:** no in-process cache (no `moka`). nginx `proxy_cache` is the HTTP cache; the backend focuses on the Snapshot and versioning (`ETag`, `X-Data-Version`).
+
+Runtime architecture, render matrix, and nginx configuration: see `docs/architecture.md`. Edge routing and staff OIDC: see `docs/04-nginx-and-oidc.md`. The dispatcher library itself (inputs, gates, handlers, error taxonomy): see `docs/03-library-restapi.md`. Schema and the bundle contract: see `docs/05-database.md` and `docs/06-tenant-bundle.md`.
+
+## 2. Workspace layout
+
+```text
+pkgs/backend/
+├── Cargo.toml                       # workspace root
+└── crates/
+    ├── macros/
+    │   ├── typetag/                 # #[register] proc macro
+    │   └── restapi/                 # #[handler], #[gate], #[component] proc macros
+    ├── models/
+    │   └── core/                    # Shared structs/DTOs + serde (Product, Filter*, NutritionProfile, Comparison*, Feedback, NavigationItem, SiteInfo) — lib name `petverse_core`
+    ├── libraries/
+    │   ├── restapi/                 # HTTP dispatcher: Module/Route/Branch/Gate, Input/Output, ApiError, AppState, serve
+    │   ├── typetag/                 # Config-name registry, `parse_data`/`parse_query`, `define_registry!`
+    │   ├── secret/                  # Env-var and Infisical secret lookup (used by AppState)
+    │   ├── resolver/                # Sharded Postgres / Redis / AMQP + S3 clients (used by AppState)
+    │   ├── crypto/                  # Shared crypto: vault AES-256-GCM v1 + legacy sops, master_key, sha256, constant-time eq, token_aad
+    │   ├── search/                  # Inverted search & scoring over the Snapshot (internal BM25; opsense-mlib planned)
+    │   └── reco/                    # (planned) Content-based recommendations: similar, cheaper_alt, by_need, featured
+    └── features/
+        ├── tenant/                  # Admin store base: entities + migrations + TenantStore (SeaORM + Postgres) + tenant resolution
+        ├── auth/                    # Admin auth: OIDC JWT RBAC (JWKS cache) + user base-token verification `abt_*`
+        ├── token/                   # Admin tokens: issue/rotate/resolve `sys_token_map` + user token helpers
+        ├── data/                    # Runtime pipeline: bundle loader + `slug → TenantRuntime` map, Sheet/CSV → Snapshot → RAM per tenant, disk persistence, refresh + `/api/webhook/{id}`
+        ├── feedback/                # Receive/store/forward feedback (business logic) — one file per tenant (slug)
+        ├── graphql/                 # Read-only GraphQL schema + resolvers (async-graphql + DataLoader), reading the current tenant's Snapshot
+        └── api/                     # Composition root: builds modules, binds listeners, middleware, binary `lazycat-api`
+```
+
+**Crate status (2026-12-06):**
+- **Implemented:** `core`, `restapi`, `typetag`, `secret`, `resolver`, `macro-typetag`, `macro-restapi`.
+- **In progress (Track A, ưu tiên):** `crypto`, `tenant`, `auth`, `token` (xem `plans/dot-4-admin-va-exporter.md` Track A).
+- **Planned (Track B / sau 1C.1+):** `data`, `feedback`, `graphql`, `api`, `search`, `reco`.
+- **Responsibility boundary:** the bundle export (reading `sys_*`, computing the role closure, writing the file atomically) belongs to **`tenant`**; **`data`** only loads the bundle and builds `TenantRuntime` (per-tenant snapshot, config, disk paths). `tenant` is the admin/Postgres crate and never participates in the public request path.
+
+Do not declare dependencies outside the repo (the workspace builds standalone). When the `opsense-mlib` adapter is implemented, vendor the crate into `pkgs/backend/vendor/` instead of using a path dependency on `../../../opsense-rs/...`.
+
+## 3. Dispatch & state
+
+### 3.1 Request lifecycle
+
+Every request follows the `library-restapi` pipeline:
+
+```text
+Actix handler registered by Module::configure
+  │
+  ├─ parse(input_name, payload)
+  │    └─ registry lookup (OnceLock<HashMap<&str, Decode>>)
+  │    └─ decode → Box<dyn Input>            (direct serde; no `type` tag in the body)
+  │
+  ├─ input.check()                           → 422 on Err(Vec<FieldError>)
+  │
+  ├─ for branch in branches (declaration order):
+  │    ├─ evaluate gate                      (sync walk, or async walk with memo)
+  │    ├─ gate error                         → propagate; skip remaining branches
+  │    └─ true → handler(&state, input).await
+  │
+  ├─ no branch matched                       → 403
+  │
+  └─ serialize output                        → 200 application/json
+```
+
+Ordering rules that endpoint authors must respect:
+
+- **Validation runs before gates.** `check()` is called exactly once, so gates may assume a structurally valid payload.
+- **Branches are first-match-wins.** Declare the most specific branch first; a catch-all (`Gate::Always(true)` / `default_branch`) goes last.
+- **A gate error aborts dispatch.** It is returned unchanged; no later branch runs and no handler runs.
+- **`check()` is required.** Every input must declare it (even if it returns `Ok(())`); there is no default, so an input cannot silently skip validation. A registry test should fail if any registered input returns `Ok(())` for its known-invalid fixture.
+
+**Inputs are named.** The route's `input` string and the `#[library_typetag::register]` name must match exactly (including any override). The input type carries the operation's parameters: query-string fields for GET, JSON body fields for POST. Every input that validates owns that logic in `check()`.
+
+### 3.2 Per-tenant modules
+
+The dispatcher's route paths are static. Tenant modules are therefore built **at startup**:
+
+- `data` reads the **bundle** (`BUNDLE_FILE`, produced from Postgres) and produces one `TenantRuntime` per slug.
+- `api` calls a builder per tenant (`petverse_module(&runtime, slug)`) which emits static paths such as `/api/petverse/v1/search`.
+- Handlers are closures that **capture `Arc<TenantRuntime>`**. The request path neither parses a slug nor looks up a tenant; a request can only reach the runtime of the module that owns its path.
+- Adding a tenant = write DB rows (`sys_tenant` + `sys_host_slug`) → run the exporter → restart. A config-only bundle change can reload in place, but a **new slug cannot**, because routes are static.
+
+## 4. Admin / Auth / Token foundation (Track A)
+
+### 4.1 Tenant store (`feature-tenant`)
+
+Entities map to SQL bootstrap (`sql/postgres/*.sql` + `sql/mysql/*.sql`):
+- `sys_tenant` (host PK, id UNIQUE, brand, theme JSONB, active).
+- `sys_host_slug` (host → slug, 1 row per host in MVP).
+- `sys_oidc` (tenant_id, name, legacy + reference columns).
+- `sys_role` + `sys_role_map` (hierarchical RBAC, permissions JSONB).
+- `sys_sitemap` / `sys_filemap` (hidden/required_role_id for protected paths).
+- `sys_token_map` (tenant_id NOT NULL, service, encrypted blob).
+- `sys_user` (token_hash, token_id nullable, `abt_*` tokens).
+- `sys_key_version` (vault key rotation metadata).
+
+`TenantStore` methods (each write in a transaction):
+- `tenant_by_host`, `tenant_id_by_host`, `list_tenants`, `upsert_tenant`.
+- `oidc_config(tenant_id, name)` → config + secret ref IDs (no decrypt).
+- `list_roles`, `upsert_role`, `list_role_maps`, `upsert_role_map`.
+- `put_token_blob`, `get_token_blob`, `delete_token_blob`, `list_token_services`.
+- `role_closure(tenant_id)` → effective permissions per role.
+- Validation: `normalize_host`, `validate_slug`, `validate_path_prefix`.
+- RBAC guard: reject self-parent/cross-tenant/cycle/depth>8.
+
+### 4.2 Crypto (`library-crypto`)
+
+Vault format v1 (DB):
+```
+version(1B=0x01) || nonce(12B) || AES-256-GCM(ciphertext || tag)
+```
+AAD: `"<tenant_id>:<service>"`.
+
+Bundle secret format (X1.6, JSON/base64):
+```json
+{ "v": 1, "nonce": "base64...", "ct": "base64..." }
+```
+AAD bundle: `"<tenant_id>:oidc:<name>:client_secret|session_secret"`.
+
+**Never copy ciphertext between DB and bundle** (different AAD). Exporter: decrypt DB vault → encrypt bundle format.
+
+`MasterKey`: 32 raw bytes, or `hex:`/`b64:` prefix. `Debug` does not reveal bytes.
+
+### 4.3 Token (`feature-token`)
+
+- **Service token** (`sys_token_map`): vault CRUD via crypto; cache decrypt TTL 60s.
+- **User token `abt_*`** (`sys_user`): random 32 bytes → base64url; store sha256 hex; return plaintext **once**; resolve/revoke/expire/last_used_at. No plaintext stored.
+
+### 4.4 Auth (`feature-auth`)
+
+- Admin OIDC config from platform tenant (`platform.internal`, name `admin` via `ADMIN_OIDC_NAME`); env fallback dev only.
+- JWKS cache RAM TTL 300s; refresh on unknown `kid` (throttle 60s); fetch error → 503.
+- Verify: `RS256` (configurable alg), reject `none/HS*` when mismatched; check `iss/aud/exp/nbf/signature`.
+- Map claim role → `sys_role_map` (platform tenant) → role closure permissions.
+- Actix extractor `AdminUser`:
+  - Bearer token → 401 + `WWW-Authenticate: Bearer` if missing/invalid.
+  - Insufficient permission → 403.
+  - Auth config/JWKS unavailable → 503 (not 401).
+- Test fixtures (local JWT, no real IdP).
+
+---
+
+## 5. Schema & Bundle (single source)
+
+- **SQL bootstrap** (`sql/postgres/*.sql`, `sql/mysql/*.sql`) is the canonical schema. Feature crates map to it; no duplicate schema in Rust.
+- **Bundle** (`docs/06-tenant-bundle.md`) is the only runtime config artifact. Rust (`petverse_core`) and TS (`sites/bundle.ts`) share exact JSON shape; test round-trip with same fixture.
+- **Vault:** DB blob (binary) and bundle secret (JSON) are different formats with different AAD; exporter bridges them.
+
+---
+
+## 6. Conventions
+
+- **No external deps** beyond `docs/02 §2`. Exception: Track A adds minimal crypto deps (`aes-gcm`, `rand`/`getrandom`, `base64`, `sha2`).
+- **Fail closed:** unknown host 404; bad bundle 503; no auth 401; no permission 403; no config 503.
+- **Secrets:** never in bundle/log/response plaintext. `MASTER_KEY` env only. No `Authorization`/`abt_*` in logs.
+- **One crate, one job:** `tenant` = admin/Postgres; `data` = runtime pipeline; `auth` = JWT verification; `token` = token lifecycle.

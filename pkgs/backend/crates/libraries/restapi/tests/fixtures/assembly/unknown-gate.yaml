@@ -1,0 +1,13 @@
+version: 1
+systems:
+  petverse:
+    prefix: /api/petverse
+    modules:
+      - name: public
+        routes:
+          - method: GET
+            path: /v1/health
+            input: PingInput
+            branches:
+              - gate: nope.gate
+                controller: test.echo

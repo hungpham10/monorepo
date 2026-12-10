@@ -1,3 +1,4 @@
+mod assembly;
 mod component;
 mod error;
 mod gate;
@@ -7,6 +8,7 @@ mod output;
 mod serve;
 mod state;
 
+pub use assembly::*;
 pub use component::*;
 pub use error::*;
 pub use gate::*;

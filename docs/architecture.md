@@ -1,0 +1,259 @@
+# Architecture: Lazy Cat Petverse
+
+## 1. Overview
+
+**Product:** Lazy Cat Petverse — a lookup and comparison platform for pet food nutrition (cats and dogs).
+**Design source:** Figma file `figma_8h6oYge9OqXEed6FULlBUm.json` (canvas "Lazy Cat Petverse", key `8h6oYge9OqXEed6FULlBUm`).
+**Design:** mobile-first, 393 px frame.
+**Project name (single word):** `lazycat` — platform (image, binary). First site: slug `petverse` → API `/api/petverse/v1/`.
+
+**Render principle:** "SSR everywhere, but not hard full-SSR". Every route goes through **Astro SSR** to return HTML (SEO, cacheable at the edge/proxy), but interactive pieces are split into **Svelte islands** that hydrate on the client and call REST — interaction is not stuffed into a single SSR pass.
+
+**Backend principle:** routes are **declared, not hand-registered**. The `lazycat-api` binary composes `Module`s built on the in-house `library-restapi` dispatcher: each request is decoded into a named `Input`, validated, then walks an ordered list of `Branch`es guarded by `Gate` predicates until a `Controller` runs. Details of that layer live in `docs/03-library-restapi.md`.
+
+## 2. Runtime architecture
+
+```text
+Postgres sys_* (admin-only) ──exporter──▶ bundle.json (DATA_DIR)
+                                            ├─▶ lazycat-api   (TenantRuntime per slug, startup)
+                                            ├─▶ Astro          (registry.ts, host → site)
+                                            └─▶ nginx Lua      (rules, filemap, OIDC config)
+
+Client → nginx (proxy_cache for HTML) → Astro SSR middleware (bundle host → site, sets locals.site)
+              │                              └→ POST /api/<slug>/graphql ── nginx IP gate ──→ lazycat-api → in-RAM Snapshot ← Sheet
+              │
+              ├→ /api/<slug>/v1/* (REST for islands; never cached) ─────────→ same dispatcher, same Snapshot
+              ├→ /img/* (filemap lookup + S3 prefix whitelist) ─────────────→ S3 / default image
+              ├→ /staff/*, /api/staff/* (optional) ── nginx OIDC ──→ Astro / backend (identity headers)
+              └→ /internal/oidc/* (edge → backend, X-Edge-Token; blocked publicly)
+
+lazycat-api request path:
+  Module → Route(path, input name, method) → Branch(gate, controller) → Controller → Output → JSON
+```
+
+- **Configuration source:** Postgres is the source of truth for tenant configuration (host, slug, brand/theme, roles, sitemap, filemap). An exporter writes a versioned **bundle** to disk; the backend, Astro, and the edge read that bundle and never query the DB on the request path. Bundled OIDC secrets are ciphertext, decrypted into RAM at startup (see `docs/06-tenant-bundle.md`).
+- **Data source:** Google Sheets is the source of truth for catalog data. The backend refreshes periodically and loads a **Snapshot into RAM** (also persisted to disk for fast restarts). Every query reads the Snapshot → cheap responses, no direct Sheet hits.
+- **Astro SSR** calls **internal GraphQL** at `INTERNAL_GRAPHQL_URL` (default `http://127.0.0.1:80`), i.e. through nginx on the single public port, where `graphql_gate()` allows it only for `INTERNAL_GRAPHQL_ALLOW_CIDRS`. The backend has no separate GraphQL TCP listener.
+- **Svelte islands** (after hydration) call **REST `/api/<slug>/v1/*`** (slug passed from the layout as a prop — see `01-frontend-designation.md §2.2`) for interactive work (search, comparison data, feedback).
+- **nginx `proxy_cache`** is the primary HTTP cache for public HTML only. REST `/v1/*` is always bypassed (unbounded `q` cardinality), and GraphQL is never cached. The backend does **not** use in-process caching (no `moka`) — it keeps only the Snapshot and version metadata.
+- **Astro middleware by Host:** each request resolves the site by hostname and sets `Astro.locals.site` via `next()` — **level 1 (shared pages, different theme/data) needs no rewrite**; `next(path)` is only for level 2 (sites with their own routes, see `01-frontend-designation.md §2.1`).
+- **Optional staff OIDC at the edge:** `/staff/` and `/api/staff/` are protected by nginx (lua-resty-openidc) before reaching Astro or the backend. Tenant OIDC config is fetched from `/internal/oidc/<host>/config` with `X-Edge-Token`. Public pages and public REST never trigger edge auth. See `04-nginx-and-oidc.md`.
+
+### 2.1 Dispatch model (`library-restapi`)
+
+The backend does not register handlers one by one. It builds a route table at startup:
+
+```rust
+Module::new("petverse")
+    .route(
+        Route::new("/api/petverse/v1/compare", "CompareProducts", Method::GET)
+            .default_branch(compare_controller(runtime.clone())),
+    )
+```
+
+For every request the dispatcher performs the same steps:
+
+1. **Decode.** The route names an input (`"CompareProducts"`). `library_typetag::parse` looks the name up in the registry populated by `#[library_typetag::register]` and decodes the request into `Box<dyn Input>`. JSON bodies carry **no `type` field** — the route's input name is the only selector. Unknown names and malformed payloads both produce `400`.
+2. **Validate.** `Input::check()` runs once, before any gate, and returns `Err(Vec<FieldError>)` → `422`. Gates can therefore assume a well-formed body.
+3. **Dispatch branches in declaration order.** A branch whose gate evaluates `true` runs its controller. The first match wins, so the most specific branch is declared first and a catch-all is last. If no branch matches → `403`.
+4. **A gate error aborts dispatch.** It is returned as-is; no later branch is tried and no controller runs.
+5. **Serialize.** The controller returns `Box<dyn Output>`; the framework serializes it to `application/json` → `200`.
+
+Two evaluation paths exist behind the same semantics: a purely synchronous gate tree runs with no future allocation; a tree containing an async predicate (JWT verification, for example) is walked asynchronously with a per-request memo. Both are implementation details of the library and are transparent to route authors.
+
+**Per-tenant modules.** The slug is part of the static route path, and tenant modules are built **at startup from the bundle** (`docs/06-tenant-bundle.md`). Each tenant's controllers capture its own `Arc<TenantRuntime>`, so the request path never parses a slug and never looks a tenant up. Adding a tenant means writing DB rows, running the exporter, and restarting (a config-only change can reload; a new slug cannot, because routes are static).
+
+**Cross-cutting concerns** (the `X-Data-Version` header, `ETag`, `Retry-After`) are not part of the dispatcher. `X-Data-Version`/`ETag` are registered as Actix middleware through the `Configure` hooks passed to `serve`; readiness controllers attach `Retry-After` to their `ApiError`. Middleware resolves the tenant from the path and reads its runtime metadata.
+
+## 3. Render & cache strategy
+
+### 3.1 Render matrix by route
+
+| Route | HTML render (SSR) | Data at SSR time | Island (after hydrate) | Island source | Nginx cache (HTML) |
+|-------|-------------------|------------------|------------------------|---------------|--------------------|
+| `/`, `/category/[slug]` (`/category/meo`, `/category/cho`), `/product/[id]` | Full content (SEO) | GraphQL (`products`, `product`, `filters`, `navigation`, `siteInfo`) | Light interaction (e.g. feedback), compare button updates the store | `localStorage`, REST when needed | Yes — TTL 60 s (product may be longer, a few minutes) |
+| `/search?q=` | SSR shell + **first-page results** for `q` (SEO/bots) | GraphQL `search` (when `q` is present) | `SearchBox`, filters, grid — refetch when the user changes the query | REST `/v1/search` | **Bypass** (high cardinality) |
+| `/compare` | SSR **static shell only** (title, instructions, skeleton, SEO text "Compare cat/dog food nutrition…") | No data for `ids` (`ids` live in the browser) | `ComparePage` reads `localStorage`, then fetches data | REST `/v1/compare?ids=` | Static shell may be cached briefly, or bypassed (identical for every user) |
+| `/feedback` | Page + form | `navigation`, `siteInfo` (if the layout needs them) | `FeedbackForm` submit | REST `POST /v1/feedback` | Yes — TTL 60 s |
+| `/kiến-thức`, `/lazy-cat`, `/blog/[slug]` | SSR/static content | GraphQL/CMS depending on the page | As needed | — | Yes (longer TTL for rarely changing content) |
+| 404 / error | SSR | — | — | — | No cache |
+
+**Hydration guidance (Astro):** `client:load` for the main interactive islands (`SearchBox`/filter/grid on `/search`, `ComparePage` on `/compare`); `client:visible` or `client:idle` for forms and secondary blocks (`FeedbackForm`, non-critical badges/drawers).
+
+### 3.2 nginx edge (routing & cache)
+
+The full edge configuration — include order, Lua/OIDC, sessions, locations, and known gaps — is documented in `docs/04-nginx-and-oidc.md`. The essentials:
+
+- **One public server block** (`listen 80 default_server; server_name _;`) receives every Host. Hosts are not rendered from the bundle at build time; Astro middleware resolves the site from the bundle and returns `404` for unknown hosts. nginx overwrites both `Host` and `X-Forwarded-Host` with `$host`, so a client cannot select a tenant.
+- **One internal listener** on `127.0.0.1:8081` serves `/healthz`, `/metrics`, and `/nginx_status` for the container healthcheck and Alloy. It is unreachable from the public block.
+- **Two upstreams** in the same image: `backend` = `unix:/var/run/lazycat.sock` and `astro_ssr` = `127.0.0.1:4321`.
+
+| Surface | Location | Upstream | Cache |
+|---|---|---|---|
+| Public HTML | `/` | Astro | `WEBSITE`, 60 s fallback; Astro sets the real TTL |
+| Public REST | `/api/<slug>/v1/` | backend | bypass (never cached) |
+| Images | `/img/` | backend/S3 | bypass; filemap lookup + tenant prefix whitelist |
+| Webhook | `/api/webhook/<id>` | backend | bypass |
+| GraphQL | `/api/<slug>/graphql` | backend | bypass; `404` unless `remote_addr` is in the IP allowlist |
+| Admin | `/api/admin/` | — | `404` from the edge; the real admin API uses its own socket |
+| Internal control | `/internal/` | — | `404` from the edge |
+| Staff UI / API | `/staff/`, `/api/staff/` | Astro / backend | bypass; edge OIDC |
+
+- **Cache ownership:** Astro sets `Cache-Control`/`X-Accel-Expires`; nginx keeps `proxy_cache_lock`, `use_stale`, and `background_update` for stampede protection. The cache key includes `$host`, so tenants never share entries. REST `/v1/*` uses `proxy_no_cache 1; proxy_cache_bypass 1;`.
+- **Protected prefixes:** rules from the bundle are enforced here (longest prefix wins, fail-closed). Unauthenticated → `302 /login?next=<path>`; authenticated without the role → `403`. Protected responses bypass `proxy_cache` and carry `Cache-Control: private, no-store`.
+- **GraphQL gate:** Astro reaches GraphQL through the same public nginx port. `lc.internal.graphql_gate()` allows only addresses in `INTERNAL_GRAPHQL_ALLOW_CIDRS` (env on nginx) and returns `404` otherwise. It is an IP allowlist, not authentication; a process inside the container on loopback still bypasses it. **TODO:** CIDR matching in Lua (`resty.iputils` or an equivalent).
+- **Staff OIDC (optional):** `/staff/` and `/api/staff/` are protected by lua-resty-openidc. Tenant OIDC config is fetched from the backend's `/internal/oidc/<host>/config` over the Unix socket with `X-Edge-Token`, cached for 600 s. See `04-nginx-and-oidc.md §6–§9` for flows, sessions, and the edge/backend auth boundary.
+- **Prerequisite for Host resolution:** `astro.config.mjs` must set `security.allowedDomains: [{}]`; otherwise `Astro.url` falls back to `localhost` and every site 404s. Regression test: `pkgs/frontend/src/__tests__/astro-config.test.ts`.
+
+### 3.3 Data versioning (`X-Data-Version`)
+
+- The backend attaches `X-Data-Version` (and `ETag` where appropriate) to GraphQL/REST responses and exposes it through `GET /api/<slug>/v1/health` (per-tenant readiness; liveness is `GET /healthz`). The header is injected by a `Configure` middleware that resolves the tenant from the path and reads its runtime metadata; controllers do not set it.
+- Astro SSR embeds `X-Data-Version` in the HTML (for example `<meta name="x-data-version" content="...">`) for debugging and observing refresh latency. Cost is ~0.
+
+### 3.4 Monoserver packaging (Earthfile + supervisor) & observability
+
+- **One image**, built with `Earthfile`, contains `supervisord` (PID 1) managing 4 services — `openresty (nginx)`, `lazycat-api` (unix socket), `astro` (:4321), `grafana-alloy`.
+- **Astro calls GraphQL through nginx** on the same public port (`INTERNAL_GRAPHQL_URL`, base-only env) + the slug from `Astro.locals.site`; the edge IP allowlist gates it and browsers never call GraphQL.
+- **Grafana Alloy** collects: logs from `/var/log/lazycat/*.log` → `loki.write`; metrics scraped from `127.0.0.1:8081/metrics` and `127.0.0.1:8081/nginx_status` (the internal nginx block — not the public server block) → `prometheus.remote_write` to Grafana Cloud. Secrets via env: `GRAFANA_CLOUD_PROM_URL/USER/KEY`, `GRAFANA_CLOUD_LOKI_URL/KEY`.
+- **Release:** `.github/workflows/release.yml` runs `earthly build +image` and pushes `ghcr.io/<owner>/lazycat-monoserver` on `v*` tags.
+
+## 4. API surfaces
+
+| Layer | Endpoint | Scope | Callers | Purpose |
+|-------|----------|-------|---------|---------|
+| REST v1 | `/api/<slug>/v1/*` (first site: `/api/petverse/v1/*`) | Public (through nginx) | Svelte islands, future mobile app | Interactive/simple work: search, filters, products, comparison data, feedback |
+| Images | `/img/<src>` | Public (through nginx) | Browsers | Resolve `src` through the tenant filemap to a private S3 object; default image when missing |
+| GraphQL | `/api/<slug>/graphql` | **Internal only** | Astro SSR | Nested data for HTML rendering in one request, served from the Snapshot |
+| Staff UI / API | `/staff/*`, `/api/staff/*` | Staff only (edge OIDC) | Staff tooling | Operational/staff views; identity forwarded as `X-Edge-User-*` |
+| Internal control | `/internal/oidc/<host>/*` | Backend only, blocked at the edge | nginx Lua | Tenant OIDC config for edge auth (`X-Edge-Token`) |
+
+REST and GraphQL are `Module`s in the same dispatcher and the same process. GraphQL is an `Input` (`GraphqlRequest`) whose controller drives the `async-graphql` schema; REST routes are one `Route` per endpoint. Staff and internal routes follow the same dispatcher; their protection lives in nginx, not in the route table.
+
+> **Splitting the BFF later changes one thing:** `INTERNAL_GRAPHQL_URL` (an env var, mandatory from now on — see `01-frontend-designation.md §8`). GraphQL is "safe" today only because traffic passes nginx on the single public port and the edge IP allowlist admits loopback; **before moving it to another container, add a shared secret or mTLS between FE and BFF**.
+
+### 4.1 REST v1 — endpoints
+
+Each route declares one input type. GET routes decode it from the query string; POST routes decode it from the JSON body. The input name is also the registry key, so it must match the `#[library_typetag::register]` name exactly.
+
+| Method | Endpoint | Input | Description |
+|--------|----------|-------|-------------|
+| GET | `/api/<slug>/v1/search?q=...&type=...&life_stage=...&health_need=...&limit=20&offset=0` | `SearchProducts` | Inverted search (island). `q` is required; `check()` rejects an empty query and out-of-range pagination. |
+| GET | `/api/<slug>/v1/filters` | `ListFilters` | Filter catalog: `product_type`, `life_stage`, `health_need`, `price`. |
+| GET | `/api/<slug>/v1/products?type=...&life_stage=...&health_need=...&limit=...&offset=...` | `ListProducts` | Product list (same filter params as search, `q` not required). |
+| GET | `/api/<slug>/v1/product?id=...` | `GetProduct` | Single product detail. A missing id produces `404` from the controller. |
+| GET | `/api/<slug>/v1/compare?ids=1,2,3` | `CompareProducts` | `Product` + `NutritionProfile` data for the comparison table. `check()` enforces 1–4 ids (mobile UI). |
+| POST | `/api/<slug>/v1/feedback` | `SubmitFeedback` | Feedback / product suggestion. Body: `{ message, product_name? }`. |
+
+> **Compare is client-side:** the comparison list lives **entirely** in `localStorage` inside the Svelte islands — the public catalog has no login, so there is no server-side identity to attach state to. The backend only provides `GET /v1/compare?ids=` to fetch table data; there are no add/remove endpoints.
+
+> **No path parameters.** Identifiers travel in the query string (`?id=`, `?ids=`) rather than the path. This keeps every REST route a static path, which is what the dispatcher's route table supports.
+
+### 4.2 Internal GraphQL — schema (read-only, minimal)
+
+```graphql
+type NutritionProfile {
+  protein: Float
+  fat: Float
+  fiber: Float
+  moisture: Float
+  calcium: Float
+  phosphorus: Float
+}
+
+type ComparisonItem {
+  product: Product!
+  nutrition: NutritionProfile!
+}
+
+type Comparison {
+  items: [ComparisonItem!]!
+  updatedAt: String!
+}
+
+type NavigationItem {
+  label: String!
+  url: String!
+}
+
+type SiteInfo {
+  copyright: String!
+  announcement: String!
+}
+
+type Query {
+  products(first: Int!, after: String, filter: ProductFilterInput): ProductConnection!
+  product(id: ID!): Product
+  filters: [FilterCategory!]!
+  navigation: [NavigationItem!]!
+  siteInfo: SiteInfo!
+  # Only add when an SSR route actually needs it:
+  search(query: String!, first: Int!, filter: ProductFilterInput): SearchResult
+  comparison(ids: [ID!]!): Comparison
+}
+
+# When the `reco` crate exists (planned):
+extend type Product {
+  similar(first: Int!): [Neighbor!]!      # SSR internal links for SEO
+}
+extend type Query {
+  recommendations(species: String!, need: String, lifeStage: String, first: Int!): [Ranked!]!
+}
+```
+
+- **No `Mutation`** in GraphQL. `submitFeedback` and comparison use REST.
+- `search`/`comparison` in GraphQL are optional: enable them when `/search` needs SSR results for SEO or when server-side rendering needs matching data. The default is to keep the schema minimal.
+- Every resolver reads the **in-RAM Snapshot**; use `async-graphql` + **DataLoader** from the start to keep the boundary clear and ease a later move to a database.
+
+## 5. Data, Snapshots & operations
+
+- **`data` (crate/service):** loads data from Sheets, normalizes it, builds the **in-RAM Snapshot**, **persists it to disk** (warm start), and refreshes periodically. Exposes `X-Data-Version`/timestamp.
+- **No `moka`** or in-process HTTP cache; nginx owns caching.
+- **`GET /healthz` (liveness):** registered by the dispatcher and also served by the internal nginx listener; it does not read tenant data.
+- **`GET /api/<slug>/v1/health` (readiness):** returns status, `X-Data-Version`, and the last refresh time. Implemented as a `TenantHealth` route; while a tenant has no bundle it returns `503` with `Retry-After`. There is no bare `GET /health`.
+
+## 6. Versioning & error handling
+
+- **REST:** explicit `/v1`. Breaking changes → `/v2`.
+- **GraphQL:** no path versioning; use `@deprecated` (the endpoint is internal, so Astro and the API deploy together).
+- **REST errors:** standard HTTP status + body `{ "error": string }`.
+- **GraphQL errors:** the standard `errors` array in the JSON response (HTTP 200).
+
+REST statuses come from `ApiError`:
+
+| Status | Source |
+|--------|--------|
+| `400` | Unknown input name, malformed JSON, input-type mismatch |
+| `401` | Missing/invalid admin credentials (constructed directly by the auth gate) |
+| `403` | No branch matched |
+| `404` | Unknown product / unknown tenant id |
+| `422` | `Input::check()` validation failures (`{field, message}` list) |
+| `500` | Serialization or controller failure |
+| `503` | Tenant readiness or upstream unavailable (`Retry-After` on the `ApiError`) |
+| `429` | nginx `limit_req` (feedback / search), before the request reaches the dispatcher |
+
+The edge adds its own statuses before a request reaches the dispatcher: `302` for unauthenticated staff UI, `401` for unauthenticated staff API, `403` for a missing role, and `503` when OIDC config/IdP is unavailable. Public routes are unaffected.
+
+## 7. Non-goals (MVP)
+
+- ~~End-user authentication/authorization~~ — out of scope for the public catalog, but **protected pages are in scope**: hidden prefixes are enforced at the edge (login redirect / `403`) and their URLs are excluded from the sitemap and navigation. Admin/operator auth lives in `tenant` + `auth` + `token` (`02-backend-designation.md §6`).
+- Rate limiting in the application. Basic nginx `limit_req` protects `POST /api/<slug>/v1/feedback` and `GET /api/<slug>/v1/search` and returns `429`.
+- WebSocket / real-time.
+- File upload — images live in **S3**, the filemap (`sys_filemap` → bundle `files`) maps a source path to a private S3 prefix, and browsers fetch them through `/img/<src>`. There is still no upload API.
+- Server-side comparison state (comparison is fully client-side in `localStorage`; the API only serves data).
+
+## 8. Implementation order (proposed)
+
+0. **Compose `lazycat-api` on `library-restapi`:** per-tenant modules built from the bundle, controllers capturing `TenantRuntime`, `Configure` middleware for `X-Data-Version`, public + admin sockets.
+1. **`data`:** Snapshot + refresh from Sheets + disk persistence + `GET /api/<slug>/v1/health` (with `X-Data-Version`).
+2. **GraphQL (read-only) for SSR:** `products`, `product`, `filters`, `navigation`, `siteInfo` → home, category, and detail pages render and cache through nginx.
+3. **REST for islands:** `/v1/search`, `/v1/filters`, `/v1/products`, `/v1/product?id=`, `/v1/compare?ids=`, `/v1/feedback`.
+4. Add `search`/`comparison` to GraphQL **only when** an SSR route actually needs them.
+
+## 9. Detailed references
+
+- **Frontend (Astro + Svelte):** `docs/01-frontend-designation.md` — pages, components, islands, data fetching.
+- **Backend (Rust + Actix):** `docs/02-backend-designation.md` — workspace crates, REST v1, internal GraphQL, snapshots.
+- **Backend HTTP library:** `docs/03-library-restapi.md` — dispatcher, inputs, gates, controllers, the `typetag` registry.
+- **Edge (nginx + OIDC):** `docs/04-nginx-and-oidc.md` — include order, locations, cache, staff OIDC, edge/backend auth boundary.
+- **Database schema:** `docs/05-database.md` — `sys_*` tables, RBAC hierarchy, migrations, seeds.
+- **Tenant bundle:** `docs/06-tenant-bundle.md` — bundle schema, prefix rules, role closure, filemap, exporter, warm start.

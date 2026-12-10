@@ -1,0 +1,6 @@
+version: 1
+systems:
+  petverse:
+    prefix: /api/petverse
+    modules:
+      - component: nope.component

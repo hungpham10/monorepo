@@ -132,6 +132,7 @@ impl Module {
     }
 
     /// Resolve handler/gate/input names and build the `Configure` closure.
+    #[allow(clippy::result_large_err)]
     pub fn try_configure(self) -> Result<crate::Configure, crate::AssemblyError> {
         let mut resolved_routes = Vec::with_capacity(self.routes.len());
 
@@ -200,7 +201,7 @@ impl Module {
                 let branches = branches.clone();
                 let method = method.clone();
                 let handler_method = method.clone();
-                let input_name: &'static str = *input_name;
+                let input_name: &'static str = input_name;
                 let path = path.clone();
 
                 let handler = move |req: actix_web::HttpRequest,
