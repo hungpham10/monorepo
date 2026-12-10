@@ -5,6 +5,11 @@ members = [
 	"crates/libraries/resolver", 
 	"crates/libraries/secret",
 	"crates/libraries/typetag",
+	"crates/libraries/crypto",
+	"crates/features/tenant",
+	"crates/features/auth",
+	"crates/features/token",
+	"crates/features/admin",
 	"crates/macros/typetag",
 	"crates/macros/restapi",
 ]
@@ -24,6 +29,7 @@ actix-rt = "2"
 
 log = "0.4"
 url = "2"
+tokio = "1"
 
 async-graphql = "7"
 utoipa = "5.4.0"
@@ -33,8 +39,10 @@ inventory = "0.3"
 thiserror = "1"
 erased-serde = "0.4"
 
+jsonwebtoken = { version = "9", features = ["use_pem"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls"] }
 sea-orm = { version = "1.1", features = ["sqlx-postgres", "runtime-tokio-rustls", "with-chrono"] }
+sea-orm-migration = { version = "1.1", features = ["sqlx-postgres", "runtime-tokio-rustls"] }
 amqprs = "2"
 redis = { version = "0.27", features = ["tokio-comp"] }
 aws-config = "1"

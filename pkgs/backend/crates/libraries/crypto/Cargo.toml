@@ -1,0 +1,22 @@
+[package]
+name = "crypto"
+version = { workspace = true }
+edition = { workspace = true }
+rust-version = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+authors = { workspace = true }
+
+[lints.rust]
+warnings = "deny"
+
+[dependencies]
+aes-gcm = "0.10"
+rand = { version = "0.8", features = ["getrandom"] }
+base64 = { version = "0.22", features = ["std"] }
+sha2 = "0.10"
+thiserror = "1"
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+hex = "0.4"
+subtle = "2.6"

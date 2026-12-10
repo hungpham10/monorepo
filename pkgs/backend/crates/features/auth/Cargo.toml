@@ -1,0 +1,29 @@
+[package]
+name = "auth"
+version = { workspace = true }
+edition = { workspace = true }
+rust-version = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+authors = { workspace = true }
+
+[dependencies]
+sea-orm = { workspace = true, features = ["sqlx-postgres", "runtime-tokio-rustls", "with-chrono"] }
+tokio = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+crypto = { path = "../../libraries/crypto" }
+library-restapi = { path = "../../libraries/restapi" }
+library-typetag = { path = "../../libraries/typetag" }
+macro-restapi = { path = "../../macros/restapi" }
+macro-typetag = { path = "../../macros/typetag" }
+tenant = { path = "../tenant" }
+
+actix-web = { workspace = true }
+reqwest = { workspace = true }
+jsonwebtoken = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+sqlx = { version = "0.8", features = ["postgres", "runtime-tokio-rustls", "chrono", "uuid"] }

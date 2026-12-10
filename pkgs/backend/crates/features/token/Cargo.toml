@@ -1,0 +1,29 @@
+[package]
+name = "token"
+version = { workspace = true }
+edition = { workspace = true }
+rust-version = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+authors = { workspace = true }
+
+[dependencies]
+tenant = { path = "../tenant" }
+crypto = { path = "../../libraries/crypto", package = "crypto" }
+thiserror = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+rand = { version = "0.8", features = ["getrandom"] }
+base64 = { version = "0.22", features = ["std"] }
+sha2 = "0.10"
+tokio = { workspace = true }
+chrono = { version = "0.4", features = ["serde"] }
+sea-orm = { workspace = true }
+library-restapi = { path = "../../libraries/restapi" }
+library-typetag = { path = "../../libraries/typetag" }
+macro-restapi = { path = "../../macros/restapi" }
+macro-typetag = { path = "../../macros/typetag" }
+
+[dev-dependencies]
+tempfile = "3"
+sqlx = { version = "0.8", features = ["postgres", "runtime-tokio-rustls", "chrono", "uuid"] }

@@ -1,0 +1,15 @@
+[package]
+name = "admin"
+version = { workspace = true }
+edition = { workspace = true }
+rust-version = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+authors = { workspace = true }
+
+[dependencies]
+tenant = { path = "../tenant" }
+token = { path = "../token" }
+auth = { path = "../auth" }
+crypto = { path = "../../libraries/crypto", package = "crypto" }
+thiserror = { workspace = true }
