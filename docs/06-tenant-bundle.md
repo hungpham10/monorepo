@@ -216,6 +216,8 @@ retain the previous N bundle files     # for rollback
 - **Validation before write:** invalid data aborts the export and leaves the previous bundle in place.
 - **Retention:** keep a small number of previous versions for rollback (`OPS_ROLLBACK`).
 - **New slug:** the bundle can add a slug, but the backend builds static routes at startup, so a new slug still requires a restart; a version bump only reloads configuration (theme, rules, secrets).
+- **Triggers:** export after each admin tenant-config mutation (debounced), on the manual `bundle:export` admin action, at boot when the file is missing, and periodically (10 min) as a self-heal fallback. Unchanged content does not write or bump `version`. Policy detail lives in `plans/dot-4 §X1.3`.
+- **Volume:** `DATA_DIR` (`/var/lib/lazycat`) must be a persistent volume in deployment. The image seeds `bundle.json` from a fixture only until the exporter exists; without a volume, redeploying the image loses the runtime bundle.
 
 ## 8. Warm start (X1.4)
 

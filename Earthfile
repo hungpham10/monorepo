@@ -123,7 +123,9 @@ image:
      && /usr/local/openresty/luajit/bin/luajit -bl /usr/local/openresty/nginx/lua/lc/edge.lua /dev/null
 
     # bundle.json canonical cho image (backend exporter ghi vào DATA_DIR;
-    # tạm dùng fixture 1E.2 cho tới khi exporter X1.3 có ở Đợt 4)
+    # tạm dùng fixture 1E.2 cho tới khi exporter X1.3 có ở Đợt 4).
+    # LƯU Ý deploy: /var/lib/lazycat PHẢI là volume, nếu không redeploy image
+    # sẽ đè mất bundle runtime (xem docs/06 §7).
     COPY pkgs/backend/crates/models/bundle/tests/fixtures/bundle.json /var/lib/lazycat/bundle.json
 
     # supervisor + alloy configs (đặt cùng conf/ với nginx)

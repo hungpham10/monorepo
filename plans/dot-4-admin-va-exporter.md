@@ -179,6 +179,16 @@ pkgs/backend/Cargo.toml
 ### X1.3 — Bundle exporter
 *(Giữ nguyên logic, nhưng dùng `bundle` + `TenantStore` từ Track A)*
 
+**Trigger policy (chốt 2026-12-10):**
+
+1. **Sau mỗi admin mutation đụng config tenant** (tenant/host/role/role-map/theme/OIDC/sitemap/filemap) → schedule export, **debounce 2s** (gộp các mutation liên tiếp thành 1 lần ghi).
+2. **Thủ công:** endpoint admin `POST /api/admin/v1/bundle/export` (permission `bundle:export`) → export ngay, trả `version` mới. Đồng bộ hoặc 202 + job? — đồng bộ, export rẻ (1 txn read).
+3. **Boot:** `BUNDLE_FILE` thiếu → exporter rebuild từ DB trước khi public listener mở (xem X1.4); file hỏng → giữ file cũ nếu còn, không đè.
+4. **Định kỳ (fallback):** mỗi 10 phút export một lần để tự chữa khi ai đó sửa DB ngoài luồng admin. Export không đổi nội dung → không bump `version`, không ghi file.
+5. **Version:** đơn điệu tăng, lưu trong file bundle (`version`); consumer reject version lạ (xem `docs/06 §11`).
+6. **Retention:** giữ tối thiểu N bản trước (`OPS_ROLLBACK`, mặc định 3) để rollback tay.
+7. **`/var/lib/lazycat` là volume** ở tầng deploy — image COPY bundle fixture chỉ là fallback lúc dev; runtime exporter ghi đè. Không gắn volume = deploy image mới mất bundle runtime (đã ghi chú ở `docs/06 §7`).
+
 ### X1.6 — Encrypted OIDC secrets trong bundle
 - Format bundle secret: JSON `{v, nonce_b64, ct_b64}` (base64). AAD bundle = `<tenant_id>:oidc:<name>:client_secret|session_secret`.
 - **Không copy** ciphertext DB (vault blob `0x01||nonce||ct+tag`, AAD `<tenant_id>:<service>`).
