@@ -6,7 +6,7 @@ atomic, warm start không cần DB.
 
 **Phụ thuộc:**
 - Track A: 1A–1B (restapi model) + 1E D1.2 (tenant_id NOT NULL). **Không cần** 1C.1+/1D/1E.2.
-- Track B: Track A + 1C.1+ (Assembly) + 1E.2 (`core::bundle`) + Đợt 2 (serve_all/D2) + Đợt 3 (Snapshot/TenantRuntime).
+- Track B: Track A + 1C.1+ (Assembly) + 1E.2 (`bundle`) + Đợt 2 (serve_all/D2) + Đợt 3 (Snapshot/TenantRuntime).
 **Ước lượng:** 2–3 tuần (Track A ~1 tuần, Track B ~2 tuần).
 **Docs:** `docs/02 §6`, `docs/05`, `docs/06 §7–10`.
 
@@ -174,10 +174,10 @@ pkgs/backend/Cargo.toml
 
 ## Track B — Exporter + Admin routes + Warm start (sau Track A + 1C.1+ + 1E.2 + Đợt 2)
 
-> Chỉ bắt đầu khi: Track A xong, 1C.1+ có `Assembly`, 1E.2 có `petverse_core`, Đợt 2 có `serve_all` + D2 schema.
+> Chỉ bắt đầu khi: Track A xong, 1C.1+ có `Assembly`, 1E.2 có `bundle`/`catalog`, Đợt 2 có `serve_all` + D2 schema.
 
 ### X1.3 — Bundle exporter
-*(Giữ nguyên logic, nhưng dùng `petverse_core::bundle` + `TenantStore` từ Track A)*
+*(Giữ nguyên logic, nhưng dùng `bundle` + `TenantStore` từ Track A)*
 
 ### X1.6 — Encrypted OIDC secrets trong bundle
 - Format bundle secret: JSON `{v, nonce_b64, ct_b64}` (base64). AAD bundle = `<tenant_id>:oidc:<name>:client_secret|session_secret`.

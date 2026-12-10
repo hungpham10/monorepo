@@ -1143,6 +1143,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
 
 [[package]]
+name = "bundle"
+version = "1.0.41"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "byteorder"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1174,6 +1182,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "07acef387a61fe24ed2ee3924f1fe89ac9f4b862dfd72b110109133158d7f9f8"
 dependencies = [
  "bytes",
+]
+
+[[package]]
+name = "catalog"
+version = "1.0.41"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

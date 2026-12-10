@@ -14,12 +14,13 @@ hiện tại và các tài liệu trong `docs/`.
 >   `Assembly::from_file/validate/instantiate/instantiate_static/configure/describe`,
 >   CLI `examples/assembly.rs`, fixtures `tests/fixtures/assembly/`, `docs/07`).
 > - 1D: **UNBLOCKED** (chờ làm: hệ thống mẫu bằng YAML + dọn gaps + freeze).
-> - 1E: D1 SQL **DONE** (NOT NULL/DOUBLE PRECISION, đã xoá `07-*`); 1E.2 `core::bundle`
->   + 1E.3 FE loader CHƯA làm (còn `tenants.toml`/`toml`/`:3000`/`/v1/products/`).
+> - 1E: D1 SQL **DONE**; 1E.2 **DONE** (`bundle` + `catalog` models, tách khỏi tên
+>   `core`/`petverse_core` cũ — xem `docs/02 §2` naming rule); 1E.3 FE loader CHƯA làm
+>   (còn `tenants.toml`/`toml`/`:3000`/`/v1/products/`).
 > - Đợt 4 Track A: **DONE** (`c96986e`: `tenant`/`auth`/`token`/`admin` + `crypto`,
 >   S1–S6 wiring, `cargo test` + clippy xanh). Lưu ý tên package thực tế là
 >   `crypto/tenant/token/auth/admin` (không phải `petverse-*` như plan ghi).
-> - **Ưu tiên tiếp theo:** 1D (unblock) → Đợt 2 / 1E.2+1E.3 song song.
+> - **Ưu tiên tiếp theo:** 1E.3 (FE loader) → Đợt 2 → Đợt 3; 1D chạy song song/tuỳ chọn.
 
 ## Cách dùng
 
@@ -41,8 +42,8 @@ hiện tại và các tài liệu trong `docs/`.
 | 1B | [dot-1b-component-model.md](dot-1b-component-model.md) | `Handler` trait + `HandlerEntry` registry, `Gate::Named`, `Route/Module` serde, macro-restapi, `AppState` extensions | 1A | 3–4 ngày | **DONE** (`ea05023`) |
 | 1C | [dot-1c-yaml-assembly.md](dot-1c-yaml-assembly.md) | Parse/validate YAML, ghép module, multi-system/instance, CLI `validate` | 1B | 3–4 ngày | **DONE** (`src/assembly/`, CLI, fixtures, `docs/07`) |
 | 1D | [dot-1d-restapi-hardening.md](dot-1d-restapi-hardening.md) | Hệ thống mẫu bằng YAML, dọn known gaps, benchmark, freeze | 1C.1+ | 2–3 ngày | **UNBLOCKED** (next) |
-| 1E | [dot-1e-bundle-va-sql.md](dot-1e-bundle-va-sql.md) | `core::bundle` (X1.1), loader FE (X1.2), F1, D1 SQL | — | 4–5 ngày | **D1 SQL done**; 1E.2/1E.3 pending |
-| 2 | [dot-2-giao-dien-va-schema.md](dot-2-giao-dien-va-schema.md) | Listener/health/feedback (A2, A3), schema đầy đủ (D2), frontend theo bundle (F2, F3) | Đợt 1 (1A–1E) | 1.5–2 tuần | **pending** (chờ 1D + 1E.2/1E.3) |
+| 1E | [dot-1e-bundle-va-sql.md](dot-1e-bundle-va-sql.md) | `bundle` (X1.1), loader FE (X1.2), F1, D1 SQL | — | 4–5 ngày | **D1 + 1E.2 DONE**; 1E.3 pending |
+| 2 | [dot-2-giao-dien-va-schema.md](dot-2-giao-dien-va-schema.md) | Listener/health/feedback (A2, A3), schema đầy đủ (D2), frontend theo bundle (F2, F3) | Đợt 1 (1A–1E) | 1.5–2 tuần | **pending** (chờ 1E.3; D2 phần lớn đã xong ở Track A) |
 | 3 | [dot-3-mvp-live.md](dot-3-mvp-live.md) | Sheet → Snapshot (M1), GraphQL + REST read-only, live qua nginx, cache/ETag/rate limit (M2) | Đợt 1, 2 | 2–2.5 tuần | **pending** |
 | 4 | [dot-4-admin-va-exporter.md](dot-4-admin-va-exporter.md) | `tenant`/`auth`/`crypto`/`token`, admin socket (D3–D6), exporter + warm start + secrets (X1.3, X1.4, X1.6) | Đợt 1, 2, 3 | 2–3 tuần | **Track A DONE** (`c96986e`); Track B pending |
 | 5 | [dot-5-edge.md](dot-5-edge.md) | Internal OIDC endpoint (E1), Lua (E2), reload (X1.5), protected prefixes (S2), sitemap (S1), `/img/` (S3) | Đợt 1, 4 | 1.5–2 tuần | **pending** |
@@ -74,8 +75,8 @@ song song.
   chạy song song; 1D xác nhận lắp được hệ thống mẫu bằng YAML.
 - 1E độc lập hoàn toàn với restapi, chạy song song 1A–1D.
 - ~~Đợt 4 Track A chạy song song với 1C.1+~~ — **cả hai đã xong** (`c96986e`, `c3e2190`);
-  Track B của Đợt 4 vẫn chờ 1C (đã có) + 1E.2 + Đợt 2/3.
-- Đợt 3 và Đợt 4 có thể chồng lấn: exporter (X1.3) chỉ cần D2 + `core::bundle`,
+  Track B của Đợt 4 vẫn chờ Đợt 2/3 (1C + 1E.2 đã có).
+- Đợt 3 và Đợt 4 có thể chồng lấn: exporter (X1.3) chỉ cần D2 + `bundle`,
   nhưng admin routes (D6) cần auth (D4) trước.
 - Đợt 5 bắt buộc sau Đợt 4 vì edge đọc bundle đã mã hoá secret (X1.6) và dùng
   endpoint `/internal/oidc/*` (E1).
@@ -106,7 +107,7 @@ song song.
 |---|---|---|
 | `library-restapi` | `Handler`/`FnHandler`/`handler_fn`, `HandlerEntry` registry, `Gate::Named/resolve_names`, `Route/Branch/Module` serde, `ComponentEntry`, `input_names/input_contains/input_name`, `serve(path,state,configures)`, `AppState` extensions, **`Assembly` YAML loader** (`from_file/validate/instantiate/instantiate_static/configure/describe`), CLI example, 9 fixtures | Hệ thống mẫu bằng YAML (1D.1), benchmark/freeze (1D) |
 | `macro-restapi` | `#[handler(name=...)]` (struct/fn), `#[gate]`, `#[component]` | Không còn là stub |
-| Backend crates | `restapi`, `typetag`, `resolver`, `secret`, macros (`typetag`, `restapi`), **`crypto`, `tenant`, `auth`, `token`, `admin`** (Track A, `c96986e`) | `data`, `api`, `core`, `search`, `graphql`, `feedback` |
+| Backend crates | `restapi`, `typetag`, `resolver`, `secret`, macros (`typetag`, `restapi`), **`crypto`, `tenant`, `auth`, `token`, `admin`** (Track A, `c96986e`), **`bundle`, `catalog`** (1E.2) | `data`, `api`, `search`, `graphql`, `feedback` |
 | Frontend | 61 file, pages/components/stores/mocks, `package-lock.json`, `toml@^5`, `tenants.toml` loader | `node_modules`, bundle loader (`BUNDLE_FILE`, 1E.3), `www`, drift `:3000`/`/v1/products/` |
 | SQL | `00/03/04/99` + seed; `DOUBLE PRECISION`; `sys_token_map.tenant_id NOT NULL`; `sys_host_slug/sys_role/sys_role_map/sys_key_version` (trong `03`); `sys_user.token_id` nullable | D2 schema đầy đủ (Đợt 2) |
 | nginx | Lua OIDC đầy đủ | `/img/`, rule engine, reload bundle, internal metrics |
@@ -128,4 +129,4 @@ song song.
 1C và Track A đã xong. Việc tiếp theo:
 
 - **main:** 1D (hệ thống mẫu bằng YAML + dọn known gaps + benchmark + freeze contract).
-- **song song được:** 1E.2 (`core::bundle`) + 1E.3 (FE bundle loader), rồi Đợt 2.
+- **song song được:** 1E.3 (FE bundle loader) rồi Đợt 2 (1E.2 đã xong).

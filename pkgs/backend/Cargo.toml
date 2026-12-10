@@ -10,6 +10,8 @@ members = [
 	"crates/features/auth",
 	"crates/features/token",
 	"crates/features/admin",
+	"crates/models/bundle",
+	"crates/models/catalog",
 	"crates/macros/typetag",
 	"crates/macros/restapi",
 ]

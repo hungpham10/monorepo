@@ -83,7 +83,7 @@ pkgs/backend/crates/features/data/src/tenant.rs
    }
    ```
 2. Cache ở phía Lua (`lc_rules`), TTL 5s hoặc khi `version` đổi.
-3. Test contract: JSON khớp `core::bundle` types; host lạ 404.
+3. Test contract: JSON khớp `bundle` types; host lạ 404.
 
 ---
 

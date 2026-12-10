@@ -23,7 +23,8 @@ pkgs/backend/
     │   ├── typetag/                 # #[register] proc macro
     │   └── restapi/                 # #[handler], #[gate], #[component] proc macros
     ├── models/
-    │   └── core/                    # Shared structs/DTOs + serde (Product, Filter*, NutritionProfile, Comparison*, Feedback, NavigationItem, SiteInfo) — lib name `petverse_core`
+    │   ├── bundle/                  # Tenant bundle schema + validate + rule matching (serde only; mirrored by TS `sites/bundle.ts`)
+    │   └── catalog/                 # Domain DTOs + serde (Product, Filter*, NutritionProfile, Comparison*, Feedback, NavigationItem, SiteInfo)
     ├── libraries/
     │   ├── restapi/                 # HTTP dispatcher: Module/Route/Branch/Gate, Input/Output, ApiError, AppState, serve
     │   ├── typetag/                 # Config-name registry, `parse_data`/`parse_query`, `define_registry!`
@@ -42,11 +43,11 @@ pkgs/backend/
         └── api/                     # Composition root: builds modules, binds listeners, middleware, binary `lazycat-api`
 ```
 
-**Crate status (2026-12-06):**
-- **Implemented:** `core`, `restapi`, `typetag`, `secret`, `resolver`, `macro-typetag`, `macro-restapi`.
-- **In progress (Track A, ưu tiên):** `crypto`, `tenant`, `auth`, `token` (xem `plans/dot-4-admin-va-exporter.md` Track A).
+**Crate status (2026-12-10):**
+- **Implemented:** `bundle`, `catalog`, `restapi`, `typetag`, `secret`, `resolver`, `macro-typetag`, `macro-restapi`, `crypto`, `tenant`, `auth`, `token`, `admin` (Track A).
 - **Planned (Track B / sau 1C.1+):** `data`, `feedback`, `graphql`, `api`, `search`, `reco`.
 - **Responsibility boundary:** the bundle export (reading `sys_*`, computing the role closure, writing the file atomically) belongs to **`tenant`**; **`data`** only loads the bundle and builds `TenantRuntime` (per-tenant snapshot, config, disk paths). `tenant` is the admin/Postgres crate and never participates in the public request path.
+- **Crate naming:** package name = responsibility, singular (directory = category). No `core`/`common`/`shared`/`utils` (grab-bags; `core` also collides with the Rust sysroot crate), no tenant names (`petverse`) in crate names, no platform prefix inside the workspace. Dependencies point one way: `models` (serde only) ← `libraries` ← `features` ← `api`. A type used by one feature only and not a wire contract lives in that feature, not in `models`.
 
 Do not declare dependencies outside the repo (the workspace builds standalone). When the `opsense-mlib` adapter is implemented, vendor the crate into `pkgs/backend/vendor/` instead of using a path dependency on `../../../opsense-rs/...`.
 
@@ -156,7 +157,7 @@ AAD bundle: `"<tenant_id>:oidc:<name>:client_secret|session_secret"`.
 ## 5. Schema & Bundle (single source)
 
 - **SQL bootstrap** (`sql/postgres/*.sql`, `sql/mysql/*.sql`) is the canonical schema. Feature crates map to it; no duplicate schema in Rust.
-- **Bundle** (`docs/06-tenant-bundle.md`) is the only runtime config artifact. Rust (`petverse_core`) and TS (`sites/bundle.ts`) share exact JSON shape; test round-trip with same fixture.
+- **Bundle** (`docs/06-tenant-bundle.md`) is the only runtime config artifact. Rust (`bundle`) and TS (`sites/bundle.ts`) share exact JSON shape; test round-trip with same fixture.
 - **Vault:** DB blob (binary) and bundle secret (JSON) are different formats with different AAD; exporter bridges them.
 
 ---

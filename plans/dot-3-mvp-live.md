@@ -59,7 +59,7 @@ pkgs/backend/crates/features/api/src/main.rs
    - `snapshot()` trả `Arc<Snapshot>` (clone rẻ).
    - `status()` → `Ready` nếu snapshot đã load (kể cả rỗng), `NotReady` khi chưa.
    - `publish(snapshot, version)` swap cả hai dưới lock.
-3. `data::load_bundle(BUNDLE_FILE)` đọc + `core::bundle::validate`; lỗi →
+3. `data::load_bundle(BUNDLE_FILE)` đọc + `bundle::validate`; lỗi →
    `Err` rõ ràng (api quyết định degraded).
 4. `api` build `HashMap<slug, Arc<TenantRuntime>>` lúc startup; module per slug
    capture runtime tương ứng.
@@ -84,7 +84,7 @@ pkgs/backend/crates/features/data/src/csv.rs         # incoming CSV (dev/webhook
 pkgs/backend/crates/features/data/src/normalize.rs
 pkgs/backend/crates/features/data/src/validate.rs
 pkgs/backend/crates/features/data/src/report.rs
-pkgs/backend/crates/models/core/src/catalog.rs        # Product, Nutrition, Filter, SiteInfo
+pkgs/backend/crates/models/catalog/src/lib.rs        # Product, Nutrition, Filter, SiteInfo
 ```
 
 **Bước**

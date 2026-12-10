@@ -9,21 +9,18 @@
 **Docs:** `docs/06-tenant-bundle.md`, `docs/05-database.md §10 (D1)`,
 `docs/01-frontend-designation.md §2–3`.
 
-> **Trạng thái:** **CHƯA làm**. Repo hiện vẫn: `tenants.toml` + `toml` dep, GraphQL fallback `:3000`,
-> API `/v1/products/${id}`, SQL `DOUBLE` + `sys_token_map.tenant_id` nullable + 6 file `07-*`.
+> **Trạng thái:** D1 SQL **DONE**; 1E.2 `bundle`+`catalog` **DONE**; 1E.3 FE loader
+> CHƯA làm (frontend vẫn `tenants.toml` + `toml` dep, GraphQL fallback `:3000`,
+> API `/v1/products/${id}`).
 >
-> **Ưu tiên hiện tại:** **D1.2 (`sys_token_map.tenant_id NOT NULL`) làm đầu tiên**
-> vì blocker cho slice `admin/auth/token/tenant` (xem `dot-4-admin-va-exporter.md`
-> Track A S1). 1E.2 `petverse_core` không block slice này; dùng validation cục bộ
-> trong `feature-tenant`, exporter/bundle mới dùng `petverse_core` khi làm X1.3/1E.2.
-> 1E.3 FE loader độc lập, không chặn backend slice.
+> **Ưu tiên tiếp:** 1E.3 (FE bundle loader), rồi Đợt 2. Exporter (X1.3) dùng `bundle`.
 
 ## Thứ tự
 
 ```text
 1E.7  SQL tối thiểu (D1.1–D1.4) — **làm D1.2 trước**
 1E.1  npm ci (F1.1)
-1E.2  core::bundle (X1.1)
+1E.2  bundle + catalog models (X1.1) — DONE
 1E.3  bundle loader TS (X1.2)
 1E.4  middleware + test host (F1.2, F1.3)
 1E.5  sửa drift client (F1.4)
@@ -95,25 +92,29 @@ Postgres; MySQL giữ `DOUBLE`).
 
 ---
 
-## 1E.2 — `core::bundle` (X1.1)
+## 1E.2 — `bundle` + `catalog` models (X1.1) — **DONE**
+
+> Tách hai crate (không dùng tên `core`: đụng sysroot crate + thành bãi rác;
+> `petverse` là slug tenant, không đưa vào tên crate — xem `docs/02 §2` naming).
 
 **Mục tiêu:** một định nghĩa bundle duy nhất cho `tenant` (export) và `data` (load),
-khớp `docs/06 §2`.
+khớp `docs/06 §2`; cộng DTO catalog cho GraphQL/REST/search (`docs/architecture.md §4.2`).
 
 **File**
 
 ```text
-pkgs/backend/crates/models/core/Cargo.toml
-pkgs/backend/crates/models/core/src/lib.rs
-pkgs/backend/crates/models/core/src/bundle.rs
-pkgs/backend/crates/models/core/src/validate.rs
-pkgs/backend/Cargo.toml            # thêm member "crates/models/core"
+pkgs/backend/crates/models/bundle/Cargo.toml        # package `bundle`
+pkgs/backend/crates/models/bundle/src/{lib,bundle,validate,rule}.rs
+pkgs/backend/crates/models/bundle/tests/{bundle.rs,fixtures/bundle.json}
+pkgs/backend/crates/models/catalog/Cargo.toml       # package `catalog`
+pkgs/backend/crates/models/catalog/src/{lib,product,filter,site}.rs
+pkgs/backend/crates/models/catalog/tests/catalog.rs
+pkgs/backend/Cargo.toml            # thêm member "crates/models/bundle", "crates/models/catalog"
 ```
 
 **Bước**
 
-1. Tạo crate `core` (lib name `petverse_core` theo `docs/02 §2`) với `serde`,
-   `serde_json` (workspace deps).
+1. Tạo hai crate `bundle` + `catalog` (serde-only, `serde`/`serde_json` workspace deps).
 2. Định nghĩa structs (`#[serde(rename_all = "snake_case")]` khớp JSON):
    - `Bundle { version: u64, generated_at: String, hosts: BTreeMap<String,String>, tenants: BTreeMap<String,Tenant> }`
    - `Tenant { tenant_id: i64, brand: String, theme: Theme, oidc: Option<Oidc>, rules: Vec<Rule>, roles: BTreeMap<String,Role>, role_closure: BTreeMap<String,Vec<String>>, files: Vec<FileRule>, sitemap: Option<Sitemap> }`
@@ -152,12 +153,17 @@ pkgs/backend/Cargo.toml            # thêm member "crates/models/core"
      thì `starts_with(prefix)`.
    - Chọn prefix dài nhất; bằng nhau → `Protected` thắng.
    - Không match → `None` (public).
-6. **Fixture** `pkgs/backend/crates/models/core/tests/fixtures/bundle.json` giống hệt
+6. **Fixture** `pkgs/backend/crates/models/bundle/tests/fixtures/bundle.json` giống hệt
    fixture frontend (copy tay, có test so sánh sau).
 7. Test: parse fixture, validate OK; sửa từng field → đúng lỗi; bảng case longest-prefix
    (dùng ví dụ `docs/06 §3`).
+8. `catalog`: DTO serde-only khớp TS (`Product`, `NutritionProfile`,
+   `FilterCategory`/`FilterOption`, `ComparisonItem`/`Comparison`, `SiteInfo`,
+   `NavigationItem`, `FeedbackMessage`); enum `ProductType`/`LifeStage` lowercase.
+   **Không** impl `Input`/`Output` ở đây (models chỉ phụ thuộc serde).
 
-**Done/Verify:** `cargo test -p petverse-core` + `cargo build -p petverse-core`.
+**Done/Verify:** `cargo test -p bundle -p catalog` + `cargo build -p bundle -p catalog`
++ clippy `-D warnings` sạch.
 
 ---
 
@@ -201,7 +207,7 @@ pkgs/frontend/package.json / package-lock.json  # bỏ "toml"
    }
    ```
 2. `sites/bundle.ts`:
-   - Types khớp `core::bundle`.
+   - Types khớp `bundle`.
    - `loadBundle(filePath): Bundle` đọc `fs.readFileSync`, `JSON.parse`, kiểm `version`,
      `hosts`, `tenants`; ném lỗi rõ.
    - Cache: `lastCheck` (ms) + `mtimeMs`/`size`; mỗi lần gọi nếu
@@ -283,7 +289,7 @@ Thuộc 1E.3 bước 6; tách commit riêng. **Done:** 5 case host chạy xanh.
 
 | Kiểm tra | Lệnh | Kỳ vọng |
 |---|---|---|
-| Backend | `cargo test -p petverse-core` | xanh |
+| Backend | `cargo test -p bundle -p catalog` | xanh |
 | Frontend | `npm test -- --run` | xanh |
 | Build | `BUNDLE_FILE=./bundle.json npm run build` | xanh |
 | Bundle lạ | host `unknown.test` | 404 |

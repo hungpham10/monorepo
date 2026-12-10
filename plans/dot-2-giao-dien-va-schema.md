@@ -5,7 +5,7 @@
 tenant); frontend render bằng dữ liệu bundle (brand/theme/files).
 
 **Phụ thuộc:** Đợt 1 xong (1A–1E; restapi có `serve(path, state, configures)`,
-component + YAML assembly; `core::bundle`; D1).
+component + YAML assembly; `bundle`; D1).
 **Ước lượng:** 1.5–2 tuần. Backend (A2/A3/D2) và frontend (F2/F3) song song.
 **Docs:** `docs/02 §3–4`, `docs/03`, `docs/05 §3 + §10 (D2)`, `docs/06 §8`.
 

@@ -1,0 +1,85 @@
+//! Product domain DTOs.
+//!
+//! Field names mirror the TypeScript contract in
+//! `pkgs/frontend/src/lib/mocks/` (`Product`, `NutritionProfile`,
+//! `CompareProduct`) and the GraphQL schema in `docs/architecture.md §4.2`.
+
+use serde::{Deserialize, Serialize};
+
+/// Food form. Invalid values fail at serde parse time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProductType {
+    Dry,
+    Wet,
+    Treat,
+}
+
+/// Target life stage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LifeStage {
+    Kitten,
+    Adult,
+    Senior,
+    All,
+}
+
+/// Nutrient percentages (as-is values from the source sheet).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct NutritionProfile {
+    pub protein: f64,
+    pub fat: f64,
+    pub fiber: f64,
+    pub moisture: f64,
+    pub calcium: f64,
+    pub phosphorus: f64,
+}
+
+/// One catalog product. `price` is the display string kept from the source
+/// (numeric parsing happens in the data pipeline, not here).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Product {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub image_url: String,
+    #[serde(default)]
+    pub price: String,
+    #[serde(default)]
+    pub brand: String,
+    pub product_type: ProductType,
+    pub life_stage: LifeStage,
+    #[serde(default)]
+    pub health_needs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protein_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carb_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nutrition: Option<NutritionProfile>,
+    #[serde(default)]
+    pub description: String,
+}
+
+/// One pair in a comparison response.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ComparisonItem {
+    pub product: Product,
+    pub nutrition: NutritionProfile,
+}
+
+/// Comparison payload (items keep the order of the requested ids).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Comparison {
+    pub items: Vec<ComparisonItem>,
+    pub updated_at: String,
+}
+
+/// Feedback payload (the restapi `Input` wrapper lives in `features/feedback`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FeedbackMessage {
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub product_name: Option<String>,
+}

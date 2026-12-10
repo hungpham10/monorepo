@@ -1,0 +1,40 @@
+{
+  "version": 3,
+  "generated_at": "2026-12-05T00:00:00Z",
+  "hosts": {
+    "petverse.vn": "petverse",
+    "localhost": "petverse"
+  },
+  "tenants": {
+    "petverse": {
+      "tenant_id": 2,
+      "brand": "Lazy Cat Petverse",
+      "theme": {
+        "tokens": {
+          "--lc-primary": "#F97316"
+        }
+      },
+      "rules": [
+        { "prefix": "/blog", "mode": "protected", "required_roles": ["viewer"] },
+        { "prefix": "/blog/public", "mode": "public" }
+      ],
+      "roles": {
+        "viewer": { "permissions": ["page:read"] },
+        "staff": { "permissions": ["staff:read"] }
+      },
+      "role_closure": {
+        "viewer": ["viewer"],
+        "staff": ["staff", "viewer"]
+      },
+      "files": [
+        { "src": "/products/", "dest": "petverse/catalog/", "required_roles": [] }
+      ],
+      "sitemap": {
+        "entries": [
+          { "loc": "/", "freq": "daily", "priority": 1.0 },
+          { "loc": "/search", "freq": "weekly", "priority": 0.8 }
+        ]
+      }
+    }
+  }
+}

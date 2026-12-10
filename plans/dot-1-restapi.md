@@ -14,7 +14,7 @@ component + module bằng YAML, để các hệ thống sau này chỉ việc �
 | 1B | [dot-1b-component-model.md](dot-1b-component-model.md) | `Handler` trait + `HandlerEntry` registry, `Gate::Named`, `Route/Module` serde, macro-restapi, `AppState` extensions | 1A | 3–4 ngày | **DONE** (`ea05023`) |
 | 1C | [dot-1c-yaml-assembly.md](dot-1c-yaml-assembly.md) | Parse/validate YAML, ghép module, multi-system/instance, CLI `validate` | 1B | 3–4 ngày | **1C.0 done (`d23ee42`), 1C.1–1C.8 pending** |
 | 1D | [dot-1d-restapi-hardening.md](dot-1d-restapi-hardening.md) | Hệ thống mẫu chạy bằng YAML, dọn known gaps, benchmark, freeze contract | 1C.1+ | 2–3 ngày | **BLOCKED by 1C.1+** |
-| 1E | [dot-1e-bundle-va-sql.md](dot-1e-bundle-va-sql.md) | `core::bundle` (X1.1), loader FE (X1.2), F1, D1 SQL — chạy song song 1A–1D | — | 4–5 ngày | **pending** |
+| 1E | [dot-1e-bundle-va-sql.md](dot-1e-bundle-va-sql.md) | `bundle` (X1.1), loader FE (X1.2), F1, D1 SQL — chạy song song 1A–1D | — | 4–5 ngày | **pending** |
 
 Tổng Đợt 1: **~1.5–2 tuần** nếu 1E làm song song.
 
@@ -31,7 +31,7 @@ Tổng Đợt 1: **~1.5–2 tuần** nếu 1E làm song song.
 - **1E** độc lập (bundle/SQL/FE), không chờ restapi; chạy song song để không
   lãng phí thời gian.
 - **Ưu tiên hiện tại:** slice `admin/auth/token/tenant` (xem `dot-4-admin-va-exporter.md`
-  Track A) chạy song song được với 1C.1+, không cần `petverse_core`/Assembly.
+  Track A) chạy song song được với 1C.1+, không cần `bundle`/`catalog`/Assembly.
 
 ## Điểm chốt hợp đồng (contract freeze)
 
