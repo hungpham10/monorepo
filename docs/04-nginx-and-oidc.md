@@ -120,8 +120,10 @@ Because it is a separate listener, it cannot be reached through the public block
 | `= /callback` | — | `no-store` | `lc.edge.callback()` | Completes the flow, sets the session cookie |
 | `^~ /staff/` | `astro_ssr` | bypass | `lc.edge.require_user()` | Staff UI; identity headers forwarded |
 | `^~ /api/staff/` | `backend` | bypass | `lc.edge.require_user_api()` | Staff API; `401` JSON when unauthenticated |
+| `~ ^/api/[a-z0-9-]+/v1/search$` | `backend` | bypass | `limit_req zone=search` (§10) | Search (island); must precede the generic REST regex |
+| `~ ^/api/[a-z0-9-]+/v1/feedback$` | `backend` | bypass | `limit_req zone=feedback` (§10) | Feedback write; must precede the generic REST regex |
 | `~ ^/api/[a-z0-9-]+/v1/` | `backend` | bypass | none | Public REST for islands; never cached |
-| `^~ /img/` | `backend`/S3 | bypass | none (or rule roles) | Filemap lookup + tenant S3 prefix whitelist; default image on miss |
+| `^~ /img/` | `backend`/S3 | bypass | none (or rule roles) | Filemap lookup + tenant S3 prefix whitelist; default image on miss. **Not implemented yet (S3.1, §11)** — until then fixtures use public `/images/…` |
 | `~ ^/api/webhook/[a-z0-9-]+$` | `backend` | bypass | backend HMAC | Rebuild webhook |
 | `~ ^/api/[a-z0-9-]+/graphql` | `backend` | bypass | IP allowlist (`lc.internal.graphql_gate`) | `404` unless `remote_addr` is in `INTERNAL_GRAPHQL_ALLOW_CIDRS` |
 | `/` | `astro_ssr` | `WEBSITE`, 60 s fallback | none | Public HTML |
@@ -296,7 +298,13 @@ Admin never goes through nginx. Staff never goes through the admin socket. A cha
 - **Config propagation:** OIDC config is cached for 600 s. Tenant host/slug/rule changes are published by the bundle exporter; nginx reloads `lc_rules` when the bundle version changes and needs no per-tenant edit. A **new slug** still requires a backend restart.
 - **Single replica:** `sessions`, `lc_oidc`, and `lc_rules` are in-memory. Horizontal scaling requires a shared session store and a cache strategy.
 - **Logs:** nginx JSON logs go to stdout/stderr and are collected by Alloy. Do not log bearer tokens or session cookies; the current formats do not.
-- **Rate limiting:** basic `limit_req_zone` applies to the public write/search surfaces — `POST /api/<slug>/v1/feedback` (for example 10 req/min/IP, burst 5) and `GET /api/<slug>/v1/search` (for example 5 req/s/IP). Exceeding it returns `429` before the request reaches the backend; this is what keeps feedback JSONL from filling the disk.
+- **Rate limiting:** `limit_req_zone` lives in `conf/nginx/http.conf` (http context), not in a server block:
+  ```nginx
+  limit_req_zone $binary_remote_addr zone=feedback:10m rate=10r/m;
+  limit_req_zone $binary_remote_addr zone=search:10m   rate=5r/s;
+  limit_req_status 429;
+  ```
+  The dedicated `search`/`feedback` locations (§5) apply `limit_req zone=search burst=10 nodelay` and `zone=feedback burst=5 nodelay` and must be declared **before** the generic `/v1/` regex (nginx picks the first matching regex location). A dedicated `error_page 429 = @too_many` returns JSON `{ "error": "rate limited" }` instead of the default HTML page. Exceeding feedback lands before the backend — this is what keeps the JSONL sink from filling the disk.
 - **TLS:** Cloudflare terminates TLS; `X-Forwarded-Proto` is pinned to `https`. Do not expose `:80` directly.
 - **GraphQL gate:** the allowlist is IP-based, not an auth token. Any process inside the container that reaches loopback can still call GraphQL; keep the allowlist tight and consider adding an internal token later. **TODO:** `graphql_gate()` must implement real CIDR matching (or vendor `resty.iputils`); until then it matches an exact address or a /32 / /128, so broader ranges do not work.
 

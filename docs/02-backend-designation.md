@@ -158,6 +158,7 @@ AAD bundle: `"<tenant_id>:oidc:<name>:client_secret|session_secret"`.
 
 - **SQL bootstrap** (`sql/postgres/*.sql`, `sql/mysql/*.sql`) is the canonical schema. Feature crates map to it; no duplicate schema in Rust.
 - **Bundle** (`docs/06-tenant-bundle.md`) is the only runtime config artifact. Rust (`bundle`) and TS (`sites/bundle.ts`) share exact JSON shape; test round-trip with same fixture.
+- **Catalog data pipeline** (`docs/08-data-pipeline.md`): Sheet contract, normalize/validate/report, all-or-nothing publish, Snapshot persistence + warm start, refresh + webhook.
 - **Vault:** DB blob (binary) and bundle secret (JSON) are different formats with different AAD; exporter bridges them.
 
 ---

@@ -108,6 +108,7 @@ The full edge configuration — include order, Lua/OIDC, sessions, locations, an
 ### 3.3 Data versioning (`X-Data-Version`)
 
 - The backend attaches `X-Data-Version` (and `ETag` where appropriate) to GraphQL/REST responses and exposes it through `GET /api/<slug>/v1/health` (per-tenant readiness; liveness is `GET /healthz`). The header is injected by a `Configure` middleware that resolves the tenant from the path and reads its runtime metadata; controllers do not set it.
+- On REST `GET` (and `/health` 200): `ETag: "<data_version>"`. A matching `If-None-Match` answers `304` with no body, keeping `ETag` and `X-Data-Version`. GraphQL is POST → no `ETag`. `data_version` only changes when the Snapshot content changes (`docs/08-data-pipeline.md §4.3`), so unchanged data keeps a stable `ETag` across refreshes.
 - Astro SSR embeds `X-Data-Version` in the HTML (for example `<meta name="x-data-version" content="...">`) for debugging and observing refresh latency. Cost is ~0.
 
 ### 3.4 Monoserver packaging (Earthfile + supervisor) & observability
@@ -137,12 +138,12 @@ Each route declares one input type. GET routes decode it from the query string; 
 
 | Method | Endpoint | Input | Description |
 |--------|----------|-------|-------------|
-| GET | `/api/<slug>/v1/search?q=...&type=...&life_stage=...&health_need=...&limit=20&offset=0` | `SearchProducts` | Inverted search (island). `q` is required; `check()` rejects an empty query and out-of-range pagination. |
-| GET | `/api/<slug>/v1/filters` | `ListFilters` | Filter catalog: `product_type`, `life_stage`, `health_need`, `price`. |
-| GET | `/api/<slug>/v1/products?type=...&life_stage=...&health_need=...&limit=...&offset=...` | `ListProducts` | Product list (same filter params as search, `q` not required). |
+| GET | `/api/<slug>/v1/search?q=...&type=...&life_stage=...&health_need=...&limit=20&offset=0` | `SearchProducts` | Inverted search (island). `q` is required (1–100 chars); `check()` rejects an empty query and out-of-range pagination (`limit` 1–50). Response `{ items, total, limit, offset }` with `score` on each item (BM25). |
+| GET | `/api/<slug>/v1/filters` | `ListFilters` | Filter catalog (`product_type`, `life_stage`, `health_need`, `price`, `brand`) as a bare `FilterCategory[]` array. |
+| GET | `/api/<slug>/v1/products?type=...&life_stage=...&health_need=...&price=...&limit=...&offset=...` | `ListProducts` | Product list (same filter params as search, `q` not required). Same `{ items, total, limit, offset }` shape as search, without `score`. |
 | GET | `/api/<slug>/v1/product?id=...` | `GetProduct` | Single product detail. A missing id produces `404` from the controller. |
-| GET | `/api/<slug>/v1/compare?ids=1,2,3` | `CompareProducts` | `Product` + `NutritionProfile` data for the comparison table. `check()` enforces 1–4 ids (mobile UI). |
-| POST | `/api/<slug>/v1/feedback` | `SubmitFeedback` | Feedback / product suggestion. Body: `{ message, product_name? }`. |
+| GET | `/api/<slug>/v1/compare?ids=1,2,3` | `CompareProducts` | `Product` + `NutritionProfile` data for the comparison table. `check()` enforces 1–4 ids (mobile UI). Unknown ids are skipped; order is preserved. Response is a **flat** `CompareItem[]` (product fields + nested `nutrition`) matching `lib/api.ts`; the `{product, nutrition}` pairing lives in GraphQL only. |
+| POST | `/api/<slug>/v1/feedback` | `FeedbackInput` | Feedback / product suggestion. Body: `{ message, product_name? }`. Answers `202` (async JSONL sink). |
 
 > **Compare is client-side:** the comparison list lives **entirely** in `localStorage` inside the Svelte islands — the public catalog has no login, so there is no server-side identity to attach state to. The backend only provides `GET /v1/compare?ids=` to fetch table data; there are no add/remove endpoints.
 
@@ -181,7 +182,7 @@ type SiteInfo {
 }
 
 type Query {
-  products(first: Int!, after: String, filter: ProductFilterInput): ProductConnection!
+  products(limit: Int = 20, offset: Int = 0, filter: ProductFilterInput): ProductConnection!
   product(id: ID!): Product
   filters: [FilterCategory!]!
   navigation: [NavigationItem!]!
@@ -200,13 +201,17 @@ extend type Query {
 }
 ```
 
+- `ProductConnection` is `{ items, total, limit, offset }` (same shape as REST lists). `total` counts matches before pagination. (Cursor `first/after` is not used yet — no consumer needs it.)
+- GraphQL fields are **camelCase** (`imageUrl`, `proteinPct`, `carbPct`, `healthNeeds`, …) while the Rust model is snake_case: every object type must declare `#[Object(rename_fields = "camelCase")]` (and the filter input the same for its fields). A regression test asserts `product { imageUrl proteinPct carbPct }` resolves — forgetting the rename silently returns `null` to SSR.
+- `search`/`comparison` are **not** mounted in dot-3 (REST serves the islands; no SSR route needs them yet).
+
 - **No `Mutation`** in GraphQL. `submitFeedback` and comparison use REST.
 - `search`/`comparison` in GraphQL are optional: enable them when `/search` needs SSR results for SEO or when server-side rendering needs matching data. The default is to keep the schema minimal.
 - Every resolver reads the **in-RAM Snapshot**; use `async-graphql` + **DataLoader** from the start to keep the boundary clear and ease a later move to a database.
 
 ## 5. Data, Snapshots & operations
 
-- **`data` (crate/service):** loads data from Sheets, normalizes it, builds the **in-RAM Snapshot**, **persists it to disk** (warm start), and refreshes periodically. Exposes `X-Data-Version`/timestamp.
+- **`data` (crate/service):** loads data from Sheets, normalizes it, builds the **in-RAM Snapshot**, **persists it to disk** for warm starts, and refreshes periodically. Exposes `X-Data-Version`/timestamp. The full pipeline (Sheet contract, validation, all-or-nothing, warm start, refresh) is `docs/08-data-pipeline.md`.
 - **No `moka`** or in-process HTTP cache; nginx owns caching.
 - **`GET /healthz` (liveness):** registered by the dispatcher and also served by the internal nginx listener; it does not read tenant data.
 - **`GET /api/<slug>/v1/health` (readiness):** returns status, `X-Data-Version`, and the last refresh time. Implemented as a `TenantHealth` route; while a tenant has no bundle it returns `503` with `Retry-After`. There is no bare `GET /health`.
@@ -226,7 +231,7 @@ REST statuses come from `ApiError`:
 | `401` | Missing/invalid admin credentials (constructed directly by the auth gate) |
 | `403` | No branch matched |
 | `404` | Unknown product / unknown tenant id |
-| `422` | `Input::check()` validation failures (`{field, message}` list) |
+| `422` | `Input::check()` validation failures (`{ "error": "field: message, …" }`) |
 | `500` | Serialization or controller failure |
 | `202` | Feedback accepted (async sink: appended to `DATA_DIR/feedback/<slug>.jsonl`) |
 | `503` | Tenant readiness or upstream unavailable (`Retry-After` on the `ApiError`) |

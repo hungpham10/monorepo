@@ -7,8 +7,14 @@ nginx với cache/ETag đúng.
 **Phụ thuộc:** Đợt 1 (1A–1E: bundle, sqlx schema) + Đợt 2 (`data` skeleton, health,
 health 503 ready flag).
 **Ước lượng:** 2–2.5 tuần (đường găng).
-**Docs:** `docs/architecture.md §7`, `docs/02 §4–5`, `docs/01 §5–6`,
-`docs/06 §5`.
+**Docs:** `docs/08-data-pipeline.md` (Sheet contract, Snapshot, warm start,
+refresh), `docs/architecture.md §3.3, §4, §6`, `docs/02 §4–5`, `docs/06 §4, §7–8`.
+
+> **Chốt trước khi code (2026-12-11):** Q1 `sheet_id` từ env `SHEET_ID_<SLUG_UPPER>`;
+> Q2 `snapshot.json` (không `bincode`); Q3 nutrition inline ở tab `products`;
+> Q4 GraphQL `products(limit, offset, filter)`. `graphql_gate` đã có sẵn
+> (`conf/nginx/lua/lc/internal.lua`) — không còn phụ thuộc E2. `/img/` filemap
+> (S3.1) chưa làm → fixture dùng `/images/…` public.
 
 ## Thứ tự
 
@@ -41,6 +47,8 @@ pkgs/backend/crates/features/api/src/main.rs
 1. `DataConfig` đọc env:
    - `DATA_DIR` (bắt buộc), `BUNDLE_FILE` (bắt buộc),
    - `GOOGLE_SA_JSON_PATH` (bắt buộc khi live),
+   - `SHEET_ID_<SLUG_UPPER>` (Q1: env, cùng tiền lệ `REFRESH_SECRET_<SLUG>`;
+     ví dụ `SHEET_ID_PETVERSE`; bảng env đầy đủ ở `docs/08-data-pipeline.md §2`),
    - `REFRESH_INTERVAL` (default `15m`),
    - `PUBLIC_USE_MOCK` chỉ ở frontend; backend không dùng.
 2. `TenantRuntime` mở rộng:
@@ -158,9 +166,10 @@ pkgs/backend/crates/features/api/src/main.rs
        pub search: search::Index,         // M1.5
    }
    ```
-2. **Persist:** `DATA_DIR/<slug>/snapshot.bin` (bincode, thêm `bincode` +
-   `serde`). Ghi `.tmp` → fsync → rename; giữ 2 bản gần nhất.
-3. **Warm start:** lúc startup, nếu `snapshot.bin` tồn tại và version đọc được →
+2. **Persist:** `DATA_DIR/<slug>/snapshot.json` (Q2: JSON, không thêm `bincode`; `format: 1` +
+   `data_version`). Ghi `.tmp` → fsync → rename; giữ 2 bản gần nhất
+   (`snapshot.json` + `snapshot.prev.json`). Chi tiết: `docs/08-data-pipeline.md §4.4`.
+3. **Warm start:** lúc startup, nếu `snapshot.json` tồn tại, parse được và `format` khớp →
    load, publish `Ready` ngay; nếu hỏng → `NotReady` và refresh nền.
 4. **Refresh loop:** `tokio::spawn` mỗi `REFRESH_INTERVAL`; dùng
    `tokio::sync::Mutex` để không chạy song song; refresh thủ công qua webhook
@@ -197,7 +206,9 @@ pkgs/backend/crates/features/api/src/modules.rs
    - `filters: [FilterCategory!]!`
    - `navigation: [NavigationItem!]!`
    - `siteInfo: SiteInfo!`
-   - `compare(ids: [ID!]!): [ComparisonItem!]!` (nếu dùng cho SSR compare)
+   - `comparison(ids: [ID!]!): Comparison` — **không mount** ở dot-3 (REST đã phục vụ islands).
+   - **Bắt buộc** `#[Object(rename_fields = "camelCase")]` cho mọi type; thiếu là SSR
+     `/product/[id]` nhận `null` im lặng (field `imageUrl`/`proteinPct`/`carbPct`).
    - `recommendations` **không** mount (chưa có `reco`).
 2. `GraphqlRequest { query, variables: Option<Value>, operation_name: Option<String> }`
    implement `Input` + `check()` (query không rỗng).
@@ -263,8 +274,8 @@ pkgs/backend/crates/features/api/src/routes/{search,filters,products,product,com
 3. Kiểm tra:
    - `GET /` (Host petverse.vn) → HTML có sản phẩm thật.
    - `GET /api/petverse/v1/products` → JSON.
-   - `POST /api/petverse/graphql` từ loopback → 200; từ ngoài → 404 (graphql_gate
-     cần E2; trước đó test bằng block tạm).
+   - `POST /api/petverse/graphql` từ loopback → 200; từ ngoài → 404 (`graphql_gate` đã có
+     ở `conf/nginx/lua/lc/internal.lua`). Ảnh qua `/images/…` public (filemap S3.1 chưa làm).
 4. Thêm script `scripts/smoke-dot3.sh`:
    - health, products, search, product, compare, graphql.
    - Assert HTTP code + một field.
@@ -323,7 +334,9 @@ pkgs/backend/crates/features/api/src/routes/{search,filters,products,product,com
 
 ### M2.3 — Rate limit
 
-**File:** `conf/nginx/http.d/lazycat.conf`
+**File:** `conf/nginx/http.conf` (khai báo `limit_req_zone`, http context) +
+`conf/nginx/http.d/vhost/01-public.conf` (location `search`/`feedback` đặt **trước**
+regex REST chung; `error_page 429 = @too_many` trả JSON)
 
 **Bước**
 
@@ -360,7 +373,7 @@ không, ghi nhận ở log. Không chặn MVP.
 |---|---|
 | Sheet đổi cột | Header lowercase + validate required; report.json chỉ rõ row/field |
 | 1 row lỗi làm sập cả site | All-or-nothing **giữ snapshot cũ**, không publish bản lỗi |
-| Snapshot lớn (>RAM) | MVP chấp nhận; đo kích thước, nếu > 200MB mới tính bincode/nén |
+| Snapshot lớn (>RAM) | MVP chấp nhận (JSON); đo kích thước, nếu > 50MB mới tính bincode/nén |
 | GraphQL N+1 | Snapshot RAM + DataLoader; không có I/O |
 | SSR gọi GraphQL sai slug | Slug lấy từ `locals.site`, không hard-code |
 | Cache HTML dính dữ liệu tenant khác | Cache key `$host`; test 2 Host |

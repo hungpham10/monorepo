@@ -230,6 +230,10 @@ On process start:
    - The **exporter/admin path** may rebuild it from the DB if available.
    - Otherwise the public listener starts in a degraded state: `/healthz` is alive, but tenant routes return `503` with `Retry-After`.
 5. DB availability is **not** required for a warm start when a valid bundle exists.
+6. Per-tenant catalog warm start comes from the persisted Snapshot
+   (`DATA_DIR/<slug>/snapshot.json`, see `docs/08-data-pipeline.md §4.4`): a readable
+   snapshot publishes the tenant `Ready` immediately at boot; a corrupt one stays
+   `NotReady` until the background refresh replaces it.
 
 This is why a bundled, encrypted OIDC secret matters (X1.6): without it, a DB outage at boot leaves login unavailable even though public pages work.
 
