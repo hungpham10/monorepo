@@ -58,6 +58,10 @@ pub struct Route {
     pub branches: Vec<Branch>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handler: Option<HandlerRef>,
+    /// HTTP status on success (default 200). Write endpoints that create
+    /// something (e.g. feedback append) set 202.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub success_status: Option<u16>,
 }
 
 impl Route {
@@ -69,7 +73,14 @@ impl Route {
             method,
             branches: Vec::new(),
             handler: None,
+            success_status: None,
         }
+    }
+
+    /// Set the HTTP status returned on success (default 200).
+    pub fn success_status(mut self, status: u16) -> Self {
+        self.success_status = Some(status);
+        self
     }
 
     /// Add a conditional branch by handler name. Branches are evaluated in order;
@@ -193,16 +204,22 @@ impl Module {
                 });
             }
 
-            resolved_routes.push((route.path, input, route.method, branches));
+            let success_status = route
+                .success_status
+                .and_then(|code| actix_web::http::StatusCode::from_u16(code).ok())
+                .unwrap_or(actix_web::http::StatusCode::OK);
+
+            resolved_routes.push((route.path, input, route.method, branches, success_status));
         }
 
         Ok(Arc::new(move |cfg: &mut web::ServiceConfig| {
-            for (path, input_name, method, branches) in &resolved_routes {
+            for (path, input_name, method, branches, success_status) in &resolved_routes {
                 let branches = branches.clone();
                 let method = method.clone();
                 let handler_method = method.clone();
                 let input_name: &'static str = input_name;
                 let path = path.clone();
+                let success_status = *success_status;
 
                 let handler = move |req: actix_web::HttpRequest,
                                     body: web::Bytes,
@@ -244,7 +261,7 @@ impl Module {
                             output.ok_or_else(|| ApiError::forbidden("no branch matched"))?;
 
                         Ok::<_, ApiError>(
-                            actix_web::HttpResponse::Ok()
+                            actix_web::HttpResponse::build(success_status)
                                 .content_type("application/json")
                                 .body(
                                     crate::to_json(output.as_ref())

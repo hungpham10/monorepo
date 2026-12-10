@@ -57,6 +57,34 @@ CREATE TABLE IF NOT EXISTS `sys_token_map` (
   CONSTRAINT `fk_sys_token_map_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `sys_tenant`(`id`) ON DELETE CASCADE
 );
 
+-- FK secret → sys_token_map.id (D2.8, mirror Postgres)
+-- Dọn ref mồ côi trước, rồi thêm FK ON DELETE SET NULL.
+UPDATE `sys_tenant` SET `jwt_secret` = NULL
+  WHERE `jwt_secret` IS NOT NULL AND `jwt_secret` NOT IN (SELECT `id` FROM `sys_token_map`);
+UPDATE `sys_tenant` SET `oidc_client_secret` = NULL
+  WHERE `oidc_client_secret` IS NOT NULL AND `oidc_client_secret` NOT IN (SELECT `id` FROM `sys_token_map`);
+UPDATE `sys_tenant` SET `session_secret` = NULL
+  WHERE `session_secret` IS NOT NULL AND `session_secret` NOT IN (SELECT `id` FROM `sys_token_map`);
+UPDATE `sys_oidc` SET `jwt_secret` = NULL
+  WHERE `jwt_secret` IS NOT NULL AND `jwt_secret` NOT IN (SELECT `id` FROM `sys_token_map`);
+UPDATE `sys_oidc` SET `oidc_client_secret` = NULL
+  WHERE `oidc_client_secret` IS NOT NULL AND `oidc_client_secret` NOT IN (SELECT `id` FROM `sys_token_map`);
+UPDATE `sys_oidc` SET `session_secret` = NULL
+  WHERE `session_secret` IS NOT NULL AND `session_secret` NOT IN (SELECT `id` FROM `sys_token_map`);
+
+ALTER TABLE `sys_tenant` ADD CONSTRAINT `fk_sys_tenant_jwt_secret`
+  FOREIGN KEY (`jwt_secret`) REFERENCES `sys_token_map` (`id`) ON DELETE SET NULL;
+ALTER TABLE `sys_tenant` ADD CONSTRAINT `fk_sys_tenant_oidc_secret`
+  FOREIGN KEY (`oidc_client_secret`) REFERENCES `sys_token_map` (`id`) ON DELETE SET NULL;
+ALTER TABLE `sys_tenant` ADD CONSTRAINT `fk_sys_tenant_session_secret`
+  FOREIGN KEY (`session_secret`) REFERENCES `sys_token_map` (`id`) ON DELETE SET NULL;
+ALTER TABLE `sys_oidc` ADD CONSTRAINT `fk_sys_oidc_jwt_secret`
+  FOREIGN KEY (`jwt_secret`) REFERENCES `sys_token_map` (`id`) ON DELETE SET NULL;
+ALTER TABLE `sys_oidc` ADD CONSTRAINT `fk_sys_oidc_client_secret`
+  FOREIGN KEY (`oidc_client_secret`) REFERENCES `sys_token_map` (`id`) ON DELETE SET NULL;
+ALTER TABLE `sys_oidc` ADD CONSTRAINT `fk_sys_oidc_session_secret`
+  FOREIGN KEY (`session_secret`) REFERENCES `sys_token_map` (`id`) ON DELETE SET NULL;
+
 CREATE TABLE IF NOT EXISTS `sys_user` (
   `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
   `tenant_id` BIGINT NOT NULL,

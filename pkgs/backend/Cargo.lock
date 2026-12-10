@@ -337,6 +337,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c7a9e344b352bef7873e51ff425c2f90d5aa2a252db2b84289c93ff30beb3d7"
 
 [[package]]
+name = "api"
+version = "1.0.41"
+dependencies = [
+ "actix-rt",
+ "actix-web",
+ "data",
+ "feedback",
+ "library-restapi",
+ "library-typetag",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "ar_archive_writer"
 version = "0.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1590,6 +1605,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "data"
+version = "1.0.41"
+dependencies = [
+ "bundle",
+ "serde_json",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "der"
 version = "0.7.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1867,6 +1891,20 @@ name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
+
+[[package]]
+name = "feedback"
+version = "1.0.41"
+dependencies = [
+ "chrono",
+ "library-restapi",
+ "library-typetag",
+ "log",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 1.0.69",
+]
 
 [[package]]
 name = "ff"

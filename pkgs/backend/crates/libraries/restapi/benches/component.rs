@@ -66,6 +66,7 @@ fn direct_route() -> Route {
             handler: "bench.echo".into(),
         }],
         handler: None,
+        success_status: None,
     }
 }
 

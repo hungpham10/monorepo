@@ -42,6 +42,13 @@ impl AppState {
         self.secret.get(key, path).await
     }
 
+    /// Whether a database backend is attached. Admin scope uses this to fail
+    /// closed with 503 when the DB is down instead of panicking in
+    /// [`AppState::database`]; public routes never query the DB.
+    pub fn has_database(&self) -> bool {
+        self.resolver.is_some()
+    }
+
     pub async fn database(&self, tenant_id: i64) -> &DatabaseConnection {
         self.resolver
             .as_ref()
@@ -89,6 +96,11 @@ mod tests {
         let old = state.insert(second.clone()).expect("previous value");
         assert_eq!(old.as_ref(), &Counter(1));
         assert_eq!(state.extension::<Counter>().as_deref(), Some(&Counter(2)));
+    }
+
+    #[test]
+    fn stateless_state_has_no_database() {
+        assert!(!AppState::stateless().has_database());
     }
 
     #[test]

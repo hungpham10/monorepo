@@ -1,0 +1,16 @@
+[package]
+name = "data"
+version = { workspace = true }
+edition = { workspace = true }
+rust-version = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+authors = { workspace = true }
+
+[lints.rust]
+warnings = "deny"
+
+[dependencies]
+bundle = { path = "../../models/bundle" }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

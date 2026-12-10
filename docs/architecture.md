@@ -228,6 +228,7 @@ REST statuses come from `ApiError`:
 | `404` | Unknown product / unknown tenant id |
 | `422` | `Input::check()` validation failures (`{field, message}` list) |
 | `500` | Serialization or controller failure |
+| `202` | Feedback accepted (async sink: appended to `DATA_DIR/feedback/<slug>.jsonl`) |
 | `503` | Tenant readiness or upstream unavailable (`Retry-After` on the `ApiError`) |
 | `429` | nginx `limit_req` (feedback / search), before the request reaches the dispatcher |
 
