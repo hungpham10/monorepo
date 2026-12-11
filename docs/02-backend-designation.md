@@ -31,13 +31,13 @@ pkgs/backend/
     │   ├── secret/                  # Env-var and Infisical secret lookup (used by AppState)
     │   ├── resolver/                # Sharded Postgres / Redis / AMQP + S3 clients (used by AppState)
     │   ├── crypto/                  # Shared crypto: vault AES-256-GCM v1 + legacy sops, master_key, sha256, constant-time eq, token_aad
-    │   ├── search/                  # Inverted search & scoring over the Snapshot (internal BM25; opsense-mlib planned)
+    │   ├── search/                  # Pure inverted-index + BM25/trie/range over `Document` (no DB/async/tenant; docs/09; opsense-mlib planned later)
     │   └── reco/                    # (planned) Content-based recommendations: similar, cheaper_alt, by_need, featured
     └── features/
         ├── tenant/                  # Admin store base: entities + migrations + TenantStore (SeaORM + Postgres) + tenant resolution
         ├── auth/                    # Admin auth: OIDC JWT RBAC (JWKS cache) + user base-token verification `abt_*`
         ├── token/                   # Admin tokens: issue/rotate/resolve `sys_token_map` + user token helpers
-        ├── data/                    # Runtime pipeline: bundle loader + `slug → TenantRuntime` map, Sheet/CSV → Snapshot → RAM per tenant, disk persistence, refresh + `/api/webhook/{id}`
+        ├── data/                    # Runtime pipeline: bundle loader + `slug → TenantRuntime` map, Sheet/CSV → Snapshot → RAM per tenant, Postgres search store + disk persistence (docs/09), refresh + `/api/webhook/{id}`
         ├── feedback/                # Receive/store/forward feedback (business logic) — one file per tenant (slug)
         ├── graphql/                 # Read-only GraphQL schema + resolvers (async-graphql + DataLoader), reading the current tenant's Snapshot
         └── api/                     # Composition root: builds modules, binds listeners, middleware, binary `backend`

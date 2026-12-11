@@ -138,7 +138,7 @@ Each route declares one input type. GET routes decode it from the query string; 
 
 | Method | Endpoint | Input | Description |
 |--------|----------|-------|-------------|
-| GET | `/api/<slug>/v1/search?q=...&type=...&life_stage=...&health_need=...&limit=20&offset=0` | `SearchProducts` | Inverted search (island). `q` is required (1–100 chars); `check()` rejects an empty query and out-of-range pagination (`limit` 1–50). Response `{ items, total, limit, offset }` with `score` on each item (BM25). |
+| GET | `/api/<slug>/v1/search?q=...&type=...&life_stage=...&health_need=...&species=...&brand=...&price_min=...&price_max=...&limit=20&offset=0` | `SearchProducts` | Inverted search (island), BM25 over the in-RAM index (`docs/09`). `q` is required (1–100 chars); `check()` rejects an empty query and out-of-range pagination (`limit` 1–50). Response `{ items, total, limit, offset }` with `score` on each item. |
 | GET | `/api/<slug>/v1/filters` | `ListFilters` | Filter catalog (`product_type`, `life_stage`, `health_need`, `price`, `brand`) as a bare `FilterCategory[]` array. |
 | GET | `/api/<slug>/v1/products?type=...&life_stage=...&health_need=...&price=...&limit=...&offset=...` | `ListProducts` | Product list (same filter params as search, `q` not required). Same `{ items, total, limit, offset }` shape as search, without `score`. |
 | GET | `/api/<slug>/v1/product?id=...` | `GetProduct` | Single product detail. A missing id produces `404` from the controller. |
@@ -211,7 +211,8 @@ extend type Query {
 
 ## 5. Data, Snapshots & operations
 
-- **`data` (crate/service):** loads data from Sheets, normalizes it, builds the **in-RAM Snapshot**, **persists it to disk** for warm starts, and refreshes periodically. Exposes `X-Data-Version`/timestamp. The full pipeline (Sheet contract, validation, all-or-nothing, warm start, refresh) is `docs/08-data-pipeline.md`.
+- **`data` (crate/service):** loads data from Sheets, normalizes it, builds the **in-RAM Snapshot**, **persists it** (Postgres search store + `snapshot.json` fallback) for warm starts, and refreshes periodically. Exposes `X-Data-Version`/timestamp. The full pipeline (Sheet contract, validation, all-or-nothing, warm start, refresh) is `docs/08-data-pipeline.md`; the search index + storage design is `docs/09-search-architecture.md`.
+- **`search` (library):** pure BM25/trie/range algorithms over a `Document` — no DB, no `async`, no tenant knowledge (`docs/09 §4`). `data` owns persistence via its store; controllers only read `runtime.snapshot()`.
 - **No `moka`** or in-process HTTP cache; nginx owns caching.
 - **`GET /healthz` (liveness):** registered by the dispatcher and also served by the internal nginx listener; it does not read tenant data.
 - **`GET /api/<slug>/v1/health` (readiness):** returns status, `X-Data-Version`, and the last refresh time. Implemented as a `TenantHealth` route; while a tenant has no bundle it returns `503` with `Retry-After`. There is no bare `GET /health`.

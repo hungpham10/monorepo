@@ -9,3 +9,7 @@ CREATE INDEX IF NOT EXISTS idx_sys_role_tenant         ON sys_role(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_sys_role_map_tenant     ON sys_role_map(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_sys_sitemap_hidden      ON sys_sitemap(tenant_id, hidden);
 CREATE INDEX IF NOT EXISTS idx_sys_filemap_tenant      ON sys_filemap(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_cat_doc_price           ON sys_catalog_doc(version_id, price_value);
+CREATE INDEX IF NOT EXISTS idx_cat_doc_product         ON sys_catalog_doc(product_id);
+CREATE INDEX IF NOT EXISTS idx_cat_ver_tenant          ON sys_catalog_version(tenant_id, active);
+CREATE INDEX IF NOT EXISTS idx_cat_ver_product         ON sys_catalog_doc(version_id, product_id);

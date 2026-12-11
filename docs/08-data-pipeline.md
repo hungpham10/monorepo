@@ -9,7 +9,7 @@ request pattern.
 
 ```text
 Google Sheet (or CSV) ──normalize+validate──▶ Snapshot (immutable, Arc)
-                                                  │  ├── persisted: snapshot.json (warm start)
+                                                  │  ├── persisted: Postgres store + snapshot.json (warm start)
                                                   │  ├── REST /v1/*       (islands)
                                                   │  └── GraphQL /graphql (Astro SSR)
 webhook POST /api/webhook/<slug> ──HMAC──▶ refresh (shared mutex)
@@ -51,7 +51,7 @@ main()
  │    ├─ Ok(bundle)  → runtimes = runtimes_from_bundle(bundle)
  │    └─ Err(e)      → log, runtimes = []        # degraded, listener still starts
  ├─ for runtime in runtimes:
- │    ├─ warm_start(runtime)                     # snapshot.json → publish Ready
+ │    ├─ warm_start(runtime)                     # DB → snapshot.json → publish Ready
  │    ├─ spawn refresh_loop(runtime, cfg)
  │    └─ configures.push(tenant_module(slug, runtime, cfg))
  └─ serve_all(listeners, state)
@@ -214,7 +214,9 @@ pub struct Snapshot {
 ```
 
 `Snapshot` has no locks; it is swapped as one `Arc` (invariant below). `by_id` and `search`
-are derived and are rebuilt on load instead of persisted.
+are derived and are rebuilt on load instead of persisted. The `search` index is persisted
+to Postgres by the `data` store (`docs/09-search-architecture.md §7`) and reconstructed at
+boot; `snapshot.json` (§4.4) stays the offline fallback when the DB is unavailable.
 
 ### 4.2 `TenantRuntime`
 
@@ -275,9 +277,12 @@ sha8 = hex(sha256(canonical_json({products, filters, navigation, site_info})))[0
 - `format` increments on shape change; an unknown format is discarded → `NotReady`.
 - **Atomic write:** `snapshot.json.tmp` → write → `fsync(file)` → `rename` → `fsync(dir)`.
 - **Retention 2:** before the rename, `snapshot.json` moves to `snapshot.prev.json`.
-- **Warm start:** a readable file with a known format publishes `Ready` immediately (log
-  `warm start slug=… version=…`). A corrupt file logs a warning and stays `NotReady` until
-  the background refresh replaces it (no panic, no delete).
+- **Warm start order** (`docs/09-search-architecture.md §8.1`): **1. DB** — load the active
+  `sys_catalog_version` + docs + terms, verify invariants, build `Index` → `Ready`
+  (`source=db`). **2. `snapshot.json`** — parse + format match → tokenize → build index →
+  `Ready` (`source=file`). **3. Neither** — `NotReady`, background refresh replaces it.
+  A corrupt file (or a version failing invariants) logs a warning and falls through; no
+  panic, no delete. Log: `warm start slug=… source=db|file version=… docs=… terms=… ms=…`.
 
 ### 4.5 Refresh loop
 
@@ -288,10 +293,18 @@ tick every REFRESH_INTERVAL
        ├─ source.fetch()                    # Google Sheets or CSV
        ├─ normalize + validate + report      # §3
        ├─ build Snapshot (sorted products, by_id, search index)
-       ├─ publish(Arc<Snapshot>)             # version kept if hash unchanged (§4.3)
+       ├─ content changed? (sha8 differs, §4.3)
+       │    ├─ NO  → publish is a no-op; no DB write, ETag unchanged
+       │    └─ YES → store.publish() ONE transaction (docs/09 §8.2):
+       │              INSERT version → bulk docs/terms → flip active → GC (keep 2)
+       ├─ publish(Arc<Snapshot>)             # after DB commit; readers never wait on IO
        ├─ persist(snapshot.json)             # after publish; readers never wait on IO
-       └─ write report.json
+       └─ write report.json                  # adds "storage": "ok" | "degraded"
 ```
+
+- DB down at refresh: still publish RAM + write `snapshot.json`, set
+  `report.storage = "degraded"`, retry next tick. Content is never rolled back
+  (`docs/09-search-architecture.md §8.2, §10`).
 
 - First refresh (no snapshot) starts immediately at boot, not at the first tick.
 - The webhook (`POST /api/webhook/<slug>`, HMAC-SHA256 `X-Signature` + `X-Timestamp`,
@@ -318,8 +331,12 @@ REST/GraphQL while `NotReady` answer `503` + `Retry-After: 5`.
 | corrupt file | `NotReady`, no panic, warning logged |
 | unknown `format` | file discarded, `NotReady` |
 | source fails during refresh | previous snapshot still `Ready`, `/health` 200, `last_error` set |
-| two refreshes, data unchanged | `data_version` **unchanged** |
+| DB publish → load (`docs/09 §11.3`) | same `data_version`, `doc_count`, `avg_dl`, identical result order |
+| two refreshes, data unchanged | `data_version` **unchanged**, **no new DB version row** |
 | one product changed | `data_version` changes |
+| DB down at boot, file present | `Ready` from `snapshot.json` (`source=file`), `/health` 200 |
+| DB down at refresh | RAM + file updated, `report.storage = "degraded"` |
+| DB version invariant fail | skipped → file fallback, no panic |
 | tick while a refresh runs | skipped (no overlap) |
 | read while publishing | old or new snapshot, never a mix |
 
@@ -328,7 +345,13 @@ REST/GraphQL while `NotReady` answer `503` + `Retry-After: 5`.
 - `DATA_DIR` (`/var/lib/lazycat`) must be a persistent volume: `bundle.json`,
   `<slug>/snapshot.json`, `<slug>/report.json`, `feedback/<slug>.jsonl`. Without it, a
   redeploy loses warm start and feedback.
+- Postgres holds the versioned catalog search store (`sys_catalog_version`,
+  `sys_catalog_doc`, `sys_search_term`; `docs/09 §7`). It is the **primary** warm-start
+  source; the file is the fallback. Losing the DB never takes the site down — it only
+  slows boot. Losing both + an unreachable Sheet → `NotReady`.
 - Logs: slug, version, row counts, rejected counts, error field names — never cell contents,
   tokens, or the service-account key.
-- Rollback: copy `snapshot.prev.json` over `snapshot.json` and restart. Dot-3 has no DB
-  migration, so an image rollback is sufficient.
+- Rollback: copy `snapshot.prev.json` over `snapshot.json` and restart, or flip the
+  previous `sys_catalog_version` to `active = 1` (retention keeps 2 versions). The search
+  store is additive DDL (`sql/*/06-create-search-storage.sql`) — dropping the tables is a
+  safe downgrade (boot falls back to `snapshot.json`).

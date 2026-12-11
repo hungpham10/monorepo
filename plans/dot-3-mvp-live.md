@@ -8,13 +8,16 @@ nginx với cache/ETag đúng.
 health 503 ready flag).
 **Ước lượng:** 2–2.5 tuần (đường găng).
 **Docs:** `docs/08-data-pipeline.md` (Sheet contract, Snapshot, warm start,
-refresh), `docs/architecture.md §3.3, §4, §6`, `docs/02 §4–5`, `docs/06 §4, §7–8`.
+refresh), `docs/09-search-architecture.md` (index/BM25/storage), `docs/architecture.md §3.3, §4, §6`, `docs/02 §4–5`, `docs/06 §4, §7–8`.
 
 > **Chốt trước khi code (2026-12-11):** Q1 `sheet_id` từ env `SHEET_ID_<SLUG_UPPER>`;
 > Q2 `snapshot.json` (không `bincode`); Q3 nutrition inline ở tab `products`;
 > Q4 GraphQL `products(limit, offset, filter)`. `graphql_gate` đã có sẵn
 > (`conf/nginx/lua/lc/internal.lua`) — không còn phụ thuộc E2. `/img/` filemap
 > (S3.1) chưa làm → fixture dùng `/images/…` public.
+> **Search storage (2026-12-11):** D1=A (Postgres là storage dẫn xuất + warm-start
+> primary; `snapshot.json` fallback), D9=optional; D5 `species`, D6 `brand` server-side.
+> Chi tiết: `docs/09-search-architecture.md §13`.
 
 ## Thứ tự
 
@@ -169,8 +172,10 @@ pkgs/backend/crates/features/api/src/main.rs
 2. **Persist:** `DATA_DIR/<slug>/snapshot.json` (Q2: JSON, không thêm `bincode`; `format: 1` +
    `data_version`). Ghi `.tmp` → fsync → rename; giữ 2 bản gần nhất
    (`snapshot.json` + `snapshot.prev.json`). Chi tiết: `docs/08-data-pipeline.md §4.4`.
-3. **Warm start:** lúc startup, nếu `snapshot.json` tồn tại, parse được và `format` khớp →
-   load, publish `Ready` ngay; nếu hỏng → `NotReady` và refresh nền.
+3. **Warm start:** lúc startup theo chuỗi (`docs/09 §8.1`): **DB trước** — load active
+   `sys_catalog_version` → build `Index` → `Ready` (`source=db`); DB miss/down →
+   `snapshot.json` (parse được, `format` khớp) → `Ready` (`source=file`); cả hai fail →
+   `NotReady` + refresh nền.
 4. **Refresh loop:** `tokio::spawn` mỗi `REFRESH_INTERVAL`; dùng
    `tokio::sync::Mutex` để không chạy song song; refresh thủ công qua webhook
    (M1.7) dùng chung mutex.
@@ -235,32 +240,39 @@ pkgs/backend/crates/features/api/src/modules.rs
 
 ```text
 pkgs/backend/crates/libraries/search/Cargo.toml
-pkgs/backend/crates/libraries/search/src/lib.rs
+pkgs/backend/crates/libraries/search/src/{lib,normalize,tokenize,index,bm25,trie,trigram,range}.rs
+pkgs/backend/crates/features/data/src/{store,store_pg,warm_start,refresh}.rs
+sql/postgres/06-create-search-storage.sql + sql/mysql/06-create-search-storage.sql
 pkgs/backend/crates/features/api/src/routes/{search,filters,products,product,compare}.rs
 ```
 
 **Bước**
 
-1. `search` crate: inverted index + BM25 trên `name`, `brand`, `tags`.
-   - `Index::build(&[Product])`; `search(q, filter, limit, offset) -> Vec<Scored>`.
-   - Tokenize: lowercase, bỏ dấu tiếng Việt (dùng bảng map thủ công, không dep
-     nặng), tách theo khoảng trắng.
-   - BM25 `k1=1.2`, `b=0.75`; test snapshot ranking với fixture cố định.
-2. Routes (mỗi route một file, input riêng):
+1. `search` crate (thuần thuật toán, xem `docs/09-search-architecture.md`):
+   - `Index::build(&[Document])`; `search(request) -> (Vec<Hit>, total)`.
+   - Normalize/tokenize: lowercase, bỏ dấu tiếng Việt (bảng map thủ công),
+     stopword, `đ→d`.
+   - BM25 `k1=1.2`, `b=0.75` + field boost; radix trie prefix; golden ranking
+     viết trước khi implement.
+2. `data` store (Postgres, `docs/09 §7–8`): trait `CatalogStore`
+   (`load_active`/`publish`/`gc`), DDL `sql/*/06-create-search-storage.sql`,
+   warm start 3 bước DB → `snapshot.json` → Sheet, publish write-through
+   (không ghi DB khi `sha8` không đổi), `report.storage`.
+3. Routes (mỗi route một file, input riêng):
    | Path | Input | Ghi chú |
    |---|---|---|
-   | `GET /api/<slug>/v1/search` | `SearchInput { q, type?, life_stage?, health_need?, limit?, offset? }` | `check`: `q` ≤ 100, limit ≤ 50 |
+   | `GET /api/<slug>/v1/search` | `SearchInput { q, type?, life_stage?, health_need?, species?, brand?, price_min?, price_max?, limit?, offset? }` | `check`: `q` 1–100, limit ≤ 50 |
    | `GET /api/<slug>/v1/filters` | `EmptyInput` | trả `filters` |
    | `GET /api/<slug>/v1/products` | `ProductsInput` | limit ≤ 50 |
    | `GET /api/<slug>/v1/product` | `ProductInput { id }` | 404 nếu không có |
    | `GET /api/<slug>/v1/compare` | `CompareInput { ids: String }` | split `,`, 1–4, unique |
-3. `compare` trả `[{ product, nutrition }]`, giữ thứ tự `ids`; id lạ → bỏ qua
-   (hoặc 404? chốt: bỏ qua, kèm `missing` nếu cần — đơn giản: bỏ qua).
-4. Tất cả controller đọc `runtime.snapshot()`; không query DB/Sheet.
-5. Test từng route: 200, 422 (limit/quá 4), 404 (product), encoding tiếng Việt.
+4. `compare` trả flat `[{ id, name, …, nutrition }]`, giữ thứ tự `ids`; id lạ → bỏ qua.
+5. Tất cả controller đọc `runtime.snapshot()`; không query DB/Sheet
+   (DB chỉ đọc lúc boot/refresh qua `data` store).
+6. Test từng route: 200, 422 (limit/quá 4), 404 (product), encoding tiếng Việt.
 
-**Done:** REST trả dữ liệu Snapshot, không I/O ngoài RAM.
-**Verify:** `cargo test -p search -p api`.
+**Done:** REST trả dữ liệu Snapshot, không I/O ngoài RAM trên request path.
+**Verify:** `cargo test -p search -p data -p api`.
 
 ---
 
@@ -359,7 +371,7 @@ không, ghi nhận ở log. Không chặn MVP.
 | Kiểm tra | Lệnh | Kỳ vọng |
 |---|---|---|
 | Unit backend | `cargo test -p data -p search -p graphql -p api` | xanh |
-| Warm start | chạy binary với snapshot có sẵn, DB down | `/` 200 |
+| Warm start | chạy binary với DB down + snapshot có sẵn | `/` 200 (fallback file, `source=file`) |
 | GraphQL | query product | đúng dữ liệu |
 | REST | search/filter/product/compare | 200 |
 | ETag | gọi 2 lần | lần 2 304 |
