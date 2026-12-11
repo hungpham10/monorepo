@@ -138,7 +138,7 @@ Each route declares one input type. GET routes decode it from the query string; 
 
 | Method | Endpoint | Input | Description |
 |--------|----------|-------|-------------|
-| GET | `/api/<slug>/v1/search?q=...&type=...&life_stage=...&health_need=...&species=...&brand=...&price_min=...&price_max=...&limit=20&offset=0` | `SearchProducts` | Inverted search (island), BM25 over the in-RAM index (`docs/09`). `q` is required (1–100 chars); `check()` rejects an empty query and out-of-range pagination (`limit` 1–50). Response `{ items, total, limit, offset }` with `score` on each item. |
+| GET | `/api/<slug>/v1/search?q=...&type=...&life_stage=...&health_need=...&species=...&brand=...&price_min=...&price_max=...&limit=20&offset=0` | `SearchProducts` | Inverted search (island), BM25 over the in-RAM index (`docs/09`). `q` is required (1–100 chars); `check()` rejects an empty query and out-of-range pagination (`limit` 1–50). `type` accepts multiple values (`type=dry&type=wet` or comma-separated, OR). Response `{ items, total, limit, offset }` with `score` on each item. **List items are summary + `nutrition` (no `description`)**; full fields only on product detail (`docs/09 §9.1`). |
 | GET | `/api/<slug>/v1/filters` | `ListFilters` | Filter catalog (`product_type`, `life_stage`, `health_need`, `price`, `brand`) as a bare `FilterCategory[]` array. |
 | GET | `/api/<slug>/v1/products?type=...&life_stage=...&health_need=...&price=...&limit=...&offset=...` | `ListProducts` | Product list (same filter params as search, `q` not required). Same `{ items, total, limit, offset }` shape as search, without `score`. |
 | GET | `/api/<slug>/v1/product?id=...` | `GetProduct` | Single product detail. A missing id produces `404` from the controller. |
@@ -147,6 +147,12 @@ Each route declares one input type. GET routes decode it from the query string; 
 
 > **Compare is client-side:** the comparison list lives **entirely** in `localStorage` inside the Svelte islands — the public catalog has no login, so there is no server-side identity to attach state to. The backend only provides `GET /v1/compare?ids=` to fetch table data; there are no add/remove endpoints.
 
+> **List vs detail shape.** List responses (search, products) return summary
+> fields + `nutrition` (kept for dry-matter display); `description`,
+> `ingredients`, `highlights` and `warnings` are omitted because no list UI
+> renders them. The full shape is only on `GET /v1/product`, GraphQL
+> `product(id)` and `compare`. Adding detail fields to lists later is additive.
+>
 > **No path parameters.** Identifiers travel in the query string (`?id=`, `?ids=`) rather than the path. This keeps every REST route a static path, which is what the dispatcher's route table supports.
 
 ### 4.2 Internal GraphQL — schema (read-only, minimal)
@@ -159,6 +165,7 @@ type NutritionProfile {
   moisture: Float
   calcium: Float
   phosphorus: Float
+  carb: Float
 }
 
 type ComparisonItem {
@@ -202,6 +209,7 @@ extend type Query {
 ```
 
 - `ProductConnection` is `{ items, total, limit, offset }` (same shape as REST lists). `total` counts matches before pagination. (Cursor `first/after` is not used yet — no consumer needs it.)
+- `Product` detail fields (`ingredients: String`, `highlights: [String!]!`, `warnings: [String!]!`) resolve only on `product(id:)`; list projections omit them (see §4.1). Sheet columns: `docs/08 §3.1`.
 - GraphQL fields are **camelCase** (`imageUrl`, `proteinPct`, `carbPct`, `healthNeeds`, …) while the Rust model is snake_case: every object type must declare `#[Object(rename_fields = "camelCase")]` (and the filter input the same for its fields). A regression test asserts `product { imageUrl proteinPct carbPct }` resolves — forgetting the rename silently returns `null` to SSR.
 - `search`/`comparison` are **not** mounted in dot-3 (REST serves the islands; no SSR route needs them yet).
 

@@ -18,6 +18,21 @@ refresh), `docs/09-search-architecture.md` (index/BM25/storage), `docs/architect
 > **Search storage (2026-12-11):** D1=A (Postgres là storage dẫn xuất + warm-start
 > primary; `snapshot.json` fallback), D9=optional; D5 `species`, D6 `brand` server-side.
 > Chi tiết: `docs/09-search-architecture.md §13`.
+>
+> **Chốt thêm (2026-12-11):** (1) `carb: f64` bắt buộc trong `NutritionProfile`
+> (thiếu → `0.0` lúc normalize; DMB vẫn tính lazy, không lưu `*_pct` vào model as-is).
+> (2) Chip `wet_treat` là UI tổ hợp → FE map thành `type=wet,treat`; API nhận
+> `type` nhiều giá trị (OR). Không thêm tab Sheet cho chips.
+> (3) List trả **summary + nutrition, không `description`**; full chỉ ở detail.
+>
+> **Design parity — đối chiếu Figma `docs/design.json` ↔ FE (2026-12-11):**
+> (4) Thêm cột Sheet detail-only `ingredients`, `highlights`, `warnings`
+> (`docs/08 §3.1`); list bỏ cả 4 field detail. (5) `neutered` vào closed list
+> `health_need`. (6) Giá: FE map 4 khoảng VND → `price_min`/`price_max`, API
+> không thấy bucket name. (7) CTA chính dùng `#FBAB45` (Figma), ink `#2A4659`.
+> (8) Desktop responsive **để sau** Đợt 3 (ghi chú ở M1.8 FE-P3).
+> Chi tiết task: **M1.8**; nguồn so sánh: `docs/design.json` (graphdoc, 226.510
+> nodes) ↔ `pkgs/frontend/src/**` (codegraph).
 
 ## Thứ tự
 
@@ -29,6 +44,7 @@ M1.4 GraphQL read-only
 M1.5 REST read-only
 M1.6 live qua nginx
 M1.7 webhook
+M1.8 frontend parity (P0 → P1 → P2; P3 desktop để sau)
 M2.1 cache → M2.2 ETag/X-Data-Version → M2.3 rate limit
 ```
 
@@ -54,22 +70,29 @@ pkgs/backend/crates/features/api/src/main.rs
      ví dụ `SHEET_ID_PETVERSE`; bảng env đầy đủ ở `docs/08-data-pipeline.md §2`),
    - `REFRESH_INTERVAL` (default `15m`),
    - `PUBLIC_USE_MOCK` chỉ ở frontend; backend không dùng.
-2. `TenantRuntime` mở rộng:
+2. `TenantRuntime` theo `docs/08 §4.2` (một lock duy nhất, không 3 lock rời):
    ```rust
    pub struct TenantRuntime {
        pub slug: String,
        pub tenant_id: i64,
        pub brand: String,
-       pub sheet_id: String,
-       pub data_dir: PathBuf,
-       snapshot: RwLock<Arc<Snapshot>>,
-       data_version: RwLock<String>,
-       last_refresh: RwLock<Option<DateTime<Utc>>>,
+       cfg: TenantDataConfig,                 // sheet_id, data_dir, source
+       inner: RwLock<RuntimeState>,
+       refresh: tokio::sync::Mutex<()>,       // tối đa 1 refresh chạy song song
+   }
+
+   struct RuntimeState {
+       snapshot: Option<Arc<Snapshot>>,
+       last_refresh: Option<DateTime<Utc>>,
+       last_error: Option<String>,
    }
    ```
-   - `snapshot()` trả `Arc<Snapshot>` (clone rẻ).
-   - `status()` → `Ready` nếu snapshot đã load (kể cả rỗng), `NotReady` khi chưa.
-   - `publish(snapshot, version)` swap cả hai dưới lock.
+   - `snapshot()` lấy read lock rồi clone `Arc` (clone rẻ, không copy dữ liệu trên request path).
+   - `status()` → `Ready { data_version, last_refresh }` nếu đã publish một snapshot
+     (catalog rỗng vẫn `Ready`), `NotReady` khi chưa.
+   - `publish(snapshot)` swap snapshot + `last_refresh = now` dưới **một** write lock;
+     readers thấy bản cũ hoặc bản mới, không bao giờ mix.
+   - `record_error(msg)` chỉ set `last_error`, không bao giờ drop snapshot.
 3. `data::load_bundle(BUNDLE_FILE)` đọc + `bundle::validate`; lỗi →
    `Err` rõ ràng (api quyết định degraded).
 4. `api` build `HashMap<slug, Arc<TenantRuntime>>` lúc startup; module per slug
@@ -119,15 +142,20 @@ pkgs/backend/crates/models/catalog/src/lib.rs        # Product, Nutrition, Filte
    - Trim, lowercase key; bỏ dòng trống.
    - `product_type`: `dry|wet|treat` (map `hạt/ướt/snack` nếu có).
    - `life_stage`: `kitten|adult|senior|all`.
-   - `health_need`: danh sách canonical trong `core`.
-   - **Dry matter:** `dmb(x, moisture) = x / (100 - moisture) * 100`; nếu
-     moisture ≥ 100 hoặc thiếu → lỗi row.
+   - `species`: `cat|dog|all` (thiếu → `all`; alias ở `docs/08 §3.4`).
+   - `health_need`: danh sách canonical thuộc `models/catalog` (closed list, `docs/08 §3.4`;
+     gồm `neutered` — alias `triệt sản`).
+   - `ingredients`/`highlights`/`warnings`: trim + split list (`docs/08 §3.1`, detail-only).
+   - `carb`: thiếu/trống → `0.0` (field bắt buộc `f64`; tổng validate luôn tính carb).
+   - **Dry matter:** tính lazy khi project, `dmb(x, moisture) = x / (100 - moisture) * 100`;
+     moisture ≥ 100 hoặc thiếu → `null` (không reject row; `docs/08 §3.6`).
    - Giá: parse số + đơn vị, giữ string hiển thị gốc.
 4. `validate.rs`:
    - Required: `id`, `name`, `product_type`; `id` unique.
    - Nutrition: mỗi field 0–100, `protein + fat + fiber + carb <= 100` (dung sai
      1.0) — nếu vượt, row lỗi.
    - Filter/navigation: `id`/`label`/`url` bắt buộc.
+   - Detail fields: truncate + warning khi quá dài (`docs/08 §3.5`), không reject row.
 5. `report.rs`: ghi `DATA_DIR/<slug>/report.json`:
    ```json
    { "generated_at": "...", "ok": false, "sheets": { "products": { "rows": 120, "rejected": 2 } }, "errors": [{ "sheet":"products", "row": 7, "field":"protein", "message":"out of range" }] }
@@ -160,9 +188,8 @@ pkgs/backend/crates/features/api/src/main.rs
    ```rust
    pub struct Snapshot {
        pub data_version: String,          // "<unix_ms>-<sha256_8>"
-       pub products: Vec<Product>,
+       pub products: Vec<Product>,        // nutrition inline (Q3), đã merge override
        pub by_id: HashMap<String, usize>,
-       pub nutrition: HashMap<String, NutritionProfile>,
        pub filters: Vec<FilterCategory>,
        pub navigation: Vec<NavigationItem>,
        pub site_info: SiteInfo,
@@ -215,6 +242,8 @@ pkgs/backend/crates/features/api/src/modules.rs
    - **Bắt buộc** `#[Object(rename_fields = "camelCase")]` cho mọi type; thiếu là SSR
      `/product/[id]` nhận `null` im lặng (field `imageUrl`/`proteinPct`/`carbPct`).
    - `recommendations` **không** mount (chưa có `reco`).
+   - **Shape:** `products` connection trả summary (không `description`); chỉ
+     `product(id:)` trả full (có `description`) — khớp REST list/detail.
 2. `GraphqlRequest { query, variables: Option<Value>, operation_name: Option<String> }`
    implement `Input` + `check()` (query không rỗng).
 3. `GraphqlOutput(serde_json::Value)` implement `Output`; GraphQL lỗi vẫn trả
@@ -261,9 +290,9 @@ pkgs/backend/crates/features/api/src/routes/{search,filters,products,product,com
 3. Routes (mỗi route một file, input riêng):
    | Path | Input | Ghi chú |
    |---|---|---|
-   | `GET /api/<slug>/v1/search` | `SearchInput { q, type?, life_stage?, health_need?, species?, brand?, price_min?, price_max?, limit?, offset? }` | `check`: `q` 1–100, limit ≤ 50 |
+   | `GET /api/<slug>/v1/search` | `SearchInput { q, type?, life_stage?, health_need?, species?, brand?, price_min?, price_max?, limit?, offset? }` | `check`: `q` 1–100, limit ≤ 50; `type`/`health_need` nhận nhiều giá trị (repeat hoặc `a,b`, OR) |
    | `GET /api/<slug>/v1/filters` | `EmptyInput` | trả `filters` |
-   | `GET /api/<slug>/v1/products` | `ProductsInput` | limit ≤ 50 |
+   | `GET /api/<slug>/v1/products` | `ProductsInput { type?, life_stage?, health_need?, species?, brand?, price_min?, price_max?, limit?, offset? }` | cùng filter như search (không `q`), limit ≤ 50; **list không detail fields (`description`, `ingredients`, `highlights`, `warnings`)** |
    | `GET /api/<slug>/v1/product` | `ProductInput { id }` | 404 nếu không có |
    | `GET /api/<slug>/v1/compare` | `CompareInput { ids: String }` | split `,`, 1–4, unique |
 4. `compare` trả flat `[{ id, name, …, nutrition }]`, giữ thứ tự `ids`; id lạ → bỏ qua.
@@ -314,6 +343,61 @@ pkgs/backend/crates/features/api/src/routes/{search,filters,products,product,com
 
 **Done:** webhook refresh không chặn request; replay cũ bị từ chối.
 **Verify:** `cargo test -p api webhook`.
+
+---
+
+## M1.8 — Frontend parity (đối chiếu Figma)
+
+Nguồn: `docs/design.json` (Mobile `Home/Search/Search - Filter/Search -
+Compare` + product detail 3957:12251). Phụ thuộc: M1.2 (detail fields),
+M1.4/M1.5 (detail + `total` + server filters).
+
+**FE-P0 — Search nhìn đúng Figma**
+
+1. Tokens (`styles/global.css`, `tailwind.config.mjs`): ink `#2A4659`,
+   CTA `#FBAB45`, cream `#FCF0DD`; body font Lato. Giữ `primary` cho chữ để
+   ít vỡ test nhất; cập nhật `figmaFonts.test`.
+2. `ProductCard.svelte`: render `image_url` (qua `imageUrl()`), dòng brand
+   12px, grid 2 cột 164×342 (`global.css .lc-product-grid`), nút compare
+   persistent qua `compareStore.has/toggle` (“Đã chọn” xanh `#00A52F`),
+   bỏ timer 2s.
+3. `SearchBox.svelte`: header `{total} Sản phẩm` từ API; gửi **toàn bộ**
+   filter (type/stage/need/species/brand/price_min/max) lên `/v1/search`,
+   bỏ `applyFiltersToResults` phía client; sync URL đủ category.
+4. `mocks/filters.ts`: giá = 4 khoảng VND map `price_min/max`;
+   `digestion → digestive`. Home chips: `index.astro` truyền `onSelect`
+   → `/search?type=…`, `wet_treat → type=wet,treat` (`homeChips.ts`).
+
+**FE-P1 — Compare flow**
+
+5. `CompareBar.svelte` (mới): fixed bottom 393×97, thumbnail đã chọn +
+   “So Sánh Ngay”, hiện khi count > 0 (search/category).
+6. Guard cùng `product_type` (fetch metadata ids đã chọn) → popup
+   “Không thể so sánh khác loại” (design 3902:10373) + “Đã Hiểu”.
+7. Popup “Chọn sản phẩm” (design 3904:10528): `products?type=…`, search
+   nội bộ, toggle, OK enable khi ≥ 2.
+8. Xoá dead code `CompareDrawer/Button/Badge` (kèm `$state.raw` invalid
+   Svelte 4) hoặc revive đúng design; test guard/picker.
+
+**FE-P2 — Product detail**
+
+9. `pages/product/[id].astro`: breadcrumb (Trang Chủ > brand > tên), ảnh
+   345×345, brand/tên/giá, chip `product_type` + `life_stage`.
+10. Tabs ⭐️ Nổi bật / Thành Phần / Thông tin sản phẩm: xanh `highlights`,
+    cam `warnings`, `ingredients`, `description` + bảng nutrition DMB.
+11. “Sản phẩm khác từ \<brand\>” + “Xem thêm”: `products?brand=…` (3 card
+    144×226). Mở rộng GraphQL `product(id)` query (brand/type/stage/
+    nutrition/healthNeeds/ingredients/highlights/warnings).
+
+**FE-P3 — Desktop (để sau Đợt 3)**
+
+12. Breakpoint 393 → container 792/1440, header nav, home chips 3 cột.
+    Design không có search-results desktop → chỉ cần không vỡ.
+
+**Done:** P0+P1+P2 đúng Figma trên mobile 393; server `total`/filter đúng
+(không lọc client sau khi search server).
+**Verify:** `cargo test -p catalog` (detail fields round-trip) +
+`npm test` (figmaFonts, card/compare guard, filter mapping).
 
 ---
 

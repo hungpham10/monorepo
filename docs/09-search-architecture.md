@@ -549,16 +549,20 @@ GET /api/petverse/v1/search?q=hat+royal&type=dry&life_stage=adult&health_need=sk
 | Param | Type | Required | Notes |
 |---|---|---|---|
 | `q` | string | ✔ | 1–100 chars after trim |
-| `type` | enum | | `dry\|wet\|treat` |
+| `type` | enum | | `dry\|wet\|treat`; multiple allowed (`type=dry&type=wet` or `type=dry,wet`) — OR between values (home chip `wet_treat` maps to `type=wet,treat`; FE-side, no backend chip concept) |
 | `life_stage` | enum | | `kitten\|adult\|senior\|all` |
 | `health_need` | enum | | repeatable (`health_need=skin&health_need=urinary`) |
 | `species` | enum | | `cat\|dog\|all` (D5 — new Sheet column) |
 | `brand` | string | | exact match after normalization (D6) |
-| `price_min` / `price_max` | int (VND) | | range filter |
+| `price_min` / `price_max` | int (VND) | | range filter. Frontend buckets are UI labels only (`Dưới 50.000đ`, `50.000đ–150.000đ`, `150.000đ–350.000đ`, `350.000đ–700.000đ` per Figma) mapped FE-side to these numeric ranges; the API never sees bucket names |
 | `limit` / `offset` | int | | 1–50 / ≥ 0 |
 
-Response `200` (list items are **summary + `nutrition`**; full = add
-`description`, payload grows ~3–4× — lock with `docs/08`/API review):
+Response `200`. List items are **summary + `nutrition`** — `description`,
+`ingredients`, `highlights` and `warnings` are omitted (no list UI renders
+them; `ProductCard` still needs `nutrition` for dry-matter values). Detail
+fields appear only on the detail shape (`/v1/product`, GraphQL `product`,
+`compare`). Adding them to lists later is additive; removing them later
+would be breaking, so lists start without them:
 
 ```json
 {
@@ -691,7 +695,7 @@ from DB vs file. MVP acceptance: p95 query < 5 ms, boot < 500 ms @ 5k docs.
 - Easiest silent regression: forgetting to bump `index_format` after changing
   tokenization → boot loads an old index with new queries, results drift with
   no error. Bumping is mandatory on any §5 change.
-- Easiest bloat: `payload` + `description` in list responses. Lock
-  summary-vs-full before writing controllers.
+- Easiest bloat: `payload` + `description` in list responses. Locked
+  (2026-12-11): lists are summary + `nutrition`, no `description` (§9.1).
 - Open (not Dot-3): a search-query log to improve the dictionary later
   (`sys_search_log`; privacy: no IPs, only query + timestamp + tenant).

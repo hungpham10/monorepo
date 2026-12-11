@@ -5,7 +5,7 @@ nhỏ thành 1A–1E** để hoàn thiện và tối ưu `library-restapi` (comp
 bằng YAML) trước. Mỗi file là một kế hoạch step-by-step, bám theo trạng thái repo
 hiện tại và các tài liệu trong `docs/`.
 
-> **Trạng thái cập nhật (2026-12-10):**
+> **Trạng thái cập nhật (2026-12-11):**
 > - 1A: **DONE** (`cf761ef`).
 > - 1B: **DONE** (`ea05023`). Contract thực tế là `Handler` trait + `#[handler(name=...)]`
 >   + registry inventory, `Gate::Named/resolve_names`, `Route/Branch/Module` là data model
@@ -45,7 +45,7 @@ hiện tại và các tài liệu trong `docs/`.
 | 1D | [dot-1d-restapi-hardening.md](dot-1d-restapi-hardening.md) | Hệ thống mẫu bằng YAML, dọn known gaps, benchmark, freeze | 1C.1+ | 2–3 ngày | **UNBLOCKED** (next) |
 | 1E | [dot-1e-bundle-va-sql.md](dot-1e-bundle-va-sql.md) | `bundle` (X1.1), loader FE (X1.2), F1, D1 SQL | — | 4–5 ngày | **D1 + 1E.2 + 1E.3–1E.6 DONE** |
 | 2 | [dot-2-giao-dien-va-schema.md](dot-2-giao-dien-va-schema.md) | Listener/health/feedback (A2, A3), schema đầy đủ (D2), frontend theo bundle (F2, F3) | Đợt 1 (1A–1E) | 1.5–2 tuần | **DONE** (`e763050` backend + frontend cùng đợt; F2.2 polish sâu để Đợt 6) |
-| 3 | [dot-3-mvp-live.md](dot-3-mvp-live.md) | Sheet → Snapshot (M1), GraphQL + REST read-only, live qua nginx, cache/ETag/rate limit (M2) | Đợt 1, 2 | 2–2.5 tuần | **pending** |
+| 3 | [dot-3-mvp-live.md](dot-3-mvp-live.md) | Sheet → Snapshot (M1), GraphQL + REST read-only, live qua nginx, cache/ETag/rate limit (M2), frontend parity Figma (M1.8) | Đợt 1, 2 | 2–2.5 tuần | **pending** (M1.1 code done, chưa commit) |
 | 4 | [dot-4-admin-va-exporter.md](dot-4-admin-va-exporter.md) | `tenant`/`auth`/`crypto`/`token`, admin socket (D3–D6), exporter + warm start + secrets (X1.3, X1.4, X1.6) | Đợt 1, 2, 3 | 2–3 tuần | **Track A DONE** (`c96986e`); Track B pending |
 | 5 | [dot-5-edge.md](dot-5-edge.md) | Internal OIDC endpoint (E1), Lua (E2), reload (X1.5), protected prefixes (S2), sitemap (S1), `/img/` (S3) | Đợt 1, 4 | 1.5–2 tuần | **pending** |
 | 6 | [dot-6-mo-rong-va-release.md](dot-6-mo-rong-va-release.md) | Trang còn lại (M3), sitemap/robots/www, image, release (M4) | Đợt 2, 3, 5 | 1.5–2 tuần | **pending** |

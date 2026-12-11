@@ -84,19 +84,25 @@ Common rules:
 | `brand` | | string | trim | |
 | `product_type` | ✔ | enum | alias §3.4 | `dry\|wet\|treat` |
 | `life_stage` | ✔ | enum | alias §3.4 | `kitten\|adult\|senior\|all` |
+| `species` | | enum | alias §3.4, missing → `all` | `cat\|dog\|all` (D5, `docs/09 §13`) |
 | `health_needs` | | list | split `,`/`;`, trim, lowercase, alias §3.4 | empty → `[]` |
 | `price` | | string | keep display string as-is | numeric value parsed for `price` filter (§3.5) |
 | `image_url` | | string | trim | **source path**, never an S3 URL (§3.6) |
 | `description` | | string | trim | ≤ 2000 chars |
+| `ingredients` | | string | trim | ≤ 2000 chars; detail tab "Thành Phần" (Figma) |
+| `highlights` | | list | split `,`/`;`, trim | ≤ 5 items, mỗi item ≤ 200 chars; callout xanh tab "Nổi bật" |
+| `warnings` | | list | split `,`/`;`, trim | ≤ 3 items, mỗi item ≤ 500 chars; callout cam tab "Nổi bật" |
 | `protein` | | float | `,` → `.` | 0–100 |
 | `fat` | | float | same | 0–100 |
 | `fiber` | | float | same | 0–100 |
 | `moisture` | | float | same | 0–100 |
 | `calcium` | | float | same | 0–100 |
 | `phosphorus` | | float | same | 0–100 |
-| `carb` | | float | same | 0–100 |
+| `carb` | | float | same, missing/blank → `0.0` at normalize | 0–100 |
 
-Nutrition columns inline on `products` are canonical (Q3).
+Nutrition columns inline on `products` are canonical (Q3). `carb` is a
+required `f64` on `catalog::NutritionProfile` (as-is value); dry-matter
+percentages are computed lazily and never stored.
 
 ### 3.2 `nutrition` (optional override)
 
@@ -112,7 +118,7 @@ Used only when one product's nutrition must change without editing `products`.
 
 ### 3.3 `filters`, `navigation`, `site` (optional)
 
-`filters`: `category` (`product_type|life_stage|health_need|price|brand`), `title?`,
+`filters`: `category` (`product_type|life_stage|species|health_need|price|brand`), `title?`,
 `label`, `value`, `image_url?`, `sort?`. Rows of one category merge into one group in sheet
 order; `product_type`/`life_stage` values must be in the enum.
 
@@ -129,20 +135,31 @@ order; `product_type`/`life_stage` values must be in the enum.
 `life_stage`: `kitten` ← `mèo con, con, junior`; `adult` ← `trưởng thành`;
 `senior` ← `lớn tuổi, già`; `all` ← `mọi lứa, all ages`.
 
+`species`: `cat` ← `mèo, cat`; `dog` ← `chó, dog`; `all` ← `mọi loại, tất cả,
+all`; missing/blank → `all`.
+
 `health_need` (closed list; anything else rejects the row):
 `skin, digestive, urinary, kidney, hairball, dental, joint, weight, heart, immunity, appetite,
-sensitive`. (`wet_treat` is a home-chip combination, not a health need.)
+sensitive, neutered`. (`wet_treat` is a home-chip combination, not a health need.)
+
+Detail-only fields (`description`, `ingredients`, `highlights`, `warnings`)
+ride the full product shape: `GET /v1/product`, GraphQL `product(id)` and
+`compare` only. List responses omit all four (`docs/09 §9.1`).
 
 ### 3.5 Validation (critical sheets)
 
 - `id` non-empty, matches the pattern, **unique**.
 - `product_type`, `life_stage` parse after aliasing.
-- Nutrition: each field `0.0 ≤ x ≤ 100.0`; `protein + fat + fiber + carb ≤ 100 + 1.0` when
-  `carb` is present; `moisture > 100` rejects the row; missing `moisture` is **not** an error
+- Nutrition: each field `0.0 ≤ x ≤ 100.0` (`carb` blank → `0.0` at normalize, so the
+  field is always present); `protein + fat + fiber + carb ≤ 100 + 1.0`;
+  `moisture > 100` rejects the row; missing `moisture` is **not** an error
   (it only suppresses dry-matter values, §3.6).
 - `price` (when present) must parse as a number (`1.234.000`, `230.000đ/1kg`, `~ 230k`); the
   display string is kept and the parsed value drives the `price` filter.
 - `image_url` (when present) must not start with `http://`/`https://`.
+- Detail fields: `description`/`ingredients` ≤ 2000 chars; `highlights` ≤ 5 items
+  (each ≤ 200 chars); `warnings` ≤ 3 items (each ≤ 500 chars). Over-length
+  truncates the value and records a warning — the row still publishes.
 
 ### 3.6 Dry matter and images
 

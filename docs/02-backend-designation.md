@@ -43,9 +43,10 @@ pkgs/backend/
         └── api/                     # Composition root: builds modules, binds listeners, middleware, binary `backend`
 ```
 
-**Crate status (2026-12-10):**
-- **Implemented:** `bundle`, `catalog`, `restapi`, `typetag`, `secret`, `resolver`, `macro-typetag`, `macro-restapi`, `crypto`, `tenant`, `auth`, `token`, `admin` (Track A).
-- **Planned (Track B / sau 1C.1+):** `data`, `feedback`, `graphql`, `api`, `search`, `reco`.
+**Crate status (2026-12-11):**
+- **Implemented:** `bundle`, `catalog`, `restapi`, `typetag`, `secret`, `resolver`, `macro-typetag`, `macro-restapi`, `crypto`, `tenant`, `auth`, `token`, `admin` (Track A); `data` (bundle loader + `TenantRuntime`, Đợt 2), `feedback`, `api` (binary `backend`, health + feedback routes).
+- **In progress (Đợt 3, `plans/dot-3-mvp-live.md`):** `data` (config, Sheet/CSV → Snapshot, store, refresh), `search`, `graphql`.
+- **Planned:** `reco`.
 - **Responsibility boundary:** the bundle export (reading `sys_*`, computing the role closure, writing the file atomically) belongs to **`tenant`**; **`data`** only loads the bundle and builds `TenantRuntime` (per-tenant snapshot, config, disk paths). `tenant` is the admin/Postgres crate and never participates in the public request path.
 - **Crate naming:** package name = responsibility, singular (directory = category). No `core`/`common`/`shared`/`utils` (grab-bags; `core` also collides with the Rust sysroot crate), no tenant names (`petverse`) in crate names, no platform prefix inside the workspace. Dependencies point one way: `models` (serde only) ← `libraries` ← `features` ← `api`. A type used by one feature only and not a wire contract lives in that feature, not in `models`.
 
