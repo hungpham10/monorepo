@@ -1,57 +1,117 @@
-//! Per-tenant runtime state shared by the public routes.
+//! Per-tenant runtime state shared by the public routes (`docs/08 §4.2`).
 //!
-//! Đợt 2 only carries metadata + readiness; the catalog `Snapshot` lives here
-//! from Đợt 3 on. Public routes read [`TenantStatus`] to answer `/health`.
+//! One `RwLock<RuntimeState>` guards the current snapshot, the last
+//! successful refresh time, and the last refresh error. Readers take a read
+//! lock, clone the `Arc<Snapshot>`, and work on RAM only — never on IO.
 
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
+
+use tokio::sync::Mutex;
+
+use crate::config::TenantDataConfig;
+use crate::snapshot::Snapshot;
 
 /// Readiness of one tenant's catalog snapshot.
 #[derive(Debug, Clone, PartialEq)]
 pub enum TenantStatus {
-    /// No snapshot in RAM yet (boot, or snapshot load failed).
+    /// No snapshot published yet (boot, or every load attempt failed).
     NotReady,
-    /// Snapshot loaded; `data_version` mirrors `X-Data-Version`.
+    /// A snapshot is published; `data_version` mirrors `X-Data-Version`
+    /// and `last_refresh` is RFC 3339.
     Ready {
         data_version: String,
         last_refresh: String,
     },
 }
 
+#[derive(Debug, Default)]
+struct RuntimeState {
+    snapshot: Option<Arc<Snapshot>>,
+    last_refresh: Option<chrono::DateTime<chrono::Utc>>,
+    last_error: Option<String>,
+}
+
 /// Runtime handle for one tenant slug, captured by its route handlers.
+///
+/// The slug never comes from the request: each tenant module closes over
+/// its own `TenantRuntime`, so a crafted request cannot cross tenants.
 pub struct TenantRuntime {
     pub slug: String,
     pub tenant_id: i64,
     pub brand: String,
-    pub status: RwLock<TenantStatus>,
+    cfg: TenantDataConfig,
+    inner: RwLock<RuntimeState>,
+    /// Serializes refreshes (loop + webhook share it); at most one runs.
+    refresh: Mutex<()>,
 }
 
 impl TenantRuntime {
-    pub fn new(slug: String, tenant_id: i64, brand: String) -> Self {
+    pub fn new(cfg: TenantDataConfig) -> Self {
         Self {
-            slug,
-            tenant_id,
-            brand,
-            status: RwLock::new(TenantStatus::NotReady),
+            slug: cfg.slug.clone(),
+            tenant_id: cfg.tenant_id,
+            brand: cfg.brand.clone(),
+            cfg,
+            inner: RwLock::new(RuntimeState::default()),
+            refresh: Mutex::new(()),
         }
     }
 
-    /// Mark the snapshot ready (Đợt 3 calls this after a successful load).
-    pub fn mark_ready(&self, data_version: String, last_refresh: String) {
-        let mut status = self
-            .status
-            .write()
-            .expect("TenantRuntime status lock poisoned");
-        *status = TenantStatus::Ready {
-            data_version,
-            last_refresh,
-        };
+    pub fn cfg(&self) -> &TenantDataConfig {
+        &self.cfg
     }
 
-    /// Snapshot of the current readiness (cloned; cheap enough per request).
-    pub fn status(&self) -> TenantStatus {
-        self.status
+    /// Refresh serialization guard. `try_lock_refresh` lets the loop skip a
+    /// tick instead of queueing (`docs/08 §4.5`).
+    pub fn refresh_lock(&self) -> &Mutex<()> {
+        &self.refresh
+    }
+
+    pub fn try_lock_refresh(&self) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+        self.refresh.try_lock().ok()
+    }
+
+    /// Current snapshot, if one has been published. Cheap `Arc` clone.
+    pub fn snapshot(&self) -> Option<Arc<Snapshot>> {
+        self.inner
             .read()
-            .expect("TenantRuntime status lock poisoned")
+            .expect("TenantRuntime state lock poisoned")
+            .snapshot
+            .clone()
+    }
+
+    /// Readiness for `/v1/health` (`docs/08 §4.6`).
+    pub fn status(&self) -> TenantStatus {
+        let state = self.inner.read().expect("TenantRuntime state lock poisoned");
+        match (&state.snapshot, &state.last_refresh) {
+            (Some(snap), Some(when)) => TenantStatus::Ready {
+                data_version: snap.data_version.clone(),
+                last_refresh: when.to_rfc3339(),
+            },
+            _ => TenantStatus::NotReady,
+        }
+    }
+
+    /// Publish a new snapshot atomically: snapshot + `last_refresh` swap
+    /// under one write lock; clears the previous error.
+    pub fn publish(&self, snapshot: Arc<Snapshot>) {
+        let mut state = self.inner.write().expect("TenantRuntime state lock poisoned");
+        state.snapshot = Some(snapshot);
+        state.last_refresh = Some(chrono::Utc::now());
+        state.last_error = None;
+    }
+
+    /// Record a refresh failure. Never drops the current snapshot.
+    pub fn record_error(&self, message: impl Into<String>) {
+        let mut state = self.inner.write().expect("TenantRuntime state lock poisoned");
+        state.last_error = Some(message.into());
+    }
+
+    pub fn last_error(&self) -> Option<String> {
+        self.inner
+            .read()
+            .expect("TenantRuntime state lock poisoned")
+            .last_error
             .clone()
     }
 }
@@ -64,5 +124,78 @@ impl std::fmt::Debug for TenantRuntime {
             .field("brand", &self.brand)
             .field("status", &self.status())
             .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use catalog::{LifeStage, Product, ProductType, SiteInfo};
+
+    fn empty_snapshot(version: &str) -> Arc<Snapshot> {
+        Arc::new(Snapshot::new(
+            version.to_string(),
+            chrono::Utc::now(),
+            vec![Product {
+                id: "p1".to_string(),
+                name: "P".to_string(),
+                image_url: String::new(),
+                price: String::new(),
+                brand: String::new(),
+                product_type: ProductType::Dry,
+                life_stage: LifeStage::Adult,
+                species: catalog::Species::All,
+                health_needs: vec![],
+                protein_pct: None,
+                carb_pct: None,
+                nutrition: None,
+                description: String::new(),
+            }],
+            vec![],
+            vec![],
+            SiteInfo {
+                copyright: String::new(),
+                announcement: String::new(),
+            },
+        ))
+    }
+
+    fn runtime() -> TenantRuntime {
+        TenantRuntime::new(TenantDataConfig::new(
+            "petverse",
+            2,
+            "Lazy Cat Petverse",
+            std::path::PathBuf::from("/tmp/lazycat-test"),
+        ))
+    }
+
+    #[test]
+    fn starts_not_ready_then_publish_flips_ready() {
+        let rt = runtime();
+        assert_eq!(rt.status(), TenantStatus::NotReady);
+        assert!(rt.snapshot().is_none());
+
+        rt.publish(empty_snapshot("2026-12-10-v3"));
+        let status = rt.status();
+        assert!(
+            matches!(status, TenantStatus::Ready { .. }),
+            "expected Ready after publish: {status:?}"
+        );
+        if let TenantStatus::Ready { data_version, .. } = status {
+            assert_eq!(data_version, "2026-12-10-v3");
+        }
+        assert_eq!(rt.snapshot().expect("snapshot").products.len(), 1);
+    }
+
+    #[test]
+    fn record_error_keeps_snapshot() {
+        let rt = runtime();
+        rt.publish(empty_snapshot("v1"));
+        rt.record_error("sheet timeout");
+        assert!(rt.snapshot().is_some());
+        assert_eq!(rt.last_error().as_deref(), Some("sheet timeout"));
+        // A later successful publish clears the error.
+        rt.publish(empty_snapshot("v2"));
+        assert!(rt.last_error().is_none());
     }
 }

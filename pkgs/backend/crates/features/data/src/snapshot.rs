@@ -1,0 +1,100 @@
+//! Immutable catalog snapshot (`docs/08 §4.1`).
+//!
+//! A `Snapshot` has no locks; it is swapped as one `Arc` by
+//! [`crate::TenantRuntime::publish`], so readers always see one consistent
+//! version. `by_id` is derived and rebuilt on load (never persisted); the
+//! search index is derived too and lands with M1.5 (`docs/09`).
+
+use std::collections::HashMap;
+
+use catalog::{FilterCategory, NavigationItem, Product, SiteInfo};
+use chrono::{DateTime, Utc};
+
+#[derive(Debug, Clone)]
+pub struct Snapshot {
+    /// `"<unix_ms>-<sha8>"` (`docs/08 §4.3`). Single source for
+    /// `X-Data-Version` and `ETag`.
+    pub data_version: String,
+    pub generated_at: DateTime<Utc>,
+    /// Stable order, sorted by `id` (enforced by [`Snapshot::new`]).
+    pub products: Vec<Product>,
+    /// Derived index `product_id → position` in `products`. Rebuilt on load.
+    pub by_id: HashMap<String, usize>,
+    pub filters: Vec<FilterCategory>,
+    pub navigation: Vec<NavigationItem>,
+    pub site_info: SiteInfo,
+    // `search: search::Index` — derived, rebuilt on load; lands in M1.5.
+}
+
+impl Snapshot {
+    pub fn new(
+        data_version: String,
+        generated_at: DateTime<Utc>,
+        mut products: Vec<Product>,
+        filters: Vec<FilterCategory>,
+        navigation: Vec<NavigationItem>,
+        site_info: SiteInfo,
+    ) -> Self {
+        products.sort_by(|a, b| a.id.cmp(&b.id));
+        let by_id = products
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p.id.clone(), i))
+            .collect();
+        Self {
+            data_version,
+            generated_at,
+            products,
+            by_id,
+            filters,
+            navigation,
+            site_info,
+        }
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Product> {
+        self.by_id.get(id).map(|&i| &self.products[i])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use catalog::{LifeStage, ProductType};
+
+    fn product(id: &str) -> Product {
+        Product {
+            id: id.to_string(),
+            name: id.to_string(),
+            image_url: String::new(),
+            price: String::new(),
+            brand: String::new(),
+            product_type: ProductType::Dry,
+            life_stage: LifeStage::Adult,
+            species: catalog::Species::Cat,
+            health_needs: Vec::new(),
+            protein_pct: None,
+            carb_pct: None,
+            nutrition: None,
+            description: String::new(),
+        }
+    }
+
+    #[test]
+    fn sorts_products_and_builds_index() {
+        let snap = Snapshot::new(
+            "1-abc".to_string(),
+            Utc::now(),
+            vec![product("b"), product("a")],
+            vec![],
+            vec![],
+            SiteInfo {
+                copyright: String::new(),
+                announcement: String::new(),
+            },
+        );
+        assert_eq!(snap.products[0].id, "a");
+        assert_eq!(snap.get("b").map(|p| p.id.as_str()), Some("b"));
+        assert!(snap.get("missing").is_none());
+    }
+}

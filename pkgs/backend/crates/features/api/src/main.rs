@@ -1,15 +1,18 @@
-//! `backend` binary (Đợt 2 skeleton).
+//! `backend` binary.
 //!
-//! Env:
-//! - `BUNDLE_FILE` (default `/var/lib/lazycat/bundle.json`)
-//! - `DATA_DIR` (default `/var/lib/lazycat`)
+//! Env (see `docs/08 §2` for the full table):
+//! - `DATA_DIR` (required; unusable → exit non-zero, fail fast)
+//! - `BUNDLE_FILE` (default `/var/lib/lazycat/bundle.json`; missing/invalid →
+//!   degraded: listener up, `/healthz` 200, no tenant routes)
+//! - `SHEET_SOURCE` (`google` default | `csv`), `SHEET_ID_<SLUG_UPPER>`,
+//!   `REFRESH_INTERVAL` (default `15m`)
 //! - `PUBLIC_SOCK` (default: argv[1], else `/var/run/lazycat.sock` —
 //!   supervisord passes the socket path positionally)
 //! - `PUBLIC_TCP` (default `127.0.0.1:8080`)
 //!
-//! DB is not wired yet (Đợt 3/4); the state is stateless. A missing/invalid
-//! bundle disables tenant routes but `/healthz` stays up (degraded, see
-//! `docs/06 §8`).
+//! Sheet → Snapshot wiring (warm start, refresh loop) lands in M1.2/M1.3;
+//! DB is not wired yet (M1.5). A missing/invalid bundle disables tenant
+//! routes but never crashes the public listener (`docs/06 §8`).
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -29,17 +32,34 @@ async fn main() -> std::io::Result<()> {
     let public_tcp: SocketAddr = env_or("PUBLIC_TCP", "127.0.0.1:8080")
         .parse()
         .expect("PUBLIC_TCP must be host:port");
-    let bundle_file = env_or("BUNDLE_FILE", "/var/lib/lazycat/bundle.json");
-    let data_dir = PathBuf::from(env_or("DATA_DIR", "/var/lib/lazycat"));
+
+    // Fail fast on unusable DATA_DIR / malformed interval (operator error).
+    let cfg = match data::DataConfig::from_env() {
+        Ok(cfg) => cfg,
+        Err(e) => {
+            eprintln!("backend: config error ({e}); exiting");
+            std::process::exit(2);
+        }
+    };
 
     let state = AppState::stateless();
 
     let mut configures = Vec::new();
-    match data::load_bundle(&bundle_file) {
+    match data::load_bundle(&cfg.bundle_file) {
         Ok(bundle) => {
-            for runtime in data::runtimes_from_bundle(&bundle) {
+            for runtime in data::runtimes_from_bundle(&bundle, &cfg) {
                 let slug = runtime.slug.clone();
-                configures.push(api::tenant_module(&slug, runtime, data_dir.clone()).configure());
+                if matches!(cfg.sheet_source, data::SheetSource::Google)
+                    && runtime.cfg().sheet_id.is_none()
+                {
+                    eprintln!(
+                        "backend: slug={slug} SHEET_ID_{} not set; tenant stays NotReady (degraded)",
+                        data::slug_upper(&slug)
+                    );
+                }
+                configures.push(
+                    api::tenant_module(&slug, runtime, cfg.data_dir.clone()).configure(),
+                );
             }
         }
         Err(e) => {

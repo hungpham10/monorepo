@@ -4,14 +4,29 @@ use std::path::Path;
 use std::sync::Arc;
 
 use actix_web::{App, http::StatusCode, test, web};
-use data::TenantRuntime;
+use data::{TenantDataConfig, TenantRuntime};
 use library_restapi::{AppState, Configure};
 
 fn runtime() -> Arc<TenantRuntime> {
-    Arc::new(TenantRuntime::new(
-        "petverse".to_string(),
+    Arc::new(TenantRuntime::new(TenantDataConfig::new(
+        "petverse",
         2,
-        "Lazy Cat Petverse".to_string(),
+        "Lazy Cat Petverse",
+        std::path::PathBuf::from("/tmp/lazycat-test"),
+    )))
+}
+
+fn ready_snapshot(version: &str) -> Arc<data::Snapshot> {
+    Arc::new(data::Snapshot::new(
+        version.to_string(),
+        chrono::Utc::now(),
+        vec![],
+        vec![],
+        vec![],
+        catalog::SiteInfo {
+            copyright: String::new(),
+            announcement: String::new(),
+        },
     ))
 }
 
@@ -54,7 +69,7 @@ async fn health_not_ready_is_503_with_retry_after() {
 async fn health_ready_is_200_with_data_version() {
     let dir = tempfile::tempdir().expect("tempdir");
     let rt = runtime();
-    rt.mark_ready("2026-12-10-v3".to_string(), "2026-12-10T00:00:00Z".to_string());
+    rt.publish(ready_snapshot("2026-12-10-v3"));
 
     let app = make_app!(rt, dir.path());
 

@@ -5,6 +5,7 @@ export interface NutritionProfile {
   moisture: number;
   calcium: number;
   phosphorus: number;
+  carb?: number; // backend: required f64 (thiếu phía Sheet → 0.0); optional ở TS cho mock cũ
 }
 
 export interface CompareProduct {

@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use bundle::Bundle;
 
+use crate::config::DataConfig;
 use crate::tenant::TenantRuntime;
 
 #[derive(Debug, thiserror::Error)]
@@ -50,17 +51,18 @@ pub fn load_bundle(path: &str) -> Result<Bundle> {
     Ok(bundle)
 }
 
-/// One `TenantRuntime` (status `NotReady`) per tenant in the bundle.
-pub fn runtimes_from_bundle(bundle: &Bundle) -> Vec<Arc<TenantRuntime>> {
+/// One `TenantRuntime` (status `NotReady`) per tenant in the bundle, with
+/// its per-tenant [`crate::config::TenantDataConfig`] derived from `cfg`.
+pub fn runtimes_from_bundle(bundle: &Bundle, cfg: &DataConfig) -> Vec<Arc<TenantRuntime>> {
     bundle
         .tenants
         .iter()
         .map(|(slug, tenant)| {
-            Arc::new(TenantRuntime::new(
-                slug.clone(),
+            Arc::new(TenantRuntime::new(cfg.tenant_config(
+                slug,
                 tenant.tenant_id,
-                tenant.brand.clone(),
-            ))
+                &tenant.brand,
+            )))
         })
         .collect()
 }
@@ -80,7 +82,8 @@ mod tests {
         let bundle = load_bundle(fixture_path().to_str().expect("utf8 path")).expect("load");
         assert_eq!(bundle.version, 3);
 
-        let runtimes = runtimes_from_bundle(&bundle);
+        let cfg = DataConfig::with_data_dir(PathBuf::from("/tmp/lazycat-test"));
+        let runtimes = runtimes_from_bundle(&bundle, &cfg);
         assert_eq!(runtimes.len(), 1);
         assert_eq!(runtimes[0].slug, "petverse");
         assert_eq!(runtimes[0].tenant_id, 2);

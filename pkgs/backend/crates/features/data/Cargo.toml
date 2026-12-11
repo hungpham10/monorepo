@@ -12,5 +12,8 @@ warnings = "deny"
 
 [dependencies]
 bundle = { path = "../../models/bundle" }
+catalog = { path = "../../models/catalog" }
+chrono = { version = "0.4", features = ["serde"] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+tokio = { workspace = true }

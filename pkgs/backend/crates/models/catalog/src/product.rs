@@ -26,6 +26,10 @@ pub enum LifeStage {
 }
 
 /// Nutrient percentages (as-is values from the source sheet).
+///
+/// `carb` is an as-is sheet value (`docs/08 §3.1`); missing → `0.0`
+/// (filled at normalize time). Dry-matter percentages (`protein_pct`,
+/// `carb_pct`) are computed lazily at projection and never stored here.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct NutritionProfile {
     pub protein: f64,
@@ -34,6 +38,19 @@ pub struct NutritionProfile {
     pub moisture: f64,
     pub calcium: f64,
     pub phosphorus: f64,
+    #[serde(default)]
+    pub carb: f64,
+}
+
+/// Pet species (`docs/08 §3.1`, D5 in `docs/09 §13`). Drives
+/// `/category/meo|cho` and the `species` filter; `All` = unfiltered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Species {
+    Cat,
+    Dog,
+    #[default]
+    All,
 }
 
 /// One catalog product. `price` is the display string kept from the source
@@ -50,6 +67,8 @@ pub struct Product {
     pub brand: String,
     pub product_type: ProductType,
     pub life_stage: LifeStage,
+    #[serde(default)]
+    pub species: Species,
     #[serde(default)]
     pub health_needs: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

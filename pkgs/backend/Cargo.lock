@@ -342,6 +342,8 @@ version = "1.0.41"
 dependencies = [
  "actix-rt",
  "actix-web",
+ "catalog",
+ "chrono",
  "data",
  "feedback",
  "library-restapi",
@@ -1609,8 +1611,11 @@ name = "data"
 version = "1.0.41"
 dependencies = [
  "bundle",
+ "catalog",
+ "chrono",
  "serde_json",
  "thiserror 1.0.69",
+ "tokio",
 ]
 
 [[package]]
