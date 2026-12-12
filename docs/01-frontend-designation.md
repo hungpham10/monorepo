@@ -332,6 +332,8 @@ BUNDLE_FILE=./bundle.json
 # Public (Vite substitutes at BUILD time): 'true' (default in dev) = use mocks;
 # 'false' = the bundle calls the real API (the mock branch is dead-code-eliminated). Image
 # builds must set 'false' — the Earthfile +frontend already has ARG PUBLIC_USE_MOCK=false.
+# Also governs the render source (docs/10 §13): mock != 'false' → screens resolve
+# from bundle.json + demo/snapshot.json (no backend needed); 'false' → GraphQL first.
 PUBLIC_USE_MOCK=true
 ```
 
@@ -370,4 +372,5 @@ Full contract: `docs/10-render-graphql.md`. Summary for implementers:
 - **Hydration via 4 static wrappers.** Astro cannot put `client:*` on a dynamic component, so `IslandLoad.astro`, `IslandVisible.astro`, `IslandIdle.astro` and `IslandOnly.astro` each render the single `Island.svelte` dispatcher with a fixed directive. `SectionRenderer` picks the wrapper from `section.hydration`; `none` renders directly.
 - **Props are final.** GraphQL returns `{ content, style, layout }` fully resolved (`docs/10 §5`); the renderer only spreads `{ ...content, ...style }`. Repeated items (`ProductGrid` → `ProductCard`) are rendered inside the owning component, never as per-item sections.
 - **Fallback chain** (`docs/10 §8`): GraphQL `screen` → `bundle.ui.screens[id]` → the page's current static markup. A section-level failure drops only that section.
+- **No-backend dev mode** (`docs/10 §13`): with `PUBLIC_USE_MOCK != 'false'`, `fetchScreen` resolves the screen from `bundle.json` + `demo/snapshot.json` (`resolveBundle.ts`, dev-only); `npm run bundle:check` validates the hand-written bundle + `ui` + registry keys without Rust or a backend. Editing `bundle.json` needs no restart (5 s cache TTL).
 - **Catch-all route is not used** for routes with dedicated semantics (`product/[id]`, `blog/`). Add `pages/[...screen].astro` only for purely presentational screens, if ever needed.

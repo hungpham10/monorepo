@@ -123,6 +123,11 @@ pkgs/frontend/src/sites/render/IslandLoad.astro
 pkgs/frontend/src/sites/render/IslandVisible.astro
 pkgs/frontend/src/sites/render/IslandIdle.astro
 pkgs/frontend/src/sites/render/IslandOnly.astro
+pkgs/frontend/src/sites/render/resolveBundle.ts        # dev-only: resolve screen từ bundle + demo snapshot
+pkgs/frontend/src/sites/render/validateUi.ts           # dev-only: validate ui (như validate_ui của Rust)
+pkgs/frontend/scripts/check-bundle.mjs                 # npm run bundle:check
+pkgs/frontend/package.json                             # script bundle:check
+pkgs/frontend/bundle.json                              # ui.home (RG0) → ui.search (khi ProductGrid có trong 2 registry)
 pkgs/frontend/src/pages/index.astro                    # migrate
 pkgs/frontend/src/pages/search.astro                   # migrate sau (params → ScreenParams)
 pkgs/frontend/src/__tests__/render-registry.test.ts    # mọi key trong bundle có trong registry
@@ -137,14 +142,20 @@ pkgs/frontend/src/__tests__/render-registry.test.ts    # mọi key trong bundle 
 5. `fetchScreen.ts` (server-side, chỉ gọi trong SSR): GraphQL loopback (`INTERNAL_GRAPHQL_URL`) với timeout ngắn → lỗi thì đọc `bundle.tenants[slug].ui.screens[id]` → lỗi nữa thì `null` (page dùng static). `section()` dùng khi cần refresh lẻ 1 island.
 6. Migrate `index.astro`: mỏng hoá — giữ `ThemeVars`/`Header`/`Footer` ở ngoài, body thay bằng `<ScreenRenderer>`. `search.astro` sau: đọc `searchParams`, map sang `ScreenParams`, truyền vào `screen('search', params)`.
 7. Giữ nguyên các trang có routing đặc thù (`product/[id]`, `blog/`, `category/`) dùng import trực tiếp; không thêm catch-all `[...screen].astro` ở đợt này.
+8. **Chế độ không-backend (bundle-only, `docs/10 §13`):** thêm `resolveBundle.ts` — `resolveScreenFromBundle(slug, id, params)` mirror `docs/10 §5`: sources từ `demo/snapshot.json`, `products` tái dùng `filterDemoProducts()` (không viết lại logic lọc), token merge `theme < screen < section`, section thiếu data → bỏ + log. Trả cùng shape `Screen` như GraphQL để renderer không phân nhánh. Chỉ chạy khi `PUBLIC_USE_MOCK != 'false'`.
+9. Thêm `validateUi.ts` (hand-written, không thêm dep): cùng rule `validate_ui` — depth ≤ 2, component ∈ registry TS, token regex, bindings ⊆ `screen.data`. Gom lỗi.
+10. `fetchScreen.ts` 2 nhánh: mock → dynamic import `demoSnapshot.server` (không kéo vào client bundle) → `resolveBundle`; live → GraphQL với `AbortSignal.timeout(1500)` → lỗi thì bundle → static.
+11. Script `npm run bundle:check` (`scripts/check-bundle.mjs`): `parseBundle` + `validateUi` + coverage registry keys, exit 1 kèm lỗi. Vòng lặp dev không cần Rust/backend: sửa `bundle.json` → `bundle:check` → `npm run dev` (BundleCache tự reload, không restart).
+12. Fixture parity: `bundle.json` + `demo/snapshot.json` là fixture chung; TS test assert `home`/`search` resolve đúng shape (RG1 của Rust assert cùng shape). `ui.search` chỉ thêm khi `ProductGrid`/`FilterPanel` có trong cả registry Rust (RG0) lẫn TS.
 
-**Done:** `/` render từ GraphQL; tắt backend → vẫn render từ `bundle.ui`; gỡ `ui` khỏi bundle → page static cũ hiện. `npm test` + `npm run build` xanh.
+**Done:** `/` render từ GraphQL; tắt backend → vẫn render từ `bundle.ui`; gỡ `ui` khỏi bundle → page static cũ hiện; `PUBLIC_USE_MOCK != 'false'` không có backend → `/` vẫn render đủ 3 section từ bundle và `/search` render grid từ `demo/snapshot.json`; build production (`PUBLIC_USE_MOCK=false`) không còn code `resolveBundle`/`demoSnapshot`. `npm test` + `npm run build` xanh.
 
 **Verify:**
 
 ```bash
-cd pkgs/frontend && npm test && npm run build
+cd pkgs/frontend && npm run bundle:check && npm test && npm run build
 # smoke: backend tắt → GET / vẫn 200 (fallback bundle); gỡ ui → vẫn 200 (static)
+# smoke no-backend: PUBLIC_USE_MOCK=true, không chạy backend → GET / và /search render từ bundle
 ```
 
 ---

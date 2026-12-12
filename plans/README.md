@@ -22,7 +22,7 @@ hiện tại và các tài liệu trong `docs/`.
 >   S1–S6 wiring, `cargo test` + clippy xanh). Lưu ý tên package thực tế là
 >   `crypto/tenant/token/auth/admin` (không phải `petverse-*` như plan ghi).
 > - **Ưu tiên tiếp theo:** Đợt 3 (Sheet → Snapshot → GraphQL/REST live) — điều kiện tiên quyết đã đủ (1E + Đợt 2); 1D chạy song song/tuỳ chọn.
-> - **Đợt 3b (Render GraphQL) planned:** docs đã viết (`docs/10-render-graphql.md` + sửa `docs/01`, `02`, `04`, `05`, `06`, `08`, `architecture`, plan `dot-3b`). Code RG0–RG4 chưa bắt đầu.
+> - **Đợt 3b (Render GraphQL) planned:** docs đã viết (`docs/10-render-graphql.md` §13 bundle-only dev mode + sửa `docs/01`, `02`, `04`, `05`, `06`, `08`, `architecture`, plan `dot-3b`). Code RG0–RG4 chưa bắt đầu.
 > - **Quy ước socket (2026-12-12):** public backend socket đổi tên
 >   `lazycat.sock` → `backend.sock` (`/var/run/backend.sock` trong container,
 >   `PUBLIC_SOCK` cho dev). Admin socket giữ nguyên `lazycat-admin.sock`.
@@ -50,7 +50,7 @@ hiện tại và các tài liệu trong `docs/`.
 | 1E | [dot-1e-bundle-va-sql.md](dot-1e-bundle-va-sql.md) | `bundle` (X1.1), loader FE (X1.2), F1, D1 SQL | — | 4–5 ngày | **D1 + 1E.2 + 1E.3–1E.6 DONE** |
 | 2 | [dot-2-giao-dien-va-schema.md](dot-2-giao-dien-va-schema.md) | Listener/health/feedback (A2, A3), schema đầy đủ (D2), frontend theo bundle (F2, F3) | Đợt 1 (1A–1E) | 1.5–2 tuần | **DONE** (`e763050` backend + frontend cùng đợt; F2.2 polish sâu để Đợt 6) |
 | 3 | [dot-3-mvp-live.md](dot-3-mvp-live.md) | Sheet → Snapshot (M1), GraphQL data + REST read-only, live qua nginx, cache/ETag/rate limit (M2), frontend parity Figma (M1.8) | Đợt 1, 2 | 2–2.5 tuần | **pending** (M1.1 code done, chưa commit) |
-| 3b | [dot-3b-render-graphql.md](dot-3b-render-graphql.md) | Render GraphQL (RG0–RG4): `ui` doc + validate, crate `graphql` render surface, FE registry/renderer, public build-machine auth (`abt_`), publish/rollback | Đợt 3 (RG0–RG2); Đợt 4/5 (RG3/RG4) | ~1 tuần (song song 3/4/5) | **planned** (docs done: `docs/10`) |
+| 3b | [dot-3b-render-graphql.md](dot-3b-render-graphql.md) | Render GraphQL (RG0–RG4): `ui` doc + validate, crate `graphql` render surface, FE registry/renderer (+ bundle-only dev mode khi chưa có backend), public build-machine auth (`abt_`), publish/rollback | Đợt 3 (RG0–RG2); Đợt 4/5 (RG3/RG4) | ~1 tuần (song song 3/4/5) | **planned** (docs done: `docs/10`) |
 | 4 | [dot-4-admin-va-exporter.md](dot-4-admin-va-exporter.md) | `tenant`/`auth`/`crypto`/`token`, admin socket (D3–D6), exporter + warm start + secrets (X1.3, X1.4, X1.6) | Đợt 1, 2, 3 | 2–3 tuần | **Track A DONE** (`c96986e`); Track B pending |
 | 5 | [dot-5-edge.md](dot-5-edge.md) | Internal OIDC endpoint (E1), Lua (E2), reload (X1.5), protected prefixes (S2), sitemap (S1), `/img/` (S3) | Đợt 1, 4 | 1.5–2 tuần | **pending** |
 | 6 | [dot-6-mo-rong-va-release.md](dot-6-mo-rong-va-release.md) | Trang còn lại (M3), sitemap/robots/www, image, release (M4) | Đợt 2, 3, 5 | 1.5–2 tuần | **pending** |

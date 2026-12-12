@@ -487,3 +487,70 @@ and shares the same auth as `screen`.
 | TS schema | `ui-schema.json` regenerated from Rust matches the committed file (CI diff) |
 | TS registry | every `component` key in the demo bundle exists in `registry.ts` (CI failure otherwise) |
 | TS renderer | snapshot: section order, slot nesting, hydration wrapper choice; GraphQL down → bundle fallback; bundle without `ui` → static page |
+| TS bundle resolver (dev) | `home` resolves from `bundle.json` alone; `search` applies `params` via `filterDemoProducts`; unknown component key and bad token are reported by `validateUi` / `bundle:check` |
+
+## 13. Developing without a backend (bundle-only)
+
+The frontend must be authorable and runnable **before the backend exists**.
+Hand-write `bundle.json` (dev fixture at `pkgs/frontend/bundle.json`, read
+via `BUNDLE_FILE`) with `tenants[<slug>].ui`, and let the renderer resolve
+screens locally. No new env switch is introduced: the existing
+`PUBLIC_USE_MOCK` governs the render source too (`docs/01 §8`).
+
+```text
+PUBLIC_USE_MOCK != 'false'  →  resolveScreenFromBundle(slug, id, params)
+                                 ├─ ui doc from bundle.json + BundleCache reload
+                                 ├─ bindings ← demo/snapshot.json (DEMO_SNAPSHOT)
+                                 └─ token merge (§5) + absolute image URLs
+
+PUBLIC_USE_MOCK == 'false'  →  GraphQL screen(...) (1.5 s timeout)
+                                 └─ error → bundle.ui → static page (§8)
+```
+
+**Mechanics.**
+
+- `resolveScreenFromBundle` (`sites/render/resolveBundle.ts`, dev-only)
+  mirrors §5: load sources (`products`/`filters`/`navigation`/`siteInfo`)
+  from the demo snapshot, apply `params` (`products` reuses
+  `filterDemoProducts` from `lib/api.ts` — one filter implementation, no
+  drift), apply `bindings` into `content`, merge tokens
+  `theme < screen < section`, drop sections with missing data (one log line).
+  It returns the **same `Screen` shape** as GraphQL (§4), so
+  `ScreenRenderer`/`SectionRenderer` never branch on source.
+- `fetchScreen` (§8 step 1) dynamic-imports `demoSnapshot.server` inside the
+  mock branch only (SSR-only; never pulled into the client bundle), the
+  same pattern `lib/graphql.ts` already uses. In live mode the call carries
+  a 1.5 s `AbortSignal.timeout` so a missing backend falls back to the
+  bundle instead of hanging the page.
+- `validateUi` (`sites/render/validateUi.ts`, hand-written, no new
+  dependency) enforces the §2/§6 rules against the TS registry: key == `id`,
+  `route` prefix, depth ≤ 2, `component` ∈ registry, token regex, bindings
+  ⊆ `screen.data`. It is the dev-time twin of Rust `validate_ui` — same
+  rules, same error style (collect all, field + message).
+- `npm run bundle:check` (`scripts/check-bundle.mjs`) runs
+  `parseBundle` + `validateUi` + registry-key coverage over a bundle file
+  and exits non-zero with the collected errors. The authoring loop needs no
+  Rust and no backend:
+
+```bash
+cd pkgs/frontend
+# 1. edit bundle.json (ui.home / ui.search)
+npm run bundle:check     # schema/registry errors immediately
+npm run dev              # refresh shows changes (BundleCache, 5 s TTL, no restart)
+npm test                 # registry coverage + resolver golden + fallback
+```
+
+**Limits.**
+
+- Bundle mode is **dev-only**. The production image builds with
+  `PUBLIC_USE_MOCK=false` (Earthfile `+frontend`), so Vite
+  dead-code-eliminates `resolveBundle`/`demoSnapshot` from the shipped
+  bundle. Acceptance: after a production build, those symbols are absent.
+- Bundle mode does not replace backend tests: RG1 must prove Rust resolves
+  the same shape. Drift is caught by a shared fixture —
+  `bundle.json` + `demo/snapshot.json` feed both the TS resolver test and
+  the Rust `graphql` test, asserting the same resolved `Screen` for `home`
+  (no bindings) and `search` (with `products`).
+- `ui.search` is only added once `ProductGrid`/`FilterPanel` exist in
+  **both** registries (RG0 Rust, RG2 TS); adding it earlier makes
+  `validate_ui` reject the demo bundle.
