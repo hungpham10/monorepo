@@ -17,7 +17,7 @@ local INTERNAL_EDGE_TOKEN = os.getenv("INTERNAL_EDGE_TOKEN")
 -- Generic internal call to backend
 local function internal_call(host, path)
     local httpc = http.new()
-    local ok, err = httpc:connect("unix:/var/run/lazycat.sock")
+    local ok, err = httpc:connect("unix:/var/run/backend.sock")
     if not ok then
         ngx.log(ngx.ERR, "[internal] connect to backend failed: ", err)
         return nil, "backend_unavailable"

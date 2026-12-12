@@ -86,7 +86,10 @@ The full edge configuration — include order, Lua/OIDC, sessions, locations, an
 
 - **One public server block** (`listen 80 default_server; server_name _;`) receives every Host. Hosts are not rendered from the bundle at build time; Astro middleware resolves the site from the bundle and returns `404` for unknown hosts. nginx overwrites both `Host` and `X-Forwarded-Host` with `$host`, so a client cannot select a tenant.
 - **One internal listener** on `127.0.0.1:8081` serves `/healthz`, `/metrics`, and `/nginx_status` for the container healthcheck and Alloy. It is unreachable from the public block.
-- **Two upstreams** in the same image: `backend` = `unix:/var/run/lazycat.sock` and `astro_ssr` = `127.0.0.1:4321`.
+- **Two upstreams** in the same image: `backend` = `unix:/var/run/backend.sock` and `astro_ssr` = `127.0.0.1:4321`.
+- **Public socket naming:** the public backend Unix socket is `/var/run/backend.sock`
+  (renamed from `lazycat.sock` on 2026-12-12; `PUBLIC_SOCK` overrides it in dev). The
+  admin socket stays separate at `/var/run/lazycat-admin.sock`.
 
 | Surface | Location | Upstream | Cache |
 |---|---|---|---|

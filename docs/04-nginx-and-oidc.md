@@ -73,7 +73,7 @@ Image path mapping:
   | `lc_oidc` | 1m | host → tenant OIDC config cache (600 s) |
   | `lc_rules` | 1m | bundle version + protected-prefix / filemap snapshot |
 
-- **Cache & upstreams:** `proxy_cache_path ... keys_zone=WEBSITE:100m inactive=60m`; `upstream backend` = `unix:/var/run/lazycat.sock` (keepalive 32); `upstream astro_ssr` = `127.0.0.1:4321` (keepalive 32).
+- **Cache & upstreams:** `proxy_cache_path ... keys_zone=WEBSITE:100m inactive=60m`; `upstream backend` = `unix:/var/run/backend.sock` (keepalive 32; public socket renamed from `lazycat.sock` on 2026-12-12); `upstream astro_ssr` = `127.0.0.1:4321` (keepalive 32).
 - **Logging:** JSON `main` / `detail` formats to stdout; errors to stderr. Alloy consumes container logs.
 - **TLS:** terminated at Cloudflare; nginx listens on `:80` only. `ssl_protocols`, session cache, and gzip are configured for completeness.
 

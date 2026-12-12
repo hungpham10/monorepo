@@ -22,6 +22,9 @@ hiện tại và các tài liệu trong `docs/`.
 >   S1–S6 wiring, `cargo test` + clippy xanh). Lưu ý tên package thực tế là
 >   `crypto/tenant/token/auth/admin` (không phải `petverse-*` như plan ghi).
 > - **Ưu tiên tiếp theo:** Đợt 3 (Sheet → Snapshot → GraphQL/REST live) — điều kiện tiên quyết đã đủ (1E + Đợt 2); 1D chạy song song/tuỳ chọn.
+> - **Quy ước socket (2026-12-12):** public backend socket đổi tên
+>   `lazycat.sock` → `backend.sock` (`/var/run/backend.sock` trong container,
+>   `PUBLIC_SOCK` cho dev). Admin socket giữ nguyên `lazycat-admin.sock`.
 
 ## Cách dùng
 

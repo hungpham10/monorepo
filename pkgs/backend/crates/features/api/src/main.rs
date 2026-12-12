@@ -6,7 +6,7 @@
 //!   degraded: listener up, `/healthz` 200, no tenant routes)
 //! - `SHEET_SOURCE` (`google` default | `csv`), `SHEET_ID_<SLUG_UPPER>`,
 //!   `REFRESH_INTERVAL` (default `15m`)
-//! - `PUBLIC_SOCK` (default: argv[1], else `/var/run/lazycat.sock` —
+//! - `PUBLIC_SOCK` (default: argv[1], else `/var/run/backend.sock` —
 //!   supervisord passes the socket path positionally)
 //! - `PUBLIC_TCP` (default `127.0.0.1:8080`)
 //!
@@ -28,7 +28,7 @@ async fn main() -> std::io::Result<()> {
     let public_sock = std::env::var("PUBLIC_SOCK")
         .ok()
         .or_else(|| std::env::args().nth(1))
-        .unwrap_or_else(|| "/var/run/lazycat.sock".to_string());
+        .unwrap_or_else(|| "/var/run/backend.sock".to_string());
     let public_tcp: SocketAddr = env_or("PUBLIC_TCP", "127.0.0.1:8080")
         .parse()
         .expect("PUBLIC_TCP must be host:port");

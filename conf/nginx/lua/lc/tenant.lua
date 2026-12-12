@@ -37,7 +37,7 @@ local function fetch_tenant_id(host)
     -- Let's assume the backend endpoint is /internal/oidc/<host>/id for this call.
 
     local httpc = http.new()
-    local ok, err = httpc:connect("unix:/var/run/lazycat.sock")
+    local ok, err = httpc:connect("unix:/var/run/backend.sock")
     if not ok then
         ngx.log(ngx.ERR, "[tenant] connect to backend failed: ", err)
         return nil
@@ -83,7 +83,7 @@ function _M.resolve(host, oidc_name)
     end
 
     local httpc = http.new()
-    local ok, err = httpc:connect("unix:/var/run/lazycat.sock")
+    local ok, err = httpc:connect("unix:/var/run/backend.sock")
     if not ok then
         ngx.log(ngx.ERR, "[tenant] connect to backend failed: ", err)
         return nil

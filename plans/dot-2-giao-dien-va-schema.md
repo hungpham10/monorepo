@@ -227,9 +227,9 @@ pkgs/backend/crates/features/feedback/src/input.rs
 
 **Bước**
 
-1. Đảm bảo `upstream backend { server unix:/var/run/lazycat.sock; }`.
-2. Chạy `backend` với `PUBLIC_SOCK=/tmp/lazycat.sock` (dev) hoặc
-   `/var/run/lazycat.sock` (container).
+1. Đảm bảo `upstream backend { server unix:/var/run/backend.sock; }`.
+2. Chạy `backend` với `PUBLIC_SOCK=/tmp/backend.sock` (dev) hoặc
+   `/var/run/backend.sock` (container).
 3. `curl --unix-socket` gọi health/feedback.
 4. Qua nginx: `curl -H 'Host: petverse.vn' http://127.0.0.1/api/petverse/v1/health`.
 5. Thêm `location = /healthz` cho internal listener (đã có) và public block trả
