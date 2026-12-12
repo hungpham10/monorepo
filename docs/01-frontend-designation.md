@@ -7,6 +7,7 @@
 - **Styling:** mobile-first, breakpoints based on the Figma 393 px frame. Tailwind CSS is proposed (or CSS modules/global CSS).
 - **Project name:** `lazycat` (platform) — first site slug `petverse`, API prefix `/api/petverse/`.
 - **Tenant source of truth:** Postgres `sys_*` tables. The public runtime never queries the database; both the frontend and the backend read a **bundle** exported from the DB (`docs/06-tenant-bundle.md`).
+- **Dynamic render (CR):** pages whose layout is declared in the bundle `ui` document render through GraphQL `screen(id, params)` + a compile-time component registry (`sites/render/`). Full contract: `docs/10-render-graphql.md`. Pages with special routing (`product/[id]`, `blog/`, protected prefixes) keep direct imports.
 
 Runtime architecture, nginx cache, and the overall render matrix: see `docs/architecture.md`. Edge OpenResty and OIDC for the staff area (`/staff/`, `/api/staff/`): see `docs/04-nginx-and-oidc.md`. Database schema: see `docs/05-database.md`.
 
@@ -22,6 +23,7 @@ pkgs/frontend/
 │   ├── sites/
 │   │   ├── registry.ts        # siteByHost(): reads the bundle (env `BUNDLE_FILE`) — the ONLY place that knows host → site
 │   │   ├── bundle.ts          # bundle types + validation (version, hosts, tenants, theme, rules)
+│   │   ├── render/            # dynamic render (docs/10 §7): registry.ts (key → component), ScreenRenderer.astro, SectionRenderer.astro, Island.svelte, Island{Load,Visible,Idle,Only}.astro, fetchScreen.ts, types.ts, ui-schema.json (generated from Rust)
 │   │   └── {slug}/
 │   │       ├── config.ts      # PRESENTATION only: category labels (categoryLabels); slug/brand/theme live in the bundle
 │   │       └── pages/         # site-specific routes — level 2 ONLY (see §2.2)
@@ -173,6 +175,10 @@ src/
 
 ## 3. Layers & data fetching
 
+### Layer 0: Screen document (dynamic render)
+
+For pages declared in the bundle `ui` document, the page is **thin**: it reads `Astro.url` params, calls `fetchScreen` (GraphQL `screen(id, params)` with the §11 fallback chain), and renders `<ScreenRenderer>`. The screen decides **which components, in which order, with which props and hydration**; the page decides only **which screen id and params** to request. Contract and resolution rules: `docs/10-render-graphql.md`. Pages with dedicated routing (`product/[id]`, `blog/[slug]`) do not use Layer 0.
+
 ### Layer 1: Pages (Astro SSR)
 - Fetch data **server-side** through `graphql.ts` (internal GraphQL, read-only) to render HTML/SEO.
 - Embed Svelte islands for interactive parts; pass initial props (if any) from the SSR data.
@@ -187,7 +193,7 @@ src/
 - `client:visible` or `client:idle`: secondary/less critical blocks (`FeedbackForm`, non-critical widgets).
 
 ### Layer 3: Lib & Stores
-- `graphql.ts`: used **inside Astro SSR** (server) to call `POST ${INTERNAL_GRAPHQL_URL}/api/<slug>/graphql` — base from env, slug from `Astro.locals.site` (internal endpoint, not public, **read-only**). During frontend development it can point at a mock.
+- `graphql.ts`: used **inside Astro SSR** (server) to call `POST ${INTERNAL_GRAPHQL_URL}/api/<slug>/graphql` — base from env, slug from `Astro.locals.site` (internal endpoint, not public, **read-only**). During frontend development it can point at a mock. `fetchScreen.ts` (Layer 0) is the only caller of the render surface (`screen`/`section`/`screenByPath`, `docs/10 §4`); data queries (`products`, `filters`, …) stay in `graphql.ts`.
 - `api.ts`: used **inside Svelte islands** (client) to call REST `/api/<slug>/v1/*` — **`apiBase` is passed through props from the layout** (islands run in the browser and cannot read `Astro.locals`).
 - `compareStore.ts`: manages the compare-id list **client-side**; the source of truth is `localStorage` (max 4), synchronized across `CompareButton`/`CompareBadge`/`CompareDrawer`/`ComparePage`. The public site has no login, so there is no server-side identity to persist state against.
 - `filterStore.ts`: currently selected filter state (multi-select).
@@ -210,6 +216,8 @@ src/
 | `/blog/[slug]` | Article content (SEO) | Markdown/MDX (+ GraphQL if needed) | Per article | — | Yes | ❌ |
 
 > Note: the GraphQL endpoint is **internal** (Astro SSR calls it server-side, **read-only**). Islands **do not** call GraphQL directly; they use only REST `/v1/*` (compare only fetches data).
+>
+> **Screen-driven rows:** `/`, `/search` (and later `/feedback`) migrate to Layer 0: their `Data at SSR time` becomes `screen(id, params)` returning the resolved `{ content, style, layout }` per section (`docs/10 §4`); the island-after-hydrate behaviour is unchanged because resolved props are passed as island props. Rows marked ❌ keep direct imports until a screen document exists for them.
 >
 > Protected prefixes (§2.3) bypass the HTML cache and must not be served from a shared entry.
 
@@ -310,7 +318,8 @@ pkgs/frontend/src/components/
 # Mandatory from now on — base-only (NO slug; the slug comes from locals.site at request time);
 # the single point to change when the backend is split into a separate BFF.
 # GraphQL goes through nginx (same public :80 port); nginx only allows it when remote_addr
-# is in INTERNAL_GRAPHQL_ALLOW_CIDRS (a nginx env var, not FE).
+# is in INTERNAL_GRAPHQL_ALLOW_CIDRS (a nginx env var, not FE). Loopback SSR needs no token;
+# the public build-machine surface shares this path with Bearer/abt_ auth at the edge (docs/04 §5, docs/10 §10).
 INTERNAL_GRAPHQL_URL=http://127.0.0.1:80
 
 # Path to the tenant bundle (the host/tenant source of truth for registry.ts).
@@ -351,3 +360,14 @@ PUBLIC_USE_MOCK=true
 - **122 `ON_CLICK` buttons have `actions: null`** → navigation/interaction flows are defined in code.
 - No exported styles/components → design tokens are self-defined.
 - The pages `/category/[slug]`, `/kiến-thức`, `/lazy-cat`, `/product/[id]`, `/feedback`, `/blog/[slug]`, `/compare` **have no Figma design yet** → a design must be added before implementation.
+
+## 11. Dynamic render (GraphQL screen + registry)
+
+Full contract: `docs/10-render-graphql.md`. Summary for implementers:
+
+- **Pages stay thin.** A screen-driven page reads params from `Astro.url`, calls `fetchScreen(Astro, screenId, params)`, renders `<ScreenRenderer screen={...} />`. It never imports the sections it renders.
+- **Registry is the allowlist.** `component` values in the bundle are keys, never paths. `sites/render/registry.ts` maps each key to a statically imported Svelte/Astro component with a default hydration. Unknown keys are dropped with one log line; export already rejects them (`docs/10 §3`).
+- **Hydration via 4 static wrappers.** Astro cannot put `client:*` on a dynamic component, so `IslandLoad.astro`, `IslandVisible.astro`, `IslandIdle.astro` and `IslandOnly.astro` each render the single `Island.svelte` dispatcher with a fixed directive. `SectionRenderer` picks the wrapper from `section.hydration`; `none` renders directly.
+- **Props are final.** GraphQL returns `{ content, style, layout }` fully resolved (`docs/10 §5`); the renderer only spreads `{ ...content, ...style }`. Repeated items (`ProductGrid` → `ProductCard`) are rendered inside the owning component, never as per-item sections.
+- **Fallback chain** (`docs/10 §8`): GraphQL `screen` → `bundle.ui.screens[id]` → the page's current static markup. A section-level failure drops only that section.
+- **Catch-all route is not used** for routes with dedicated semantics (`product/[id]`, `blog/`). Add `pages/[...screen].astro` only for purely presentational screens, if ever needed.

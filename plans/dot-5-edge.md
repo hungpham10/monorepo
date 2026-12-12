@@ -144,6 +144,7 @@ pkgs/backend/crates/features/data/src/tenant.rs
    `no-store`.
 4. `internal.graphql_gate()`: CIDR matcher thật (IPv4 + IPv6), mặc định
    `127.0.0.1/32,::1/128`; ngoài → `404`.
+5. **Public GraphQL cho build machine (RG3, `plans/dot-3b-render-graphql.md`):** thêm `access_by_lua_block` trên location `~ ^/api/[a-z0-9-]+/graphql` (port pattern opsense `04-api.conf` + `map/01-jwt.conf` + `map/05-cors.conf`): loopback (SSR) không token; external Bearer JWT (JWKS/HS256) hoặc `abt_` → introspect `POST /internal/token/introspect` (`X-Edge-Token`, cache `ngx.shared.tenant` 60 s, fail-closed `401`); set `X-Tenant-Id`/`X-User-Id`/`X-User-Role`/`X-Client-Id`/`X-Audience-Id`. CORS `OPTIONS` → `204`. Chi tiết: `docs/04 §6.7`.
 5. Test Lua bằng `resty` hoặc test container: CIDR đúng/sai, login redirect có
    `next` đúng encoding.
 

@@ -301,6 +301,23 @@ sha8 = hex(sha256(canonical_json({products, filters, navigation, site_info})))[0
   A corrupt file (or a version failing invariants) logs a warning and falls through; no
   panic, no delete. Log: `warm start slug=… source=db|file version=… docs=… terms=… ms=…`.
 
+### 4.4b UI document in the runtime
+
+The render document (`docs/10-render-graphql.md`) is **not** part of the
+Snapshot and does not flow through this pipeline:
+
+- `TenantRuntime` additionally holds `ui: Option<Arc<UiDoc>>`, set once at
+  bundle load (`docs/06 §8` warm start step 3). It is immutable between
+  bundle reloads — a UI edit requires a bundle re-export/reload, not a
+  catalog refresh.
+- The refresh loop (§4.5) never touches `ui`; `data_version` (§4.3) and
+  `ui.version` (`docs/10 §9`) are independent counters. A screen response's
+  ETag combines both.
+- Export of `ui` happens in the bundle exporter (`docs/06 §7`) from
+  `sys_ui_screen` (`docs/05 §3.15`), atomically with the rest of the bundle.
+  An invalid document aborts the export; the previous bundle (and therefore
+  the previous `ui`) stays active.
+
 ### 4.5 Refresh loop
 
 ```text

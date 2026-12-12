@@ -40,7 +40,7 @@ refresh), `docs/09-search-architecture.md` (index/BM25/storage), `docs/architect
 M1.1 config/runtime
 M1.2 Sheet + normalize + validate
 M1.3 Snapshot persist + warm start + refresh
-M1.4 GraphQL read-only
+M1.4 GraphQL data read-only (render → dot-3b)
 M1.5 REST read-only
 M1.6 live qua nginx
 M1.7 webhook
@@ -217,7 +217,9 @@ pkgs/backend/crates/features/api/src/main.rs
 
 ---
 
-## M1.4 — GraphQL read-only
+## M1.4 — GraphQL data read-only
+
+> **Render GraphQL tách riêng ở Đợt 3b** (`plans/dot-3b-render-graphql.md`, contract `docs/10-render-graphql.md`): `screen`/`screenByPath`/`section` trả cây component + props đã resolve trên **cùng endpoint** `/api/<slug>/graphql`. M1.4 dưới đây chỉ là bề mặt **data** (`products`/`product`/`filters`/`navigation`/`siteInfo`); `comparison`/`recommendations` vẫn không mount.
 
 **File**
 
@@ -258,7 +260,7 @@ pkgs/backend/crates/features/api/src/modules.rs
 7. Test: query mẫu trả đúng; product không tồn tại → `null` (không 500);
    introspection bật ở dev, tắt ở prod (env `GRAPHQL_INTROSPECTION`).
 
-**Done:** Astro SSR lấy được layout + product qua GraphQL.
+**Done:** Astro SSR lấy được layout + product qua GraphQL (data). Render tree (`screen`) là RG1 trong `plans/dot-3b-render-graphql.md`.
 **Verify:** `cargo test -p graphql`; `curl -X POST .../api/petverse/graphql -d '{"query":"{ siteInfo { copyright } }"}'`.
 
 ---

@@ -80,6 +80,8 @@ Two evaluation paths exist behind the same semantics: a purely synchronous gate 
 
 **Hydration guidance (Astro):** `client:load` for the main interactive islands (`SearchBox`/filter/grid on `/search`, `ComparePage` on `/compare`); `client:visible` or `client:idle` for forms and secondary blocks (`FeedbackForm`, non-critical badges/drawers).
 
+**Screen-driven pages (CR, `docs/10-render-graphql.md`):** `/` and `/search` migrate to Layer 0 — the page requests `screen(id, params)` and renders the returned sections through the compile-time registry (`sites/render/`). Their `Data at SSR time` becomes the resolved render tree (`props` = `{ content, style, layout }` per section); hydration per section comes from `section.hydration` via the four static wrappers (`IslandLoad/Visible/Idle/Only`). All other rows keep direct imports until a screen document exists for them. Fallback is GraphQL → `bundle.ui` → static page (`docs/10 §8`).
+
 ### 3.2 nginx edge (routing & cache)
 
 The full edge configuration — include order, Lua/OIDC, sessions, locations, and known gaps — is documented in `docs/04-nginx-and-oidc.md`. The essentials:
@@ -97,14 +99,14 @@ The full edge configuration — include order, Lua/OIDC, sessions, locations, an
 | Public REST | `/api/<slug>/v1/` | backend | bypass (never cached) |
 | Images | `/img/` | backend/S3 | bypass; filemap lookup + tenant prefix whitelist |
 | Webhook | `/api/webhook/<id>` | backend | bypass |
-| GraphQL | `/api/<slug>/graphql` | backend | bypass; `404` unless `remote_addr` is in the IP allowlist |
+| GraphQL | `/api/<slug>/graphql` | backend | bypass (POST); `404` unless loopback (SSR) or a valid build-machine token at the edge — `docs/04 §5`, `docs/10 §10` |
 | Admin | `/api/admin/` | — | `404` from the edge; the real admin API uses its own socket |
 | Internal control | `/internal/` | — | `404` from the edge |
 | Staff UI / API | `/staff/`, `/api/staff/` | Astro / backend | bypass; edge OIDC |
 
 - **Cache ownership:** Astro sets `Cache-Control`/`X-Accel-Expires`; nginx keeps `proxy_cache_lock`, `use_stale`, and `background_update` for stampede protection. The cache key includes `$host`, so tenants never share entries. REST `/v1/*` uses `proxy_no_cache 1; proxy_cache_bypass 1;`.
 - **Protected prefixes:** rules from the bundle are enforced here (longest prefix wins, fail-closed). Unauthenticated → `302 /login?next=<path>`; authenticated without the role → `403`. Protected responses bypass `proxy_cache` and carry `Cache-Control: private, no-store`.
-- **GraphQL gate:** Astro reaches GraphQL through the same public nginx port. `lc.internal.graphql_gate()` allows only addresses in `INTERNAL_GRAPHQL_ALLOW_CIDRS` (env on nginx) and returns `404` otherwise. It is an IP allowlist, not authentication; a process inside the container on loopback still bypasses it. **TODO:** CIDR matching in Lua (`resty.iputils` or an equivalent).
+- **GraphQL gate:** Astro reaches GraphQL through the same public nginx port. `lc.internal.graphql_gate()` allows only addresses in `INTERNAL_GRAPHQL_ALLOW_CIDRS` (env on nginx) and returns `404` otherwise. It is an IP allowlist, not authentication; a process inside the container on loopback still bypasses it. **TODO:** CIDR matching in Lua (`resty.iputils` or an equivalent). The **public build-machine surface** shares this path: external callers must present a Bearer JWT (JWKS/HS256) or an `abt_` base token introspected by the edge (60 s cache); loopback SSR stays unauthenticated. Detail: `docs/04 §5`–`§6`, `docs/10 §10` (RG3).
 - **Staff OIDC (optional):** `/staff/` and `/api/staff/` are protected by lua-resty-openidc. Tenant OIDC config is fetched from the backend's `/internal/oidc/<host>/config` over the Unix socket with `X-Edge-Token`, cached for 600 s. See `04-nginx-and-oidc.md §6–§9` for flows, sessions, and the edge/backend auth boundary.
 - **Prerequisite for Host resolution:** `astro.config.mjs` must set `security.allowedDomains: [{}]`; otherwise `Astro.url` falls back to `localhost` and every site 404s. Regression test: `pkgs/frontend/src/__tests__/astro-config.test.ts`.
 
@@ -113,6 +115,7 @@ The full edge configuration — include order, Lua/OIDC, sessions, locations, an
 - The backend attaches `X-Data-Version` (and `ETag` where appropriate) to GraphQL/REST responses and exposes it through `GET /api/<slug>/v1/health` (per-tenant readiness; liveness is `GET /healthz`). The header is injected by a `Configure` middleware that resolves the tenant from the path and reads its runtime metadata; controllers do not set it.
 - On REST `GET` (and `/health` 200): `ETag: "<data_version>"`. A matching `If-None-Match` answers `304` with no body, keeping `ETag` and `X-Data-Version`. GraphQL is POST → no `ETag`. `data_version` only changes when the Snapshot content changes (`docs/08-data-pipeline.md §4.3`), so unchanged data keeps a stable `ETag` across refreshes.
 - Astro SSR embeds `X-Data-Version` in the HTML (for example `<meta name="x-data-version" content="...">`) for debugging and observing refresh latency. Cost is ~0.
+- **Render surfaces also version by `ui.version`** (independent counter, `docs/10 §9`): a screen response's ETag is `"<slug>:<screen>:<ui_version>:<data_version>"`, so a UI edit and a catalog refresh bust the cache independently. `Screen.version` in GraphQL responses is `ui.version` at resolution time.
 
 ### 3.4 Monoserver packaging (Earthfile + supervisor) & observability
 
@@ -127,7 +130,7 @@ The full edge configuration — include order, Lua/OIDC, sessions, locations, an
 |-------|----------|-------|---------|---------|
 | REST v1 | `/api/<slug>/v1/*` (first site: `/api/petverse/v1/*`) | Public (through nginx) | Svelte islands, future mobile app | Interactive/simple work: search, filters, products, comparison data, feedback |
 | Images | `/img/<src>` | Public (through nginx) | Browsers | Resolve `src` through the tenant filemap to a private S3 object; default image when missing |
-| GraphQL | `/api/<slug>/graphql` | **Internal only** | Astro SSR | Nested data for HTML rendering in one request, served from the Snapshot |
+| GraphQL | `/api/<slug>/graphql` | **Internal SSR + public build machine (render surface)** | Astro SSR; mini-app builders (Zalo/Telegram) | Data surface: nested catalog data for HTML in one request (§4.2). Render surface: resolved screen trees — `component` + `props {content,style,layout}` (§4.2b, `docs/10`) |
 | Staff UI / API | `/staff/*`, `/api/staff/*` | Staff only (edge OIDC) | Staff tooling | Operational/staff views; identity forwarded as `X-Edge-User-*` |
 | Internal control | `/internal/oidc/<host>/*` | Backend only, blocked at the edge | nginx Lua | Tenant OIDC config for edge auth (`X-Edge-Token`) |
 
@@ -158,7 +161,7 @@ Each route declares one input type. GET routes decode it from the query string; 
 >
 > **No path parameters.** Identifiers travel in the query string (`?id=`, `?ids=`) rather than the path. This keeps every REST route a static path, which is what the dispatcher's route table supports.
 
-### 4.2 Internal GraphQL — schema (read-only, minimal)
+### 4.2 GraphQL — data surface (read-only, minimal)
 
 ```graphql
 type NutritionProfile {
@@ -220,6 +223,48 @@ extend type Query {
 - `search`/`comparison` in GraphQL are optional: enable them when `/search` needs SSR results for SEO or when server-side rendering needs matching data. The default is to keep the schema minimal.
 - Every resolver reads the **in-RAM Snapshot**; use `async-graphql` + **DataLoader** from the start to keep the boundary clear and ease a later move to a database.
 
+### 4.2b GraphQL — render surface (screen trees)
+
+The same endpoint also serves **UI composition** (`docs/10-render-graphql.md`):
+
+```graphql
+scalar JSON
+
+type Section {
+  id: ID!
+  screenId: ID!
+  component: String!
+  hydration: String!
+  props: JSON!
+  slots: [Slot!]!
+}
+
+type Slot { name: String!, sections: [Section!]! }
+
+type Screen {
+  id: ID!
+  route: String!
+  title: String!
+  version: Int!
+  tokens: JSON!
+  sections: [Section!]!
+}
+
+input ScreenParams { q: String, type: [String!], life_stage: [String!], health_need: [String!], species: [String!], brand: [String!], price_min: Float, price_max: Float, limit: Int, offset: Int }
+
+extend type Query {
+  screen(id: ID!, params: ScreenParams): Screen
+  screenByPath(path: String!, params: ScreenParams): Screen
+  section(screenId: ID!, sectionId: ID!): Section
+  screens: [Screen!]!
+}
+```
+
+- `props` is **fully resolved** `{ content, style, layout }` (bindings applied, tokens merged, image URLs absolute — `docs/10 §5`–`§6`). The client only spreads props; it never fetches data per component.
+- Every section carries `screenId` + `component` (registry key). The client registry is an allowlist; unknown keys are dropped at render and rejected at export (`docs/10 §3`).
+- Unknown screen → `null`; tenant without `ui` → `null` / `[]`. Never a 500 for composition.
+- Public build machines (Zalo/Telegram) consume `screen`/`screens` with edge Bearer/`abt_` auth; tokens are never embedded in shipped apps (`docs/10 §10`, RG3 in `plans/dot-3b-render-graphql.md`).
+
 ## 5. Data, Snapshots & operations
 
 - **`data` (crate/service):** loads data from Sheets, normalizes it, builds the **in-RAM Snapshot**, **persists it** (Postgres search store + `snapshot.json` fallback) for warm starts, and refreshes periodically. Exposes `X-Data-Version`/timestamp. The full pipeline (Sheet contract, validation, all-or-nothing, warm start, refresh) is `docs/08-data-pipeline.md`; the search index + storage design is `docs/09-search-architecture.md`.
@@ -231,7 +276,7 @@ extend type Query {
 ## 6. Versioning & error handling
 
 - **REST:** explicit `/v1`. Breaking changes → `/v2`.
-- **GraphQL:** no path versioning; use `@deprecated` (the endpoint is internal, so Astro and the API deploy together).
+- **GraphQL:** no path versioning; use `@deprecated` (the endpoint is internal, so Astro and the API deploy together). Render screens additionally carry `ui.version` in every response (`Screen.version`, `docs/10 §9`); breaking a screen's shape means bumping `ui.version` and keeping the old screen id until clients migrate.
 - **REST errors:** standard HTTP status + body `{ "error": string }`.
 - **GraphQL errors:** the standard `errors` array in the JSON response (HTTP 200).
 
@@ -266,6 +311,7 @@ The edge adds its own statuses before a request reaches the dispatcher: `302` fo
 2. **GraphQL (read-only) for SSR:** `products`, `product`, `filters`, `navigation`, `siteInfo` → home, category, and detail pages render and cache through nginx.
 3. **REST for islands:** `/v1/search`, `/v1/filters`, `/v1/products`, `/v1/product?id=`, `/v1/compare?ids=`, `/v1/feedback`.
 4. Add `search`/`comparison` to GraphQL **only when** an SSR route actually needs them.
+5. **Render GraphQL (RG0–RG2, `plans/dot-3b-render-graphql.md`):** `ui` model + `validate_ui`, `screen`/`screenByPath`/`section` resolvers, frontend registry + hydration wrappers, migrate `/` then `/search`. **RG3:** public build-machine auth (`abt_` introspect). **RG4:** admin publish/rollback of `sys_ui_screen` (`plans/dot-4`).
 
 ## 9. Detailed references
 
@@ -275,3 +321,4 @@ The edge adds its own statuses before a request reaches the dispatcher: `302` fo
 - **Edge (nginx + OIDC):** `docs/04-nginx-and-oidc.md` — include order, locations, cache, staff OIDC, edge/backend auth boundary.
 - **Database schema:** `docs/05-database.md` — `sys_*` tables, RBAC hierarchy, migrations, seeds.
 - **Tenant bundle:** `docs/06-tenant-bundle.md` — bundle schema, prefix rules, role closure, filemap, exporter, warm start.
+- **Render GraphQL:** `docs/10-render-graphql.md` — `ui` document, screen SDL, props resolution, styling policy, registry/hydration, fallback, public build surface.

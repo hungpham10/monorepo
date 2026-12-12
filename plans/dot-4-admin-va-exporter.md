@@ -204,6 +204,10 @@ pkgs/backend/Cargo.toml
 ### X1.4 — Warm start + fail modes
 - Phụ thuộc Đợt 3 `TenantRuntime` + Đợt 2 `serve_all`.
 
+### RG4 — UI screen publish/rollback (Đợt 3b)
+- Bảng `sys_ui_screen` (+ `sys_ui_screen_version`) theo `docs/05 §3.15`; CRUD draft + `publish` (validate `validate_ui` → 422 khi sai) + `rollback` trên admin socket. Chi tiết + file/verify: `plans/dot-3b-render-graphql.md` RG4.
+- Exporter (X1.3) merge các screen đã publish vào `Tenant.ui` (`docs/06 §2.4`); không có screen nào published → không xuất field `ui`. Trigger export thêm: publish/rollback UI → schedule export như các mutation config khác.
+
 ---
 
 ## Checkpoint Track A (C4-A)

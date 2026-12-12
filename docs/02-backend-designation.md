@@ -23,7 +23,7 @@ pkgs/backend/
     │   ├── typetag/                 # #[register] proc macro
     │   └── restapi/                 # #[handler], #[gate], #[component] proc macros
     ├── models/
-    │   ├── bundle/                  # Tenant bundle schema + validate + rule matching (serde only; mirrored by TS `sites/bundle.ts`)
+    │   ├── bundle/                  # Tenant bundle schema + validate + rule matching + `ui` render doc (`validate_ui`, serde only; mirrored by TS `sites/bundle.ts`)
     │   └── catalog/                 # Domain DTOs + serde (Product, Filter*, NutritionProfile, Comparison*, Feedback, NavigationItem, SiteInfo)
     ├── libraries/
     │   ├── restapi/                 # HTTP dispatcher: Module/Route/Branch/Gate, Input/Output, ApiError, AppState, serve
@@ -39,7 +39,7 @@ pkgs/backend/
         ├── token/                   # Admin tokens: issue/rotate/resolve `sys_token_map` + user token helpers
         ├── data/                    # Runtime pipeline: bundle loader + `slug → TenantRuntime` map, Sheet/CSV → Snapshot → RAM per tenant, Postgres search store + disk persistence (docs/09), refresh + `/api/webhook/{id}`
         ├── feedback/                # Receive/store/forward feedback (business logic) — one file per tenant (slug)
-        ├── graphql/                 # Read-only GraphQL schema + resolvers (async-graphql + DataLoader), reading the current tenant's Snapshot
+        ├── graphql/                 # Read-only GraphQL (async-graphql + DataLoader): data surface (`products`/`product`/`filters`/`siteInfo`) + render surface (`screen`/`screenByPath`/`section`); context = current tenant Snapshot + `ui` doc (docs/10)
         └── api/                     # Composition root: builds modules, binds listeners, middleware, binary `backend`
 ```
 
@@ -94,6 +94,7 @@ The dispatcher's route paths are static. Tenant modules are therefore built **at
 - `api` calls a builder per tenant (`petverse_module(&runtime, slug)`) which emits static paths such as `/api/petverse/v1/search`.
 - Handlers are closures that **capture `Arc<TenantRuntime>`**. The request path neither parses a slug nor looks up a tenant; a request can only reach the runtime of the module that owns its path.
 - Adding a tenant = write DB rows (`sys_tenant` + `sys_host_slug`) → run the exporter → restart. A config-only bundle change can reload in place, but a **new slug cannot**, because routes are static.
+- **GraphQL route:** each tenant module mounts `POST /api/<slug>/graphql` (`GraphqlRequest` input) whose controller builds an `async-graphql` schema with the tenant's `Snapshot` + `ui` doc as context. The query cannot select another tenant — context is captured per module, same as REST closures. Auth at the edge (loopback SSR vs public build machine) is documented in `docs/04 §5` and `docs/10 §10`; the backend trusts only the identity headers nginx sets (`X-User-Id`, `X-User-Role`, …).
 
 ## 4. Admin / Auth / Token foundation (Track A)
 
@@ -158,7 +159,7 @@ AAD bundle: `"<tenant_id>:oidc:<name>:client_secret|session_secret"`.
 ## 5. Schema & Bundle (single source)
 
 - **SQL bootstrap** (`sql/postgres/*.sql`, `sql/mysql/*.sql`) is the canonical schema. Feature crates map to it; no duplicate schema in Rust.
-- **Bundle** (`docs/06-tenant-bundle.md`) is the only runtime config artifact. Rust (`bundle`) and TS (`sites/bundle.ts`) share exact JSON shape; test round-trip with same fixture.
+- **Bundle** (`docs/06-tenant-bundle.md`) is the only runtime config artifact. Rust (`bundle`) and TS (`sites/bundle.ts`) share exact JSON shape; test round-trip with same fixture. The **`ui` render document** (§2.4 of `docs/06`) is part of the bundle: exported from `sys_ui_screen` (`docs/05 §3.15`), validated by `validate_ui` at export, and consumed by `graphql` (resolution) and Astro (fallback) — see `docs/10-render-graphql.md`.
 - **Catalog data pipeline** (`docs/08-data-pipeline.md`): Sheet contract, normalize/validate/report, all-or-nothing publish, Snapshot persistence + warm start, refresh + webhook.
 - **Vault:** DB blob (binary) and bundle secret (JSON) are different formats with different AAD; exporter bridges them.
 
@@ -169,4 +170,5 @@ AAD bundle: `"<tenant_id>:oidc:<name>:client_secret|session_secret"`.
 - **No external deps** beyond `docs/02 §2`. Exception: Track A adds minimal crypto deps (`aes-gcm`, `rand`/`getrandom`, `base64`, `sha2`).
 - **Fail closed:** unknown host 404; bad bundle 503; no auth 401; no permission 403; no config 503.
 - **Secrets:** never in bundle/log/response plaintext. `MASTER_KEY` env only. No `Authorization`/`abt_*` in logs.
-- **One crate, one job:** `tenant` = admin/Postgres; `data` = runtime pipeline; `auth` = JWT verification; `token` = token lifecycle.
+- **One crate, one job:** `tenant` = admin/Postgres; `data` = runtime pipeline; `auth` = JWT verification; `token` = token lifecycle; `graphql` = read-only schemas (data + render) over Snapshot/`ui`.
+- **GraphQL returns data, never markup:** render queries return `component key + props (content/style/layout) + slots` only. No HTML, no CSS source, no module paths (`docs/10 §1`, `§6`).

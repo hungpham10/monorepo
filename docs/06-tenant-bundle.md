@@ -71,6 +71,31 @@ Postgres (sys_*) ──exporter (X1.3)──▶ bundle.json (DATA_DIR)
           { "loc": "/",       "freq": "daily",  "priority": 1.0 },
           { "loc": "/search", "freq": "weekly", "priority": 0.8 }
         ]
+      },
+      "ui": {
+        "version": 1,
+        "screens": {
+          "home": {
+            "id": "home",
+            "route": "/",
+            "title": "Trang chủ",
+            "data": [],
+            "sections": [
+              {
+                "id": "search",
+                "component": "SearchHero",
+                "hydration": "load",
+                "props": {
+                  "content": { "placeholder": "Tìm thức ăn cho mèo...", "submit_to": "/search" },
+                  "style": { "variant": "default", "tokens": {} },
+                  "layout": {}
+                },
+                "bindings": {},
+                "slots": {}
+              }
+            ]
+          }
+        }
       }
     }
   }
@@ -99,6 +124,7 @@ Postgres (sys_*) ──exporter (X1.3)──▶ bundle.json (DATA_DIR)
 | `role_closure` | yes | Role name → effective role names including inherited parents. |
 | `files` | yes (may be `[]`) | Filemap prefix entries (§4). |
 | `sitemap.entries` | no | Explicit sitemap overrides; merged with Astro and Snapshot URLs (§5). |
+| `ui` | no | Render document (screens → sections → props). Absent means render GraphQL returns `null` and Astro uses static pages. Shape and rules: `docs/10-render-graphql.md §2`. |
 
 ### 2.3 `oidc` object
 
@@ -113,6 +139,48 @@ Postgres (sys_*) ──exporter (X1.3)──▶ bundle.json (DATA_DIR)
 | `secrets.session_secret` | Encrypted edge session secret (X1.6). |
 
 Plaintext secrets never appear in the bundle. A consumer without `MASTER_KEY` treats the tenant as having no usable OIDC config (fail closed).
+
+### 2.4 `ui` object (render document)
+
+Optional per tenant. When present it is the exported form of `sys_ui_screen`
+(`docs/05-database.md §3.15`):
+
+```json
+"ui": {
+  "version": 1,
+  "screens": {
+    "home": {
+      "id": "home",
+      "route": "/",
+      "title": "Trang chủ",
+      "data": [],
+      "tokens": {},
+      "sections": [
+        {
+          "id": "search",
+          "component": "SearchHero",
+          "hydration": "load",
+          "props": {
+            "content": { "placeholder": "Tìm thức ăn cho mèo...", "submit_to": "/search" },
+            "style": { "variant": "default", "tokens": {} },
+            "layout": {}
+          },
+          "bindings": {},
+          "slots": {}
+        }
+      ]
+    }
+  }
+}
+```
+
+- `version` increments independently of the bundle `version` (§2.1); GraphQL
+  exposes it as `Screen.version` (`docs/10-render-graphql.md §9`).
+- `screens` keys equal `screen.id`; `route` starts with `/`; section nesting
+  depth is at most 2; every `component` is a registry key; every style token
+  matches the rule in `docs/10 §6`. All violations fail the export (§11).
+- `bindings` resolve at GraphQL query time (§10 §5) and are not part of the
+  wire response; the client only ever sees resolved `props`.
 
 ## 3. Prefix rules & hidden pages
 
@@ -200,8 +268,8 @@ admin   → [admin, staff, viewer]
 
 ```text
 BEGIN read-only transaction
-  load active tenants, host→slug, roles, role maps, OIDC, sitemap, filemap
-  validate invariants (host/slug format, one slug per host, roles acyclic, files prefixes)
+  load active tenants, host→slug, roles, role maps, OIDC, sitemap, filemap, ui screens
+  validate invariants (host/slug format, one slug per host, roles acyclic, files prefixes, ui via validate_ui)
   compute role closure
   encrypt/attach OIDC secrets if X1.6 is enabled
 COMMIT
@@ -217,6 +285,7 @@ retain the previous N bundle files     # for rollback
 - **Retention:** keep a small number of previous versions for rollback (`OPS_ROLLBACK`).
 - **New slug:** the bundle can add a slug, but the backend builds static routes at startup, so a new slug still requires a restart; a version bump only reloads configuration (theme, rules, secrets).
 - **Triggers:** export after each admin tenant-config mutation (debounced), on the manual `bundle:export` admin action, at boot when the file is missing, and periodically (10 min) as a self-heal fallback. Unchanged content does not write or bump `version`. Policy detail lives in `plans/dot-4 §X1.3`.
+- **`ui` is exported atomically with the rest.** Screen documents come from `sys_ui_screen` (`docs/05-database.md §3.15`); a tenant without published screens exports no `ui` field (backward compatible). A `ui` validation failure aborts the whole export (previous bundle stays) unless the failing screen is explicitly unpublished.
 - **Volume:** `DATA_DIR` (`/var/lib/lazycat`) must be a persistent volume in deployment. The image seeds `bundle.json` from a fixture only until the exporter exists; without a volume, redeploying the image loses the runtime bundle.
 
 ## 8. Warm start (X1.4)
@@ -266,11 +335,13 @@ This is why a bundled, encrypted OIDC secret matters (X1.6): without it, a DB ou
 | `files[].src` not `/…/` | Reject the export. |
 | `rules` protected without roles | Reject the export. |
 | Secret decryption failure | Tenant OIDC unavailable; protected pages `503`/fail closed. |
+| `ui` section depth > 2, unknown component, bad props, binding to undeclared source, illegal style token | Reject the export (render-contract bug). See `docs/10-render-graphql.md §2`, `§6`. |
 | Bundle file missing at boot | Degraded: `/healthz` up, tenant routes `503` with `Retry-After`. |
 
 ## 12. Consumer checklist
 
 - **Backend (`data`/`tenant`):** build `TenantRuntime` from the bundle at startup; expose `X-Data-Version`; never read `tenants.toml`.
 - **Astro (`sites/registry.ts`):** read `BUNDLE_FILE` with `fs` at runtime, validate, normalize the host, set `locals.site`, return `404` for unknown hosts.
+- **Astro renderer (`sites/render/`):** consume GraphQL `screen` first; on failure read `ui` from the bundle; on absence fall back to the static page. Registry keys must match the Rust allowlist (`docs/10-render-graphql.md §3`, `§8`).
 - **nginx Lua:** apply `rules` (longest prefix, fail closed), map `/img/` through `files`, fetch OIDC config from the backend RAM endpoint with `X-Edge-Token`.
 - **Tests:** host normalization, unknown host, protected prefix precedence, public override, role closure inheritance, filemap prefix traversal, bundle version reload, and warm start with the DB down.

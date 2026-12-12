@@ -125,7 +125,7 @@ Because it is a separate listener, it cannot be reached through the public block
 | `~ ^/api/[a-z0-9-]+/v1/` | `backend` | bypass | none | Public REST for islands; never cached |
 | `^~ /img/` | `backend`/S3 | bypass | none (or rule roles) | Filemap lookup + tenant S3 prefix whitelist; default image on miss. **Not implemented yet (S3.1, §11)** — until then fixtures use public `/images/…` |
 | `~ ^/api/webhook/[a-z0-9-]+$` | `backend` | bypass | backend HMAC | Rebuild webhook |
-| `~ ^/api/[a-z0-9-]+/graphql` | `backend` | bypass | IP allowlist (`lc.internal.graphql_gate`) | `404` unless `remote_addr` is in `INTERNAL_GRAPHQL_ALLOW_CIDRS` |
+| `~ ^/api/[a-z0-9-]+/graphql` | `backend` | bypass | Loopback: IP allowlist (`lc.internal.graphql_gate`). External build machine: Bearer JWT or `abt_` (§6.7) | `404` unless loopback-allowlisted **or** carrying a valid token; unauthenticated external → `401` (§6.7), never `403` (do not reveal surface) |
 | `/` | `astro_ssr` | `WEBSITE`, 60 s fallback | none | Public HTML |
 
 Notes:
@@ -133,7 +133,7 @@ Notes:
 - `^~` prefixes (`/staff/`, `/api/staff/`, `/api/admin/`, `/internal/`) stop regex evaluation, so the generic REST/GraphQL regexes cannot capture them.
 - `/api/admin/` is blocked at the edge even though the REST regex would match `/api/admin/v1/*`. The backend also fails closed, so this is defence in depth.
 - `/internal/` is the edge-to-backend control surface (see §8). It must never be reachable publicly.
-- **GraphQL runs on the single public port.** Astro calls `http://127.0.0.1:80/api/<slug>/graphql`. `graphql_gate()` allows the request only when `remote_addr` is in `INTERNAL_GRAPHQL_ALLOW_CIDRS`; otherwise it returns `404` (not `403`, to avoid revealing the endpoint). External Cloudflare traffic is never in the allowlist.
+- **GraphQL runs on the single public port.** Astro calls `http://127.0.0.1:80/api/<slug>/graphql`. `graphql_gate()` allows the request only when `remote_addr` is in `INTERNAL_GRAPHQL_ALLOW_CIDRS`; otherwise it returns `404` (not `403`, to avoid revealing the endpoint). External Cloudflare traffic is never in the allowlist. **Build machines** (Zalo/Telegram) use the same path from outside with a Bearer token (§6.7): loopback (SSR, no token) and external (token required) are two branches of one location — there is no separate public GraphQL path (`plans/dot-3b-render-graphql.md` RG3).
 - **Protected prefixes** come from the bundle. The edge evaluates them in `access_by_lua` before proxying any public location: unauthenticated → `302 /login?next=<path>`; authenticated without the role → `403`; authorized → proxy. Matching is by the longest prefix, and a tie resolves to protected (fail-closed). Protected responses bypass `proxy_cache` and set `Cache-Control: private, no-store`.
 - Reserved tenant slugs: `admin`, `webhook`, `healthz`, `metrics`, `s`. The exporter and the bundle loader reject them; nginx only needs the regex `[a-z0-9-]+`.
 
@@ -243,6 +243,33 @@ These headers are trusted only because `/staff/` and `/api/staff/` are the only 
 
 All error bodies are JSON `{ "error": string }`, except `302` redirects.
 
+### 6.7 Public GraphQL for build machines (RG3)
+
+One location (`~ ^/api/[a-z0-9-]+/graphql`, §5), two branches decided in an
+`access_by_lua_block` ported from the opsense pattern (`04-api.conf` +
+`map/01-jwt.conf` + `map/05-cors.conf`):
+
+| Branch | Condition | Behaviour |
+|---|---|---|
+| Loopback SSR | `remote_addr` in `INTERNAL_GRAPHQL_ALLOW_CIDRS` (Astro in-container) | Allowed without a token; sets `X-User-Id: internal`. Browsers never take this branch (their `remote_addr` is Cloudflare). |
+| External, JWT | `Authorization: Bearer <jwt>` not starting with `abt_` | Verify via JWKS (or HS256 per tenant config); set `X-User-Id`, `X-User-Role`, `X-Client-Id`, `X-Audience-Id`. Invalid → `401` JSON. |
+| External, `abt_` | Bearer starts with `abt_` | Introspect: `POST /internal/token/introspect` over the public socket (`/var/run/backend.sock`) with `X-Edge-Token` + `X-Tenant-Id`, body `{ token }`. Resolution uses `TokenStore::resolve_user_token` (hash/expiry/revoke). Cache the raw response in `ngx.shared.tenant` under `abt:<sha1_bin(token)>` for **60 s** — revocation takes effect within 60 s. Inactive/backend error → `401` (fail closed). |
+| External, no/invalid token | — | `401` JSON `{ "error": "…" }`. Never `403`, never the `404` used for non-allowlisted loopback probes. |
+
+Rules:
+
+- The backend is the trust anchor for `abt_`: nginx only forwards the raw
+  introspect response and the `X-Tenant-Id` it resolved from the bundle; the
+  `user_id` claim comes from `resolve_user_token`, never from nginx.
+- Tokens are never logged; cache keys are SHA-1 hashes. Introspect responses
+  may later grow `role`/`scopes`/`expires_at` without an nginx change — nginx
+  already forwards `active`/`user_id`/`tenant_id` and ignores extras.
+- CORS: `OPTIONS` preflight answers `204` with the allowlist from
+  `map/05-cors.conf` (build machines are non-browser clients; this mainly
+  protects future browser-admin tooling).
+- `buildManifest` (§10 of `docs/10-render-graphql.md`) rides this same
+  location and auth; it returns screen metadata only, no content.
+
 ## 7. Caching & security matrix
 
 | Surface | Cache | `Set-Cookie` | Auth |
@@ -270,6 +297,7 @@ The edge expects the following endpoints on the **public** Unix socket, hidden f
 |---|---|---|
 | `GET /internal/oidc/<host>/id` | `{ "id": "<tenant>" }` | tenant lookup (currently unused by Lua) |
 | `GET /internal/oidc/<host>/config?name=<name>` | OIDC config object (§6.3) | edge login/session configuration |
+| `POST /internal/token/introspect` | `{ "active": bool, "tenant_id"?: int, "user_id"?: string }` | `abt_` base-token resolution for the public GraphQL location (§6.7); body `{ "token": "abt_…" }`, headers `X-Edge-Token`, `X-Tenant-Id` |
 
 Rules:
 
@@ -306,7 +334,7 @@ Admin never goes through nginx. Staff never goes through the admin socket. A cha
   ```
   The dedicated `search`/`feedback` locations (§5) apply `limit_req zone=search burst=10 nodelay` and `zone=feedback burst=5 nodelay` and must be declared **before** the generic `/v1/` regex (nginx picks the first matching regex location). A dedicated `error_page 429 = @too_many` returns JSON `{ "error": "rate limited" }` instead of the default HTML page. Exceeding feedback lands before the backend — this is what keeps the JSONL sink from filling the disk.
 - **TLS:** Cloudflare terminates TLS; `X-Forwarded-Proto` is pinned to `https`. Do not expose `:80` directly.
-- **GraphQL gate:** the allowlist is IP-based, not an auth token. Any process inside the container that reaches loopback can still call GraphQL; keep the allowlist tight and consider adding an internal token later. **TODO:** `graphql_gate()` must implement real CIDR matching (or vendor `resty.iputils`); until then it matches an exact address or a /32 / /128, so broader ranges do not work.
+- **GraphQL gate:** the loopback allowlist is IP-based, not an auth token. Any process inside the container that reaches loopback can still call GraphQL; keep the allowlist tight. External build machines authenticate at the edge (§6.7: JWT or `abt_` introspect, 60 s cache) — the backend trusts only nginx-set identity headers. **TODO:** `graphql_gate()` must implement real CIDR matching (or vendor `resty.iputils`); until then it matches an exact address or a /32 / /128, so broader ranges do not work.
 
 ## 11. Known gaps
 
@@ -314,7 +342,8 @@ Recorded as observed state, not as a work list.
 
 | Gap | Detail |
 |---|---|
-| GraphQL CIDR matcher (TODO) | `graphql_gate()` needs real CIDR parsing; until implemented it matches an exact address or /32 / /128 only. |
+| GraphQL CIDR matcher (TODO) | `graphql_gate()` needs real CIDR parsing; until implemented it matches an exact address or /32 / /128 only. The build-machine branch (§6.7, RG3) does not exist yet — external GraphQL is still `404`. |
+| `abt_` introspect endpoint (RG3) | `POST /internal/token/introspect` + the §6.7 `access_by_lua_block` are designed, not implemented. Until then, `abt_` tokens cannot call public GraphQL. Cache TTL is 60 s by design; revocation latency ≤ 60 s. |
 | Dead `fetch_tenant_id()` | Defined in `tenant.lua` but never called; only `/config` is fetched. |
 | Protected-prefix engine (S2.1) | Prefix matching, login redirect, `403`, and cache bypass are designed but not implemented yet. |
 | Filemap image serving (S3.1) | `/img/` lookup, tenant S3 prefix whitelist, and default image are designed but not implemented yet. |
