@@ -74,4 +74,35 @@ describe('lib/api URL building (live mode)', () => {
     expect(url.startsWith('/api/petverse/v1/search?q=')).toBe(true);
     expect(url).not.toContain('/v1/v1/');
   });
+
+  it('fetchSearch: mảng type/health_need nối bằng dấu phẩy + price_min/max số', async () => {
+    await fetchSearch(
+      {
+        q: 'hạt',
+        type: ['wet', 'treat'],
+        health_need: ['skin', 'kidney'],
+        species: ['cat'],
+        brand: ['Royal Canin'],
+        price_min: 50000,
+        price_max: 150000,
+      },
+      client,
+    );
+    const url = String(fetchMock.mock.calls[0][0]);
+    const params = new URLSearchParams(url.split('?')[1]);
+    expect(params.get('type')).toBe('wet,treat');
+    expect(params.get('health_need')).toBe('skin,kidney');
+    expect(params.get('species')).toBe('cat');
+    expect(params.get('brand')).toBe('Royal Canin');
+    expect(params.get('price_min')).toBe('50000');
+    expect(params.get('price_max')).toBe('150000');
+  });
+
+  it('fetchProducts: không gửi bucket price= lên API', async () => {
+    await fetchProducts({ type: 'dry', price_min: 0, price_max: 50000 }, client);
+    const url = String(fetchMock.mock.calls[0][0]);
+    const params = new URLSearchParams(url.split('?')[1]);
+    expect(params.get('price')).toBeNull();
+    expect(params.get('price_max')).toBe('50000');
+  });
 });

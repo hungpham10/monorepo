@@ -2,7 +2,11 @@ import { describe, it, expect } from 'vitest';
 import {
   selectedByCategory,
   labelFor,
-  applyFiltersToResults,
+  priceRangeFor,
+  parsePriceValue,
+  matchesPrice,
+  paramsFromSelection,
+  searchPageUrl,
 } from '../filterLogic';
 import type { Product } from '../mocks/products';
 import { filters } from '../mocks/filters';
@@ -48,39 +52,27 @@ describe('filterLogic', () => {
     expect(labelFor('khong-ton-tai', filters)).toBe('khong-ton-tai');
   });
 
-  it('không chọn filter → trả nguyên danh sách', () => {
-    expect(applyFiltersToResults(products, [], filters)).toHaveLength(3);
+  it('priceRangeFor map bucket → khoảng VND', () => {
+    expect(priceRangeFor('lt-50k')).toEqual({ min: 0, max: 50000 });
+    expect(priceRangeFor('50k-150k')).toEqual({ min: 50000, max: 150000 });
+    expect(priceRangeFor('150k-350k')).toEqual({ min: 150000, max: 350000 });
+    expect(priceRangeFor('350k-700k')).toEqual({ min: 350000, max: 700000 });
+    expect(priceRangeFor('nope')).toBeUndefined();
   });
 
-  it('lọc theo product_type', () => {
-    const r = applyFiltersToResults(products, ['wet'], filters);
-    expect(r.map((p) => p.id)).toEqual(['wet-adult-kidney']);
+  it('parsePriceValue lấy số đầu tiên, bỏ "/1kg"', () => {
+    expect(parsePriceValue('~ 230.000đ/1kg')).toBe(230000);
+    expect(parsePriceValue('230.000đ')).toBe(230000);
+    expect(parsePriceValue('~ 41.000đ/1 lon')).toBe(41000);
+    expect(parsePriceValue('')).toBeUndefined();
   });
 
-  it('lọc theo life_stage', () => {
-    const r = applyFiltersToResults(products, ['senior'], filters);
-    expect(r.map((p) => p.id)).toEqual(['dry-senior-hairball']);
-  });
-
-  it('lọc theo health_need (khớp phần tử trong mảng)', () => {
-    const r = applyFiltersToResults(products, ['kidney'], filters);
-    expect(r.map((p) => p.id)).toEqual(['wet-adult-kidney']);
-  });
-
-  it('kết hợp nhiều filter (AND giữa category, OR trong category)', () => {
-    const r = applyFiltersToResults(products, ['dry', 'wet', 'adult'], filters);
-    expect(r.map((p) => p.id)).toEqual(['dry-adult-skin', 'wet-adult-kidney']);
-  });
-
-  it('lọc theo brand (thương hiệu)', () => {
-    expect(applyFiltersToResults(products, ['whiskas'], filters).map((p) => p.id)).toEqual(['wet-adult-kidney']);
-    expect(applyFiltersToResults(products, ['orijen'], filters).map((p) => p.id)).toEqual(['dry-senior-hairball']);
-  });
-
-  it('kết hợp brand với loại thức ăn', () => {
-    expect(
-      applyFiltersToResults(products, ['royal-canin', 'dry'], filters).map((p) => p.id),
-    ).toEqual(['dry-adult-skin']);
+  it('matchesPrice đúng cận dưới, loại cận trên', () => {
+    const range = priceRangeFor('50k-150k')!;
+    expect(matchesPrice('50.000đ', range)).toBe(true);
+    expect(matchesPrice('149.000đ', range)).toBe(true);
+    expect(matchesPrice('150.000đ', range)).toBe(false);
+    expect(matchesPrice('41.000đ', range)).toBe(false);
   });
 
   it('nhóm thương hiệu có đủ 18 brand (Figma) và nằm cuối', () => {
@@ -96,7 +88,19 @@ describe('filterLogic', () => {
     expect(labelFor('teb-city', filters)).toBe('TEB! City');
   });
 
-  it('filter không khớp → danh sách rỗng', () => {
-    expect(applyFiltersToResults(products, ['kitten'], filters)).toEqual([]);
+  it('paramsFromSelection gom q + filter (OR bằng dấu phẩy, price 1 bucket)', () => {
+    expect(paramsFromSelection(' mèo ', ['dry', 'wet', 'kidney', '50k-150k'], filters)).toEqual({
+      q: 'mèo',
+      type: 'dry,wet',
+      health_need: 'kidney',
+      price: '50k-150k',
+    });
+    expect(paramsFromSelection('', [], filters)).toEqual({});
+  });
+
+  it('searchPageUrl dựng URL /search cho home submit', () => {
+    expect(searchPageUrl('/search', 'hạt', [], filters)).toBe('/search?q=h%E1%BA%A1t');
+    expect(searchPageUrl('/search', '', ['kidney'], filters)).toBe('/search?health_need=kidney');
+    expect(searchPageUrl('/search', '', [], filters)).toBe('/search');
   });
 });

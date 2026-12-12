@@ -4,6 +4,7 @@ export interface Product {
   image_url: string;
   price: string;
   brand: string;
+  species?: string; // 'cat' | 'dog' | 'all' (D5 — demo snapshot; backend cột Sheet khi Phase A)
   product_type: 'dry' | 'wet' | 'treat';
   life_stage: 'kitten' | 'adult' | 'senior' | 'all';
   health_needs: string[];
@@ -11,6 +12,10 @@ export interface Product {
   carb_pct?: number;
   nutrition?: NutritionProfile;
   description: string;
+  /** Detail-only (Figma tabs); list responses omit them (docs/08 §3.1). */
+  ingredients?: string;
+  highlights?: string[];
+  warnings?: string[];
   similar_products?: Product[];
 }
 

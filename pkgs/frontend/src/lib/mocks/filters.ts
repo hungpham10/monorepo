@@ -32,6 +32,14 @@ export const filters: FilterCategory[] = [
     ],
   },
   {
+    category: 'species',
+    title: 'Loại thú cưng',
+    options: [
+      { label: 'Mèo', value: 'cat' },
+      { label: 'Chó', value: 'dog' },
+    ],
+  },
+  {
     category: 'health_need',
     title: 'Nhu cầu sức khỏe',
     options: [
@@ -39,19 +47,20 @@ export const filters: FilterCategory[] = [
       { label: 'Hỗ trợ tiết niệu', value: 'urinary' },
       { label: 'Kiểm soát cân nặng', value: 'weight' },
       { label: 'Hạn chế búi lông', value: 'hairball' },
-      { label: 'Hỗ trợ tiêu hoá', value: 'digestion' },
+      { label: 'Hỗ trợ tiêu hoá', value: 'digestive' },
       { label: 'Da và lông', value: 'skin' },
       { label: 'Mèo triệt sản', value: 'neutered' },
     ],
   },
   {
+    // Figma: 4 khoảng giá VND; value là bucket FE, map sang price_min/max.
     category: 'price',
-    title: 'Khoảng giá',
+    title: 'Mức giá',
     options: [
-      { label: 'Budget', value: 'budget' },
-      { label: 'Mid', value: 'mid' },
-      { label: 'Premium', value: 'premium' },
-      { label: 'Super', value: 'super' },
+      { label: 'Dưới 50.000đ', value: 'lt-50k' },
+      { label: '50.000đ - 150.000đ', value: '50k-150k' },
+      { label: '150.000đ - 350.000đ', value: '150k-350k' },
+      { label: '350.000đ - 700.000đ', value: '350k-700k' },
     ],
   },
   {

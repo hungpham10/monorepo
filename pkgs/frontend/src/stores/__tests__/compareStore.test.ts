@@ -42,10 +42,20 @@ describe('compareStore', () => {
     store.add('p3');
     store.add('p4');
     store.add('p5'); // vượt quá 4 → bỏ
-    expect(get({ subscribe: store.subscribe })).toEqual(['p1', 'p2', 'p3', 'p4']);
+    expect(store.ids()).toEqual(['p1', 'p2', 'p3', 'p4']);
     expect(store.count()).toBe(4);
     expect(store.has('p3')).toBe(true);
     expect(store.has('p5')).toBe(false);
+  });
+
+  it('lưu kèm product_type và phát hiện xung đột loại', () => {
+    const store = createCompareStore('petverse');
+    store.add({ id: 'p1', product_type: 'dry' });
+    expect(store.entries()).toEqual([{ id: 'p1', product_type: 'dry' }]);
+    expect(store.knownType()).toBe('dry');
+    expect(store.conflictsWith('wet')).toBe(true);
+    expect(store.conflictsWith('dry')).toBe(false);
+    expect(store.conflictsWith('')).toBe(false);
   });
 
   it('toggle adds then removes', () => {
@@ -62,8 +72,10 @@ describe('compareStore', () => {
     store.add('p1');
     store.add('p2');
     store.remove('p1');
-    expect(get({ subscribe: store.subscribe })).toEqual(['p2']);
-    expect(JSON.parse(localStorage.getItem(compareStorageKey('petverse'))!)).toEqual(['p2']);
+    expect(store.ids()).toEqual(['p2']);
+    expect(JSON.parse(localStorage.getItem(compareStorageKey('petverse'))!)).toEqual([
+      { id: 'p2', product_type: '' },
+    ]);
 
     store.clear();
     expect(store.count()).toBe(0);
@@ -87,8 +99,20 @@ describe('compareStore', () => {
   it('migrates legacy lazycat:compare key once', () => {
     localStorage.setItem('lazycat:compare', JSON.stringify(['old1', 'old2']));
     const store = createCompareStore('petverse');
-    expect(get({ subscribe: store.subscribe })).toEqual(['old1', 'old2']);
+    expect(store.ids()).toEqual(['old1', 'old2']);
     expect(localStorage.getItem('lazycat:compare')).toBeNull();
-    expect(JSON.parse(localStorage.getItem('lc.compare.petverse')!)).toEqual(['old1', 'old2']);
+    expect(JSON.parse(localStorage.getItem('lc.compare.petverse')!)).toEqual([
+      { id: 'old1', product_type: '' },
+      { id: 'old2', product_type: '' },
+    ]);
+  });
+
+  it('đọc lại entries đã lưu (kèm type)', () => {
+    localStorage.setItem(
+      compareStorageKey('petverse'),
+      JSON.stringify([{ id: 'a', product_type: 'wet' }]),
+    );
+    const store = createCompareStore('petverse');
+    expect(store.entries()).toEqual([{ id: 'a', product_type: 'wet' }]);
   });
 });

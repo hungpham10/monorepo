@@ -75,4 +75,28 @@ describe('query string sync (F2.3)', () => {
     ).toEqual(['dry', 'adult']);
     expect(selectedFromQuery({}, known)).toEqual([]);
   });
+
+  it('parse/serialize species, brand, price + nhiều giá trị bằng dấu phẩy', () => {
+    const qs = '?type=wet,treat&species=cat&brand=Royal%20Canin&price=50k-150k&q=m%C3%A8o';
+    const params = parseFilterQuery(qs);
+    expect(params).toEqual({
+      type: 'wet,treat',
+      species: 'cat',
+      brand: 'Royal Canin',
+      price: '50k-150k',
+      q: 'mèo',
+    });
+    expect(parseFilterQuery(serializeFilterQuery(params))).toEqual(params);
+  });
+
+  it('selectedFromQuery tách "a,b" và giữ bucket price hợp lệ', () => {
+    const known = ['wet', 'treat', 'cat', 'Royal Canin', '50k-150k', 'lt-50k'];
+    expect(
+      selectedFromQuery(
+        { type: 'wet,treat', species: 'cat', brand: 'Royal Canin', price: '50k-150k' },
+        known,
+      ),
+    ).toEqual(['wet', 'treat', 'cat', 'Royal Canin', '50k-150k']);
+    expect(selectedFromQuery({ price: 'bogus' }, known)).toEqual([]);
+  });
 });

@@ -399,6 +399,26 @@ M1.4/M1.5 (detail + `total` + server filters).
 **Verify:** `cargo test -p catalog` (detail fields round-trip) +
 `npm test` (figmaFonts, card/compare guard, filter mapping).
 
+**Ghi chú triển khai (demo branch `feat/dot3-demo-snapshot`, 2026-12-11) —
+điểm đã chốt khác bản nháp ở trên:**
+
+- **Compare bar chỉ ở trang danh sách** (`/search`, `/category/*`): Figma
+  `Home` (3813:3 / 3826:864 / 3828:1904) không có lưới sản phẩm lẫn bar;
+  bar chỉ xuất hiện trong `Search - Compare` sau khi chọn. Đừng mount
+  `CompareBar` ở home/detail nữa (đã gỡ, có test chống tái phát).
+- **Product detail không có nút “So sánh”** (Figma detail `3943:11581` /
+  `3960:12256` chỉ có tabs + “Sản phẩm khác từ …”): muốn so sánh quay lại
+  trang danh sách. Detail chạy CSR qua `GET /v1/product?id=` (island
+  `ProductDetail.svelte`), không dùng GraphQL SSR.
+- **Home đúng Figma:** ô tìm kiếm submit → điều hướng `/search?q=…`
+  (`SearchBox submitTo`), chips → `/search?…`, có block FeedbackForm
+  (“Chưa tìm thấy loại hạt/pâté bạn cần?”). Không còn lưới demo ở `/`;
+  xem dữ liệu mẫu qua `/search?q=` hoặc `/category/...`.
+- **`/search` tự chạy từ URL:** vào bằng `?q=` hoặc chỉ filter (chip/link,
+  không kèm `q`) → tự search một lần; không có `q` dùng `/v1/products`.
+  SSR demo lọc snapshot theo mọi param (kể cả chỉ `health_need`) để share
+  link có kết quả ngay.
+
 ---
 
 ## M2 — Cache, versioning, rate limit

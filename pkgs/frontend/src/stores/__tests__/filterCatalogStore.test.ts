@@ -23,6 +23,7 @@ describe('filterCatalogStore (dữ liệu filter từ API)', () => {
     expect(s.categories.map((c) => c.category)).toEqual([
       'product_type',
       'life_stage',
+      'species',
       'health_need',
       'price',
       'brand',

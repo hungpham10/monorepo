@@ -13,7 +13,7 @@
 
   async function loadItems() {
     const ids: string[] = [];
-    compareStore.subscribe((current) => current.forEach((id) => ids.push(id)))();
+    compareStore.subscribe((current) => current.forEach((e) => ids.push(e.id)))();
     if (!ids.length) {
       loading = false;
       return;

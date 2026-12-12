@@ -23,98 +23,62 @@ export async function graphqlFetch(
   ctx?: GraphQLContext,
 ) {
   if (USE_MOCK) {
-    // Mock response cho layout động
+    // Demo snapshot (`demo/snapshot.json`) is the mock source when present;
+    // TS mocks in `lib/mocks/` stay as fallback (tests, missing file).
+    const { serverSnapshot } = await import('./demoSnapshot.server');
+    const snap = serverSnapshot();
+    const all = snap?.products ?? products;
+    const nav = snap?.navigation ?? [
+      { label: 'Trang chủ', url: '/' },
+      { label: 'Mèo', url: '/category/meo' },
+      { label: 'Chó', url: '/category/cho' },
+      { label: 'Kiến thức', url: '/kiến-thức' },
+      { label: 'Lazy Cat', url: '/lazy-cat' },
+    ];
+    const siteInfo = snap
+      ? { copyright: snap.site_info.copyright, announcement: snap.site_info.announcement }
+      : {
+          copyright: '© 2026 LazyCatPetverse. All rights reserved.',
+          announcement:
+            '*Mọi thông tin trên website mang tính chất tham khảo dinh dưỡng và không thay thế cho chẩn đoán hay chỉ định từ bác sĩ thú y.',
+        };
+
     if (query.includes('LayoutData') || query.includes('navigation') || query.includes('siteInfo')) {
-      if (query.includes('navigation') && !query.includes('siteInfo')) {
-        return {
-          data: {
-            navigation: [
-              { label: 'Trang chủ', url: '/' },
-              { label: 'Mèo', url: '/category/meo' },
-              { label: 'Chó', url: '/category/cho' },
-              { label: 'Kiến thức', url: '/kiến-thức' },
-              { label: 'Lazy Cat', url: '/lazy-cat' },
-            ],
-          },
-        };
-      }
-      if (query.includes('siteInfo') && !query.includes('navigation')) {
-        return {
-          data: {
-            siteInfo: {
-              copyright: '© 2026 LazyCatPetverse. All rights reserved.',
-              announcement:
-                '*Mọi thông tin trên website mang tính chất tham khảo dinh dưỡng và không thay thế cho chẩn đoán hay chỉ định từ bác sĩ thú y.',
-            },
-          },
-        };
-      }
-      if (query.includes('navigation') && query.includes('siteInfo')) {
-        return {
-          data: {
-            navigation: [
-              { label: 'Trang chủ', url: '/' },
-              { label: 'Mèo', url: '/category/meo' },
-              { label: 'Chó', url: '/category/cho' },
-              { label: 'Kiến thức', url: '/kiến-thức' },
-              { label: 'Lazy Cat', url: '/lazy-cat' },
-            ],
-            siteInfo: {
-              copyright: '© 2026 LazyCatPetverse. All rights reserved.',
-              announcement:
-                '*Mọi thông tin trên website mang tính chất tham khảo dinh dưỡng và không thay thế cho chẩn đoán hay chỉ định từ bác sĩ thú y.',
-            },
-          },
-        };
-      }
+      const data: Record<string, any> = {};
+      if (query.includes('navigation')) data.navigation = nav;
+      if (query.includes('siteInfo')) data.siteInfo = siteInfo;
+      return { data };
     }
 
-    // Mock response đơn giản cho các query Astro dùng trong giai đoạn này
     if (query.includes('HomePage') || query.includes('products')) {
+      const limit = Number(variables?.limit ?? 20);
+      const offset = Number(variables?.offset ?? 0);
       return {
         data: {
           products: {
-            nodes: products.slice(0, 20).map((p) => ({
+            items: all.slice(offset, offset + limit).map((p) => ({
               id: p.id,
               name: p.name,
               imageUrl: p.image_url,
               price: p.price,
               proteinPct: p.protein_pct,
               carbPct: p.carb_pct,
+              brand: p.brand,
+              productType: p.product_type,
+              lifeStage: p.life_stage,
+              healthNeeds: p.health_needs,
             })),
-            pageInfo: {
-              hasNextPage: false,
-              endCursor: null,
-            },
+            total: all.length,
+            limit,
+            offset,
           },
-          filters: [
-            {
-              category: 'Loại thức ăn',
-              options: filters.find((f) => f.category === 'product_type')?.options || [],
-            },
-            {
-              category: 'Độ tuổi',
-              options: filters.find((f) => f.category === 'life_stage')?.options || [],
-            },
-            {
-              category: 'Nhu cầu sức khỏe',
-              options: filters.find((f) => f.category === 'health_need')?.options || [],
-            },
-            {
-              category: 'Giá',
-              options: filters.find((f) => f.category === 'price')?.options || [],
-            },
-            {
-              category: 'Thương hiệu',
-              options: filters.find((f) => f.category === 'brand')?.options || [],
-            },
-          ],
+          filters: snap?.filters ?? filters,
         },
       };
     }
 
     if (query.includes('ProductPage') || query.includes('product')) {
-      const product = products[0];
+      const product = all.find((p) => p.id === variables?.id) ?? all[0];
       return {
         data: {
           product: {
@@ -125,10 +89,12 @@ export async function graphqlFetch(
             price: product.price,
             proteinPct: product.protein_pct,
             carbPct: product.carb_pct,
+            brand: product.brand,
             productType: product.product_type,
             lifeStage: product.life_stage,
             healthNeeds: product.health_needs,
-            similarProducts: products
+            nutrition: product.nutrition ?? null,
+            similarProducts: all
               .filter((p) => p.id !== product.id)
               .slice(0, 2)
               .map((p) => ({
@@ -147,7 +113,7 @@ export async function graphqlFetch(
       return {
         data: {
           comparison: {
-            items: products.slice(0, 3).map((p) => ({
+            items: all.slice(0, 3).map((p) => ({
               product: {
                 id: p.id,
                 name: p.name,

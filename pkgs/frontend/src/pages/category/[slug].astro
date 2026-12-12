@@ -4,6 +4,10 @@ import Header from '../../components/Header.astro';
 import ThemeVars from '../../components/ThemeVars.astro';
 import Footer from '../../components/Footer.astro';
 import ProductGrid from '../../components/ProductGrid.svelte';
+import DemoData from '../../components/DemoData.astro';
+import CompareBar from '../../components/CompareBar.svelte';
+import { isDemoMode } from '../../lib/demoSnapshot';
+import { serverSnapshot } from '../../lib/demoSnapshot.server';
 import { categoryLabels } from '../../sites/petverse/config';
 import type { SiteConfig } from '../../env.d.ts';
 
@@ -18,6 +22,14 @@ const apiBase = site ? `/api/${site.slug}/v1` : '';
 
 // Nhãn danh mục
 const categoryLabel = categoryLabels[slug] ?? slug;
+
+// Demo: lọc theo species (meo → cat, cho → dog) ngay trên SSR.
+const speciesBySlug: Record<string, string> = { meo: 'cat', cho: 'dog' };
+const species = speciesBySlug[slug ?? ''];
+const demo = isDemoMode() ? serverSnapshot() : null;
+const initialProducts = demo && species
+  ? demo.products.filter((p) => p.species === species || p.species === 'all')
+  : demo ? demo.products : [];
 
 // Nếu không có site (host lạ), middleware đã trả 404 trước khi đến đây.
 ---
@@ -39,8 +51,12 @@ const categoryLabel = categoryLabels[slug] ?? slug;
         client:load
         apiBase={apiBase}
         category={categoryLabel}
+        initialProducts={initialProducts}
+        initialTotal={initialProducts.length}
       />
     </main>
+    <DemoData />
+    <CompareBar client:load apiBase={apiBase} />
     <Footer site={site} />
   </body>
 </html>

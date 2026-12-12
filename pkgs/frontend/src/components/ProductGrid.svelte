@@ -6,18 +6,28 @@
   /** Nhận từ page để giữ prop contract (`/category/[slug]` truyền base theo tenant). */
   export let apiBase = '';
   export let category = '';
+  /** SSR đầu tiên (demo snapshot hoặc live GraphQL): grid tự render, khỏi chờ search. */
+  export let initialProducts: Product[] = [];
+  /** Tổng SSR (không gồm giới hạn trang) cho header "N Sản phẩm". */
+  export let initialTotal: number | undefined = undefined;
 
-  // Kết quả chỉ có ở browser: SSR không được đọc store chung (tránh lẫn tenant giữa request).
-  const browser = typeof window !== 'undefined';
+  // Kết quả tìm kiếm (island) thắng initialProducts một khi đã searched;
+  // SSR vẫn render initialProducts (không đọc store chung phía server).
+  $: items = $searchStore.searched ? $searchStore.results : initialProducts;
+  $: showGrid = $searchStore.searched || items.length > 0;
+  $: count = $searchStore.searched
+    ? ($searchStore.total ?? items.length)
+    : (initialTotal ?? items.length);
 </script>
 
-{#if browser && $searchStore.searched}
+{#if showGrid}
   <div class="lc-product-grid-wrap">
+    <p class="lc-results-count">{count} Sản phẩm</p>
     <div class="lc-product-grid">
-      {#if $searchStore.results.length === 0}
+      {#if items.length === 0}
         <p class="lc-text-subtle">Chưa có sản phẩm nào phù hợp.</p>
       {:else}
-        {#each $searchStore.results as product}
+        {#each items as product}
           <ProductCard {product} />
         {/each}
       {/if}

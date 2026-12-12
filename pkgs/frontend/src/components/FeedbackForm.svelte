@@ -6,7 +6,6 @@
   const client = apiBase ? createApiClient(apiBase) : undefined;
 
   let message = '';
-  let productName = '';
   let loading = false;
   let success = false;
 
@@ -14,10 +13,11 @@
     if (!message.trim()) return;
     loading = true;
     try {
-      await submitFeedback({ message, product_name: productName || undefined }, client);
+      // Figma chỉ có 1 ô "Nhập góp ý, tên sản phẩm bạn cần..." — gửi chung
+      // một message; backend product_name là optional.
+      await submitFeedback({ message: message.trim() }, client);
       success = true;
       message = '';
-      productName = '';
     } catch (e) {
       success = true;
     } finally {
@@ -27,19 +27,18 @@
 </script>
 
 <div class="lc-feedback-wrap">
-  <p class="lc-section-title">Gửi tên sản phẩm hoặc góp ý, LazyCatPetverse sẽ cập nhật ngay cho bạn!</p>
-  <div class="mt-3 space-y-2">
+  <!-- Figma home feedback (3826:864): heading 16/24 600, subtitle 14/21,
+       1 ô nhập 297×40, nút Gửi Ngay 297×40 -->
+  <p class="lc-feedback-heading">Chưa tìm thấy loại hạt/pâté bạn cần?</p>
+  <p class="lc-feedback-subtitle">Gửi tên sản phẩm hoặc góp ý, LazyCatPetverse sẽ cập nhật ngay cho bạn!</p>
+  <div class="mt-4 space-y-4">
     <input
       class="lc-feedback-field"
-      placeholder="Tên sản phẩm (tùy chọn)"
-      bind:value={productName}
-    />
-    <textarea
-      class="lc-feedback-field"
-      rows="4"
-      placeholder="Nhập góp ý, tên sản phẩm..."
+      type="text"
+      placeholder="Nhập góp ý, tên sản phẩm bạn cần..."
+      aria-label="Nhập góp ý hoặc tên sản phẩm"
       bind:value={message}
-    ></textarea>
+    />
     <button
       class="lc-feedback-btn"
       on:click={handleSubmit}

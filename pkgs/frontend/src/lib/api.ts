@@ -1,5 +1,18 @@
 import { products, filters as filterMocks, compareProducts } from './mocks';
 import type { FilterCategory } from './mocks/filters';
+import { clientSnapshot } from './demoSnapshot';
+import type { Product } from './mocks/products';
+import { matchesPrice } from './filterLogic';
+
+// Demo snapshot (`demo/snapshot.json`, embedded by <DemoData>) is the
+// source of truth for the mock layer; TS mocks stay as the fallback when
+// no snapshot is embedded (tests, SSR without the tag).
+function demoProducts(): Product[] {
+  return clientSnapshot()?.products ?? products;
+}
+function demoFilters(): FilterCategory[] {
+  return clientSnapshot()?.filters ?? filterMocks;
+}
 
 // Browser islands gọi REST same-origin (nginx proxy /api/<slug>/v1/* lên backend).
 // apiBase đọc từ <meta name="lc-api-base"> do trang render (per Host → per slug),
@@ -29,22 +42,72 @@ function defaultClient(): ApiClient {
   return createApiClient(pageApiBase());
 }
 
+// Nhiều giá trị cho type/life_stage/health_need/species/brand: mảng hoặc
+// chuỗi "a,b" — OR giữa các giá trị (docs/09 §9.1). Giá đi bằng số VND.
 export interface SearchParams {
   q: string;
-  type?: 'dry' | 'wet' | 'treat';
-  life_stage?: 'kitten' | 'adult' | 'senior' | 'all';
-  health_need?: string;
+  type?: string | string[];
+  life_stage?: string | string[];
+  health_need?: string | string[];
+  species?: string | string[];
+  brand?: string | string[];
+  price_min?: number;
+  price_max?: number;
   limit?: number;
   offset?: number;
 }
 
 export interface ProductsParams {
-  type?: 'dry' | 'wet' | 'treat';
-  life_stage?: 'kitten' | 'adult' | 'senior' | 'all';
-  health_need?: string;
-  price?: string;
+  type?: string | string[];
+  life_stage?: string | string[];
+  health_need?: string | string[];
+  species?: string | string[];
+  brand?: string | string[];
+  price_min?: number;
+  price_max?: number;
   limit?: number;
   offset?: number;
+}
+
+/** Chuẩn hoá param (string | string[] | "a,b") → danh sách giá trị. */
+function asList(v: string | string[] | undefined): string[] {
+  if (!v) return [];
+  const arr = Array.isArray(v) ? v : v.split(',');
+  return arr.map((s) => s.trim()).filter(Boolean);
+}
+
+/** Lọc demo snapshot: AND giữa token/category, OR trong cùng category. */
+export function filterDemoProducts(
+  items: Product[],
+  params: SearchParams | ProductsParams,
+  tokens: string[] = [],
+): Product[] {
+  const types = asList(params.type);
+  const stages = asList(params.life_stage);
+  const healths = asList(params.health_need);
+  const species = asList(params.species);
+  const brands = asList(params.brand);
+  const hasPrice = params.price_min != null || params.price_max != null;
+
+  return items.filter((p) => {
+    if (tokens.length) {
+      const hay = `${p.name} ${p.brand} ${(p.health_needs ?? []).join(' ')} ${p.description ?? ''}`.toLowerCase();
+      if (!tokens.every((tok) => hay.includes(tok))) return false;
+    }
+    if (types.length && !types.includes(p.product_type)) return false;
+    if (stages.length && !stages.includes(p.life_stage)) return false;
+    if (species.length && !species.some((s) => s === p.species || p.species === 'all')) return false;
+    if (brands.length && !brands.includes(p.brand)) return false;
+    if (healths.length && !healths.some((h) => (p.health_needs ?? []).includes(h))) return false;
+    if (hasPrice && !matchesPrice(p.price, { min: params.price_min ?? 0, max: params.price_max })) return false;
+    return true;
+  });
+}
+
+function pageOf<T>(items: T[], limit?: number, offset?: number): T[] {
+  if (limit == null && offset == null) return items;
+  const o = offset ?? 0;
+  return limit == null ? items.slice(o) : items.slice(o, o + limit);
 }
 
 export interface FeedbackBody {
@@ -86,13 +149,14 @@ export async function fetchSearch(
 ) {
   const c = clientOf(client);
   if (import.meta.env.PUBLIC_USE_MOCK !== 'false') {
-    const q = params.q.toLowerCase();
-    const items = products
-      .filter((p) => p.name.toLowerCase().includes(q))
-      .map((p) => ({ ...p, score: 0.9 }));
+    const tokens = params.q.toLowerCase().split(/\s+/).filter(Boolean);
+    const matched = filterDemoProducts(demoProducts(), params, tokens).map((p) => ({
+      ...p,
+      score: 0.9,
+    }));
     return {
-      items,
-      total: items.length,
+      items: pageOf(matched, params.limit, params.offset),
+      total: matched.length,
       limit: params.limit || 20,
       offset: params.offset || 0,
     };
@@ -100,9 +164,18 @@ export async function fetchSearch(
 
   const query = new URLSearchParams();
   query.set('q', params.q);
-  if (params.type) query.set('type', params.type);
-  if (params.life_stage) query.set('life_stage', params.life_stage);
-  if (params.health_need) query.set('health_need', params.health_need);
+  const types = asList(params.type);
+  if (types.length) query.set('type', types.join(','));
+  const stages = asList(params.life_stage);
+  if (stages.length) query.set('life_stage', stages.join(','));
+  const healths = asList(params.health_need);
+  if (healths.length) query.set('health_need', healths.join(','));
+  const species = asList(params.species);
+  if (species.length) query.set('species', species.join(','));
+  const brands = asList(params.brand);
+  if (brands.length) query.set('brand', brands.join(','));
+  if (params.price_min != null) query.set('price_min', String(params.price_min));
+  if (params.price_max != null) query.set('price_max', String(params.price_max));
   if (params.limit) query.set('limit', String(params.limit));
   if (params.offset) query.set('offset', String(params.offset));
 
@@ -118,8 +191,8 @@ export async function fetchSearch(
 export async function fetchFilters(client?: ApiClient): Promise<FilterCategory[]> {
   const c = clientOf(client);
   if (import.meta.env.PUBLIC_USE_MOCK !== 'false') {
-    // clone để component không mutate dữ liệu mock
-    return filterMocks.map((c) => ({ ...c, options: c.options.map((o) => ({ ...o })) }));
+    // clone để component không mutate dữ liệu demo/mock
+    return demoFilters().map((c) => ({ ...c, options: c.options.map((o) => ({ ...o })) }));
   }
 
   const res = await fetch(restUrl(c, '/filters'));
@@ -135,23 +208,28 @@ export async function fetchProducts(
 ) {
   const c = clientOf(client);
   if (import.meta.env.PUBLIC_USE_MOCK !== 'false') {
-    let items = [...products];
-    if (params?.type) items = items.filter((p) => p.product_type === params.type);
-    if (params?.life_stage) items = items.filter((p) => p.life_stage === params.life_stage);
-    if (params?.health_need) items = items.filter((p) => p.health_needs.includes(params.health_need!));
+    const matched = filterDemoProducts(demoProducts(), params ?? {});
     return {
-      items,
-      total: items.length,
+      items: pageOf(matched, params?.limit, params?.offset),
+      total: matched.length,
       limit: params?.limit || 20,
       offset: params?.offset || 0,
     };
   }
 
   const query = new URLSearchParams();
-  if (params?.type) query.set('type', params.type);
-  if (params?.life_stage) query.set('life_stage', params.life_stage);
-  if (params?.health_need) query.set('health_need', params.health_need);
-  if (params?.price) query.set('price', params.price);
+  const types = asList(params?.type);
+  if (types.length) query.set('type', types.join(','));
+  const stages = asList(params?.life_stage);
+  if (stages.length) query.set('life_stage', stages.join(','));
+  const healths = asList(params?.health_need);
+  if (healths.length) query.set('health_need', healths.join(','));
+  const species = asList(params?.species);
+  if (species.length) query.set('species', species.join(','));
+  const brands = asList(params?.brand);
+  if (brands.length) query.set('brand', brands.join(','));
+  if (params?.price_min != null) query.set('price_min', String(params.price_min));
+  if (params?.price_max != null) query.set('price_max', String(params.price_max));
   if (params?.limit) query.set('limit', String(params.limit));
   if (params?.offset) query.set('offset', String(params.offset));
 
@@ -163,10 +241,13 @@ export async function fetchProducts(
 export async function fetchProduct(id: string, client?: ApiClient) {
   const c = clientOf(client);
   if (import.meta.env.PUBLIC_USE_MOCK !== 'false') {
-    const product = products.find((p) => p.id === id) || products[0];
+    const all = demoProducts();
+    const product = all.find((p) => p.id === id);
+    // CSR detail phân biệt "không tồn tại" với dữ liệu thật — không fallback bừa.
+    if (!product) return null;
     return {
       ...product,
-      similar_products: products.filter((p) => p.id !== product.id).slice(0, 2),
+      similar_products: all.filter((p) => p.id !== product.id).slice(0, 2),
     };
   }
 
@@ -222,6 +303,18 @@ export interface CompareItem {
 export async function fetchCompare(ids: string[], client?: ApiClient): Promise<CompareItem[]> {
   const c = clientOf(client);
   if (import.meta.env.PUBLIC_USE_MOCK !== 'false') {
+    const snap = clientSnapshot();
+    if (snap) {
+      return ids.flatMap((id) => {
+        const p = snap.products.find((x) => x.id === id);
+        if (!p?.nutrition) return [];
+        return [{
+          id: p.id, name: p.name, image_url: p.image_url, price: p.price,
+          product_type: p.product_type, life_stage: p.life_stage,
+          health_needs: p.health_needs, nutrition: p.nutrition,
+        }];
+      });
+    }
     return ids.map((id) => compareProducts.find((p) => p.id === id)).filter(Boolean);
   }
 

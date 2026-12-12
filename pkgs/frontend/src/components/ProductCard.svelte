@@ -1,15 +1,21 @@
 <script lang="ts">
   import { compareStore } from '../stores/compareStore';
+  import { openCompareConflict } from '../stores/compareUiStore';
+  import { imageUrl } from '../lib/images';
   import type { Product } from '../lib/mocks/products';
 
   export let product: Product;
 
-  let added = false;
+  // Trạng thái chọn persistent theo store (Figma "Đã chọn").
+  $: selected = $compareStore.some((e) => e.id === product.id);
 
   function handleCompare() {
-    compareStore.add(product.id);
-    added = true;
-    setTimeout(() => (added = false), 2000);
+    if (!selected && compareStore.conflictsWith(product.product_type)) {
+      // Khác loại với mục đã chọn → popup Figma, không thêm.
+      openCompareConflict();
+      return;
+    }
+    compareStore.toggle({ id: product.id, product_type: product.product_type });
   }
 </script>
 
@@ -17,10 +23,17 @@
   <a href={`/product/${product.id}`} class="lc-product-card">
     <!-- Ảnh sản phẩm: Figma 130×130 at rel(17,17) -->
     <div class="lc-product-card-media">
-      <span class="text-xs text-gray-400">Ảnh sản phẩm</span>
+      {#if product.image_url}
+        <img src={imageUrl(product.image_url)} alt={product.name} loading="lazy" class="lc-product-card-img" />
+      {:else}
+        <span class="text-xs text-gray-400">Ảnh sản phẩm</span>
+      {/if}
     </div>
-    <!-- Thông tin sản phẩm: Figma text at rel(16,155) -->
+    <!-- Brand + tên + giá + DMB: Figma "Brand and name" 132×141 -->
     <div class="lc-product-card-body">
+      {#if product.brand}
+        <p class="lc-product-brand">{product.brand}</p>
+      {/if}
       <p class="lc-product-card-title">{product.name}</p>
       <p class="lc-product-card-price">{product.price}</p>
       <div class="lc-product-card-meta">
@@ -34,26 +47,44 @@
     </div>
   </a>
   <!-- Nút So sánh: Figma Outline 106×21 at rel(29,304) -->
-  <button class="lc-compare-btn" on:click={handleCompare}>
-    {#if added}
-      ✓ Đã thêm
-    {:else}
-      So sánh
-    {/if}
+  <button
+    class="lc-compare-btn"
+    class:lc-compare-btn-selected={selected}
+    on:click={handleCompare}
+    aria-pressed={selected}
+  >
+    {selected ? 'Đã chọn' : 'So sánh'}
   </button>
 </div>
 
 <style>
+  /* Figma: card 164×342 */
   .lc-product-card-wrap {
-    @apply block;
+    @apply flex flex-col bg-white;
+    width: 164px;
+    height: 342px;
+    border: 1px solid #e5e7eb;
+    border-radius: 6px;
+    overflow: hidden;
   }
   .lc-product-card {
-    @apply block border border-gray-100 rounded-md overflow-hidden;
+    @apply block flex-1 overflow-hidden;
   }
-  /* Ảnh: 130×130, lề trên 17px, lề trái 17px (căn giữa trong 164px container) */
+  /* Ảnh: 130×130, lề trên 17px, căn giữa (lề trái 17px trong 164px) */
   .lc-product-card-media {
-    @apply w-[130px] h-[130px] bg-gray-50 flex items-center justify-center;
-    margin: 17px 0 0 17px;
+    @apply w-[130px] h-[130px] bg-gray-50 flex items-center justify-center overflow-hidden;
+    margin: 17px auto 0;
+  }
+  .lc-product-card-img {
+    @apply w-full h-full object-cover;
+  }
+  /* Brand: Figma Lato 400 12px / lh 18px #94A3B8 */
+  .lc-product-brand {
+    color: var(--lc-muted, #94a3b8);
+    font-family: var(--font-lato);
+    font-weight: 400;
+    font-size: 12px;
+    line-height: 18px;
   }
   /* Thông tin sản phẩm: lề trái 16px, cách ảnh 8px */
   .lc-product-card-body {
@@ -84,16 +115,18 @@
     font-size: 14px;
     line-height: 21px;
   }
-  /* Nút So sánh: 106×21, lề trái 29px, cách text 8px */
+  /* Nút So sánh: 106×21, cách đáy 17px */
   .lc-compare-btn {
-    @apply w-[106px] h-[21px] border border-gray-200 rounded-md text-text text-center transition-colors;
-    margin: 8px 0 0 29px;
+    @apply w-[106px] h-[21px] border border-gray-200 rounded-md text-text text-center transition-colors self-center;
+    margin: 8px auto 17px;
     font-family: var(--font-lato);
     font-weight: 500;
     font-size: 14px;
     line-height: 21px;
   }
-  .lc-compare-btn:global(.lc-compare-btn-added) {
-    @apply border-primary bg-primary text-white;
+  /* Đã chọn: chữ xanh #00A52F (Figma) */
+  .lc-compare-btn-selected {
+    color: var(--lc-success, #00a52f);
+    border-color: var(--lc-success, #00a52f);
   }
 </style>

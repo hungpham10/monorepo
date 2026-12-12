@@ -4,6 +4,7 @@ import Header from '../components/Header.astro';
 import ThemeVars from '../components/ThemeVars.astro';
 import Footer from '../components/Footer.astro';
 import ComparePage from '../components/ComparePage.svelte';
+import DemoData from '../components/DemoData.astro';
 import type { SiteConfig } from '../env.d.ts';
 
 // Site theo Host (middleware); slug quyết định tenant cho API/GraphQL.
@@ -24,6 +25,7 @@ const apiBase = site ? `/api/${site.slug}/v1` : '';
     <main>
       <ComparePage client:load apiBase={apiBase} />
     </main>
+    <DemoData />
     <Footer site={site} />
   </body>
 </html>

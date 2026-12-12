@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { createApiClient, fetchSearch } from '../lib/api';
+  import { onDestroy } from 'svelte';
+  import { createApiClient, fetchProducts, fetchSearch } from '../lib/api';
   import { searchStore } from '../stores/searchStore';
   import {
     filterStore,
@@ -7,18 +8,21 @@
     clearAllFilters,
     setFilterOpen,
     parseFilterQuery,
-    serializeFilterQuery,
     selectedFromQuery,
-    type FilterQueryParams,
   } from '../stores/filterStore';
   import { filterCatalog, loadFilters } from '../stores/filterCatalogStore';
-  import { applyFiltersToResults, labelFor } from '../lib/filterLogic';
+  import { labelFor, priceRangeFor, searchPageUrl, selectedByCategory } from '../lib/filterLogic';
   import FilterPanel from './FilterPanel.svelte';
 
   /** Chỉ trang /search mới hiện nút Lọc + panel lọc */
   export let showFilter = false;
   /** Base API theo tenant (`/api/<slug>/v1`); rỗng → đọc meta lc-api-base của trang */
   export let apiBase = '';
+  /**
+   * Đường dẫn trang kết quả (vd `/search`): khi đặt, submit điều hướng sang
+   * đó kèm query/filter thay vì tìm tại chỗ (home theo Figma).
+   */
+  export let submitTo = '';
 
   let query = '';
   let loading = false;
@@ -26,6 +30,32 @@
   // SSR không được gọi API / ghi store (store dùng chung giữa các request trên cùng process).
   const browser = typeof window !== 'undefined';
   const client = apiBase ? createApiClient(apiBase) : undefined;
+
+  // --- Tự áp filter trên /search -----------------------------------------
+  // Sau khi hydrate URL + chạy search đầu, mọi thay đổi `selected` (tick
+  // checkbox, bỏ chip, Xoá lọc) tự chạy lại search (debounce). Không còn
+  // filter/không q → fetchProducts({}) hiển thị tất cả sản phẩm.
+  let autoApply = false;
+  let applyTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastSelectedKey = '';
+  // Chống race: chỉ response mới nhất được ghi vào store.
+  let requestId = 0;
+
+  let unsubFilter: (() => void) | undefined;
+  if (showFilter && browser) {
+    unsubFilter = filterStore.subscribe((s) => {
+      if (!autoApply) return;
+      const key = s.selected.join(',');
+      if (key === lastSelectedKey) return;
+      lastSelectedKey = key;
+      clearTimeout(applyTimer);
+      applyTimer = setTimeout(() => void runSearch(), 250);
+    });
+  }
+  onDestroy(() => {
+    unsubFilter?.();
+    clearTimeout(applyTimer);
+  });
 
   // Tải bộ lọc ngay khi khởi tạo (chỉ browser) — không dùng onMount (gây lỗi hydration của island)
   if (showFilter && browser) {
@@ -40,6 +70,13 @@
       if (picked.length > 0) {
         filterStore.update((s) => ({ ...s, selected: [...new Set([...s.selected, ...picked])] }));
       }
+      lastSelectedKey = $filterStore.selected.join(',');
+      // /search luôn tự chạy lần đầu: có q/filter → kết quả lọc; trống →
+      // tất cả sản phẩm (đúng Figma "N Sản phẩm"). Xong mới bật autoApply
+      // để thay đổi filter sau đó tự tính lại.
+      void runSearch().finally(() => {
+        autoApply = true;
+      });
     });
   }
 
@@ -49,37 +86,68 @@
     if (!browser) return;
     clearTimeout(urlTimer);
     urlTimer = setTimeout(() => {
-      const params: FilterQueryParams = {};
-      if (query.trim()) params.q = query.trim();
-      for (const category of $filterCatalog.categories ?? []) {
-        for (const value of $filterStore.selected) {
-          if (!category.options.some((o) => o.value === value)) continue;
-          if (category.category === 'product_type') params.type = value;
-          else if (category.category === 'life_stage') params.life_stage = value;
-          else if (category.category === 'health_need') params.health_need = value;
-        }
-      }
-      const qs = serializeFilterQuery(params);
-      window.history.replaceState(null, '', qs || window.location.pathname);
+      window.history.replaceState(
+        null,
+        '',
+        searchPageUrl(window.location.pathname, query, $filterStore.selected, $filterCatalog.categories ?? []),
+      );
     }, 250);
   }
 
-  async function handleSearch() {
-    if (!query.trim()) return;
+  /** Tìm tại chỗ (trang /search): filter đi thẳng lên server, dùng total. */
+  async function runSearch() {
+    const cats = $filterCatalog.categories ?? [];
+    // Filter đi thẳng lên server (total đúng); client không lọc lại.
+    const byCat = selectedByCategory($filterStore.selected, cats);
+    const bucket = byCat['price']?.[0];
+    const range = bucket ? priceRangeFor(bucket) : undefined;
+    const common = {
+      type: byCat['product_type'],
+      life_stage: byCat['life_stage'],
+      health_need: byCat['health_need'],
+      species: byCat['species'],
+      brand: byCat['brand'],
+      price_min: range?.min,
+      price_max: range?.max,
+    };
+    const myId = ++requestId;
     loading = true;
     try {
-      const res = await fetchSearch({ q: query }, client);
+      // Có từ khóa → /v1/search; chỉ lọc (chip/link không kèm q) → /v1/products.
+      const res = query.trim()
+        ? await fetchSearch({ q: query, ...common }, client)
+        : await fetchProducts(common, client);
+      if (myId !== requestId) return; // response cũ, đã có request mới hơn
       const items = res.items || [];
       searchStore.update(() => ({
-        results: applyFiltersToResults(items, $filterStore.selected, $filterCatalog.categories),
+        results: items,
         searched: true,
+        total: typeof res.total === 'number' ? res.total : items.length,
       }));
       syncUrlSoon();
     } catch (e) {
-      searchStore.update(() => ({ results: [], searched: true }));
+      if (myId !== requestId) return;
+      searchStore.update(() => ({ results: [], searched: true, total: 0 }));
     } finally {
       loading = false;
     }
+  }
+
+  async function handleSearch() {
+    // Home: điều hướng sang trang kết quả (Figma) thay vì tìm tại chỗ.
+    if (submitTo) {
+      if (!query.trim()) return;
+      if (browser) {
+        window.location.assign(
+          searchPageUrl(submitTo, query, $filterStore.selected, $filterCatalog.categories ?? []),
+        );
+      }
+      return;
+    }
+    // Ngoài chế độ /search (showFilter), ô trống thì không tìm; trên
+    // /search bấm Tìm Kiếm khi trống → hiển thị tất cả sản phẩm.
+    if (!showFilter && !query.trim() && $filterStore.selected.length === 0) return;
+    await runSearch();
   }
 
   function handleKeydown(e: KeyboardEvent) {
@@ -146,10 +214,10 @@
       {#each $filterStore.selected as value}
         <span class="lc-chip-active">
           {labelFor(value, $filterCatalog.categories)}
-          <button class="lc-chip-remove" on:click={() => { toggleFilter(value); syncUrlSoon(); }} aria-label="Bỏ lọc">×</button>
+          <button class="lc-chip-remove" on:click={() => toggleFilter(value)} aria-label="Bỏ lọc">×</button>
         </span>
       {/each}
-      <span class="lc-chip-clear" on:click={() => { clearAll(); syncUrlSoon(); }}>Xoá lọc</span>
+      <span class="lc-chip-clear" on:click={clearAll}>Xoá lọc</span>
     </div>
   {/if}
 
@@ -167,7 +235,11 @@
   {#if browser && $searchStore.searched}
     <div class="mt-4">
       {#if $searchStore.results.length === 0}
-        <p class="lc-text-subtle">Chưa tìm thấy loại hạt/pâté bạn cần?</p>
+        {#if query.trim() || $filterStore.selected.length > 0}
+          <p class="lc-text-subtle">Chưa tìm thấy loại hạt/pâté bạn cần?</p>
+        {:else}
+          <p class="lc-text-subtle">Chưa có sản phẩm nào.</p>
+        {/if}
       {:else}
         <p class="lc-text-subtle mb-2">Kết quả tìm kiếm</p>
       {/if}

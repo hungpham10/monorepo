@@ -72,7 +72,25 @@ describe('Figma font tokens — global.css', () => {
   });
 });
 
+describe('Figma layout — tokens (global.css)', () => {
+  it('số lượng kết quả "N Sản phẩm": Lato 400 14px/21px', () => {
+    expectFont(globalCss, '.lc-results-count', { size: 14, weight: 400, lineHeight: 21 });
+  });
+
+  it('footer nền cream #FCF0DD', () => {
+    expect(block(globalCss, '.lc-footer')).toMatch(/background:\s*var\(--lc-cream/);
+  });
+
+  it('lưới kết quả: 2 cột 164px', () => {
+    const b = block(globalCss, '.lc-product-grid');
+    expect(b).toMatch(/grid-template-columns:\s*repeat\(2,\s*164px\)/);
+  });
+});
+
 describe('Figma font tokens — ProductCard', () => {
+  it('thương hiệu: Lato 400 12px/18px', () => {
+    expectFont(productCard, '.lc-product-brand', { size: 12, weight: 400, lineHeight: 18 });
+  });
   it('tên sản phẩm: Lato 600 16px/24px', () => {
     expectFont(productCard, '.lc-product-card-title', { size: 16, weight: 600, lineHeight: 24 });
   });

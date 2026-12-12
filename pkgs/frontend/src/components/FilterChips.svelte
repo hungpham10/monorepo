@@ -1,14 +1,22 @@
 <script lang="ts">
-  import { homeChips } from '../lib/homeChips';
+  import { homeChips, homeChipSearchQuery } from '../lib/homeChips';
   import { imageUrl } from '../lib/images';
   import type { FilterOption } from '../lib/mocks/filters';
 
-  export let onSelect: (value: string) => void = () => {};
+  // Không truyền function qua Astro island được (props phải serialize):
+  // có onSelect (test/host) thì gọi; ngược lại tự điều hướng sang /search.
+  export let onSelect: ((value: string) => void) | undefined = undefined;
   let active = '';
 
   function select(value: string) {
     active = value;
-    onSelect(value);
+    if (onSelect) {
+      onSelect(value);
+      return;
+    }
+    if (typeof window !== 'undefined') {
+      window.location.assign(`/search${homeChipSearchQuery(value)}`);
+    }
   }
 </script>
 
@@ -37,6 +45,7 @@
   .lc-chip {
     @apply flex flex-col items-center gap-[8px] border border-gray-200 rounded-md text-text h-[144px] min-w-[164px];
     padding: 16px 0 16px 0;
+    background: var(--lc-cream, #fcf0dd);
   }
 
   .lc-chip-active {
@@ -45,12 +54,17 @@
   }
 
   .lc-chip-img {
-    @apply w-[88px] h-[88px] rounded object-cover;
-    margin: 0 auto; /* căn giữa, giảm padding trái phải xuống 38px mỗi bên */
+    @apply w-[80px] h-[80px] rounded object-cover;
+    margin: 0 auto;
   }
 
+  /* Figma: label Lato 600 16px / lh 24px */
   .lc-chip-label {
-    @apply text-xs text-center text-text leading-4 max-w-[132px];
+    @apply text-center text-text max-w-[132px];
     margin: 0 16px;
+    font-family: var(--font-lato);
+    font-weight: 600;
+    font-size: 16px;
+    line-height: 24px;
   }
 </style>

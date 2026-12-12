@@ -5,6 +5,7 @@ interface ImportMetaEnv {
   readonly INTERNAL_GRAPHQL_URL?: string;   // base-only (không chứa slug), ví dụ http://127.0.0.1:80
   readonly PUBLIC_USE_MOCK?: string;
   readonly BUNDLE_FILE?: string;            // đường dẫn bundle.json (backend sinh; registry.ts đọc bằng fs lúc chạy)
+  readonly DEMO_SNAPSHOT?: string;          // đường dẫn demo/snapshot.json (chỉ dev/demo; demoSnapshot.server.ts đọc bằng fs)
   readonly DEFAULT_SITE?: string;           // chỉ bật trong dev, prod không set (fail-closed)
 }
 

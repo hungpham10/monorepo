@@ -18,6 +18,12 @@
   --radius-full: 9999px;
   --font-lato: Lato, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI',
     Roboto, Helvetica, Arial, sans-serif;
+  /* Figma "Lazy cat web app" */
+  --lc-ink: #2a4659;
+  --lc-cta: #fbab45;
+  --lc-cream: #fcf0dd;
+  --lc-success: #00a52f;
+  --lc-muted: #94a3b8;
 }
 
 * {
@@ -28,10 +34,9 @@
 
 html,
 body {
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
-    Helvetica, Arial, sans-serif;
+  font-family: var(--font-lato);
   background: #ffffff;
-  color: #111827;
+  color: var(--lc-ink);
   line-height: 1.5;
 }
 
@@ -112,7 +117,10 @@ body {
 }
 
 .lc-search-outline-btn {
-  @apply w-[80px] h-[40px] border border-primary text-primary rounded-md;
+  @apply w-[80px] h-[40px] rounded-md;
+  border: 1px solid var(--lc-ink);
+  color: var(--lc-ink);
+  background: #ffffff;
   font-family: var(--font-lato);
   font-weight: 500;
   font-size: 14px;
@@ -120,9 +128,20 @@ body {
 }
 
 .lc-search-main-btn {
-  @apply w-[345px] h-[37px] bg-primary text-white rounded-md mt-2 mx-auto;
+  @apply w-[345px] h-[37px] rounded-md mt-2 mx-auto;
+  background: var(--lc-cta);
+  color: var(--lc-ink);
   font-family: var(--font-lato);
   font-weight: 500;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+/* "N Sản phẩm" phía trên lưới kết quả */
+.lc-results-count {
+  color: var(--lc-ink);
+  font-family: var(--font-lato);
+  font-weight: 400;
   font-size: 14px;
   line-height: 21px;
 }
@@ -202,13 +221,17 @@ body {
   @apply text-sm text-text leading-5;
 }
 
-/* Product Grid - Figma: Product card 164×342 (card styles in ProductCard.svelte scoped) */
+/* Product Grid - Figma: 345 rộng = 2 card 164 + gap 17; card 164×342 */
 .lc-product-grid-wrap {
   @apply w-full max-w-[393px] mx-auto px-4 mt-4;
 }
 
 .lc-product-grid {
-  @apply grid grid-cols-1 gap-4;
+  display: grid;
+  grid-template-columns: repeat(2, 164px);
+  gap: 17px;
+  justify-content: center;
+  margin-top: 12px;
 }
 
 /* Filter Panel */
@@ -286,17 +309,50 @@ body {
   @apply p-4 border-t border-gray-100 flex justify-end gap-2;
 }
 
-/* Feedback */
+/* Feedback — Figma (3826:864): heading 600 16/24, subtitle 400 14/21,
+   1 ô nhập + nút, đều 40px; nút nền CTA #FBAB45 chữ ink */
 .lc-feedback-wrap {
   @apply w-full max-w-[393px] mx-auto px-4 mt-6;
 }
 
+.lc-feedback-heading {
+  color: var(--lc-ink, #2a4659);
+  font-family: var(--font-lato);
+  font-weight: 600;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.lc-feedback-subtitle {
+  @apply mt-4;
+  color: var(--lc-ink, #2a4659);
+  font-family: var(--font-lato);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 21px;
+}
+
 .lc-feedback-field {
-  @apply w-full border border-gray-200 rounded-md px-3 py-2 text-sm h-[40px];
+  @apply w-full border border-gray-200 rounded-md px-3 h-[40px];
+  color: var(--lc-ink, #2a4659);
+  font-family: var(--font-lato);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.lc-feedback-field::placeholder {
+  color: var(--lc-muted, #94a3b8);
 }
 
 .lc-feedback-btn {
-  @apply w-full py-2 bg-primary text-white text-sm rounded-md h-[40px];
+  @apply w-full rounded-md h-[40px];
+  background: var(--lc-cta, #fbab45);
+  color: var(--lc-ink, #2a4659);
+  font-family: var(--font-lato);
+  font-weight: 500;
+  font-size: 14px;
+  line-height: 21px;
 }
 
 .lc-feedback-success {
@@ -305,7 +361,8 @@ body {
 
 /* Footer */
 .lc-footer {
-  @apply w-full max-w-[393px] mx-auto px-4 py-6 mt-10 border-t border-gray-100;
+  @apply w-full max-w-[393px] mx-auto px-4 py-6 mt-10;
+  background: var(--lc-cream);
 }
 
 /* Figma: mô tả footer Lato 400 14px / lh 21px */

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { filterStore, toggleFilter, setFilterOpen } from '../stores/filterStore';
+  import type { FilterCategory } from '../lib/mocks/filters';
   import { filterCatalog, loadFilters } from '../stores/filterCatalogStore';
   import { createApiClient } from '../lib/api';
   import { imageUrl } from '../lib/images';
@@ -18,6 +19,19 @@
   // Reactive: khi store đổi, biến `selected` đổi theo và template re-render
   // (gọi `$filterStore` bên trong function KHÔNG tạo dependency cho template).
   $: selected = $filterStore.selected;
+
+  /** Giá là khoảng đơn chọn: chọn bucket mới thay bucket cũ (Figma 4 khoảng). */
+  function toggleOption(category: FilterCategory, value: string) {
+    if (category.category === 'price') {
+      const priceValues = category.options.map((o) => o.value);
+      filterStore.update((s) => {
+        const without = s.selected.filter((v) => !priceValues.includes(v));
+        return { ...s, selected: s.selected.includes(value) ? without : [...without, value] };
+      });
+    } else {
+      toggleFilter(value);
+    }
+  }
 </script>
 
 {#if $filterStore.open}
@@ -75,7 +89,7 @@
                     type="checkbox"
                     class="lc-filter-checkbox"
                     checked={selected.includes(option.value)}
-                    on:change={() => toggleFilter(option.value)}
+                    on:change={() => toggleOption(category, option.value)}
                   />
                   <span class="lc-filter-label">{option.label}</span>
                 </label>

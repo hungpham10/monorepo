@@ -1,5 +1,4 @@
 import type { FilterCategory } from './mocks/filters';
-import type { Product } from './mocks/products';
 
 /** Gom các giá trị filter đã chọn theo từng category (vd: product_type → ['dry']). */
 export function selectedByCategory(
@@ -23,25 +22,82 @@ export function labelFor(value: string, cats: FilterCategory[] = []): string {
   return value;
 }
 
-/** Lọc danh sách sản phẩm theo các filter đã chọn (mock, không cần API). */
-export function applyFiltersToResults(
-  products: Product[],
+/**
+ * Khoảng giá Figma là nhãn UI; API chỉ nhận `price_min`/`price_max` số (VND).
+ * `max` hiểu là cận trên (demo lọc `min ≤ giá < max`).
+ */
+export const PRICE_RANGES: Record<string, { min: number; max?: number }> = {
+  'lt-50k': { min: 0, max: 50000 },
+  '50k-150k': { min: 50000, max: 150000 },
+  '150k-350k': { min: 150000, max: 350000 },
+  '350k-700k': { min: 350000, max: 700000 },
+};
+
+export function priceRangeFor(bucket: string): { min: number; max?: number } | undefined {
+  return PRICE_RANGES[bucket];
+}
+
+/** Parse giá hiển thị ("~ 230.000đ/1kg", "230.000đ") → số VND đầu tiên. */
+export function parsePriceValue(price: string): number | undefined {
+  const m = price.match(/\d[\d.,]*/);
+  if (!m) return undefined;
+  const n = Number(m[0].replace(/[.,]$/, '').replace(/[.,]/g, ''));
+  return Number.isFinite(n) ? n : undefined;
+}
+
+export function matchesPrice(
+  price: string,
+  range: { min: number; max?: number },
+): boolean {
+  const v = parsePriceValue(price);
+  if (v === undefined) return false;
+  return v >= range.min && (range.max === undefined || v < range.max);
+}
+
+/** Params đồng bộ URL (khớp `FilterQueryParams` trong stores/filterStore.ts). */
+export interface SearchSelectionParams {
+  q?: string;
+  type?: string;
+  life_stage?: string;
+  health_need?: string;
+  species?: string;
+  brand?: string;
+  price?: string;
+}
+
+/**
+ * Gom ô tìm kiếm + các filter đã chọn thành query params cho trang /search:
+ * nhiều giá trị nối bằng "," (OR), giá chỉ lấy một bucket (đơn chọn).
+ */
+export function paramsFromSelection(
+  query: string,
   selected: string[],
   cats: FilterCategory[] = [],
-): Product[] {
-  if (!selected.length) return products;
-
+): SearchSelectionParams {
+  const params: SearchSelectionParams = {};
+  if (query.trim()) params.q = query.trim();
   const byCat = selectedByCategory(selected, cats);
-  const types = byCat['product_type'] ?? [];
-  const stages = byCat['life_stage'] ?? [];
-  const healths = byCat['health_need'] ?? [];
-  const brands = byCat['brand'] ?? [];
+  if (byCat['product_type']?.length) params.type = byCat['product_type'].join(',');
+  if (byCat['life_stage']?.length) params.life_stage = byCat['life_stage'].join(',');
+  if (byCat['health_need']?.length) params.health_need = byCat['health_need'].join(',');
+  if (byCat['species']?.length) params.species = byCat['species'].join(',');
+  if (byCat['brand']?.length) params.brand = byCat['brand'].join(',');
+  if (byCat['price']?.length) params.price = byCat['price'][0];
+  return params;
+}
 
-  return products.filter((p) => {
-    const okType = types.length === 0 || types.includes(p.product_type);
-    const okStage = stages.length === 0 || stages.includes(p.life_stage);
-    const okHealth = healths.length === 0 || healths.some((h) => p.health_needs.includes(h));
-    const okBrand = brands.length === 0 || brands.includes(p.brand);
-    return okType && okStage && okHealth && okBrand;
-  });
+/** URL trang tìm kiếm từ ô search + filter đã chọn (`/search?type=wet,treat`). */
+export function searchPageUrl(
+  path: string,
+  query: string,
+  selected: string[],
+  cats: FilterCategory[] = [],
+): string {
+  const params = paramsFromSelection(query, selected, cats);
+  const qs = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value) qs.set(key, value);
+  }
+  const text = qs.toString();
+  return text ? `${path}?${text}` : path;
 }

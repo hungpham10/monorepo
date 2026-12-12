@@ -43,10 +43,24 @@ describe('sites/registry (Host → tenant qua bundle)', () => {
     expect(siteByHost('petverse.vn.')?.slug).toBe('petverse');
   });
 
-  it('returns null for unknown hosts and for www (edge redirects www → apex)', async () => {
+  it('returns null for unknown hosts and for www in live mode (fail closed)', async () => {
+    // Live mode: PUBLIC_USE_MOCK=false (như image production) → không fallback.
+    vi.stubEnv('PUBLIC_USE_MOCK', 'false');
+    try {
+      const { siteByHost } = await loadRegistry();
+      expect(siteByHost('unknown.test')).toBeNull();
+      expect(siteByHost('www.petverse.vn')).toBeNull(); // không có trong bundle
+      expect(siteByHost('127.0.0.1')).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('demo mode: unknown host (127.0.0.1, IP LAN) falls back to the default tenant', async () => {
+    // Mặc định test env không set PUBLIC_USE_MOCK → demo ON.
     const { siteByHost } = await loadRegistry();
-    expect(siteByHost('unknown.test')).toBeNull();
-    expect(siteByHost('www.petverse.vn')).toBeNull(); // không có trong bundle
+    expect(siteByHost('127.0.0.1')?.slug).toBe('petverse');
+    expect(siteByHost('192.168.1.10')?.slug).toBe('petverse');
   });
 
   it('returns full SiteConfig (tenantId, theme tokens, rules, files, hosts)', async () => {

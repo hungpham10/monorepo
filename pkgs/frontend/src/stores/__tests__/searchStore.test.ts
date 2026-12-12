@@ -17,7 +17,7 @@ const mockProduct: Product = {
 
 describe('searchStore', () => {
   beforeEach(() => {
-    searchStore.set({ results: [], searched: false });
+    searchStore.set({ results: [], searched: false, total: 0 });
   });
 
   it('initial state is empty and not searched', () => {
@@ -28,7 +28,7 @@ describe('searchStore', () => {
   });
 
   it('update sets results and searched=true', () => {
-    searchStore.update(() => ({ results: [mockProduct], searched: true }));
+    searchStore.update(() => ({ results: [mockProduct], searched: true, total: 1 }));
     let state: any;
     searchStore.subscribe((s) => (state = s))();
     expect(state.results).toHaveLength(1);
@@ -37,8 +37,8 @@ describe('searchStore', () => {
   });
 
   it('update can clear results', () => {
-    searchStore.update(() => ({ results: [mockProduct], searched: true }));
-    searchStore.update(() => ({ results: [], searched: false }));
+    searchStore.update(() => ({ results: [mockProduct], searched: true, total: 1 }));
+    searchStore.update(() => ({ results: [], searched: false, total: 0 }));
     let state: any;
     searchStore.subscribe((s) => (state = s))();
     expect(state.results).toEqual([]);

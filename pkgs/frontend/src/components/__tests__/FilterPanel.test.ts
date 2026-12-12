@@ -44,7 +44,7 @@ describe('Sidebar bộ lọc (trang /search)', () => {
     await screen.findByText('Loại thức ăn');
     expect(screen.getByText('Độ tuổi')).toBeTruthy();
     expect(screen.getByText('Nhu cầu sức khỏe')).toBeTruthy();
-    expect(screen.getByText('Khoảng giá')).toBeTruthy();
+    expect(screen.getByText('Mức giá')).toBeTruthy();
     expect(screen.getByText('Thương hiệu')).toBeTruthy();
   });
 });

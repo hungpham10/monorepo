@@ -5,11 +5,47 @@ import ThemeVars from '../components/ThemeVars.astro';
 import Footer from '../components/Footer.astro';
 import SearchBox from '../components/SearchBox.svelte';
 import ProductGrid from '../components/ProductGrid.svelte';
+import DemoData from '../components/DemoData.astro';
+import CompareBar from '../components/CompareBar.svelte';
+import { isDemoMode } from '../lib/demoSnapshot';
+import { serverSnapshot } from '../lib/demoSnapshot.server';
+import { filterDemoProducts } from '../lib/api';
+import { priceRangeFor } from '../lib/filterLogic';
 import type { SiteConfig } from '../env.d.ts';
 
 // Site theo Host (middleware); slug quyết định tenant cho API/GraphQL.
 const site = Astro.locals.site as SiteConfig | null;
 const apiBase = site ? `/api/${site.slug}/v1` : '';
+
+// Demo: URL có ?q= hoặc filter → SSR lọc ngay từ snapshot (SEO/share link
+// "?health_need=kidney" cũng có kết quả, không phụ thuộc island). Không có
+// param nào → hiện tất cả sản phẩm (Figma "N Sản phẩm").
+const sp = Astro.url.searchParams;
+const q = (sp.get('q') ?? '').trim();
+const demo = isDemoMode() ? serverSnapshot() : null;
+const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
+const priceBucket = sp.get('price') ?? undefined;
+const range = priceBucket ? priceRangeFor(priceBucket) : undefined;
+const hasAnyParam =
+  Boolean(q) ||
+  ['type', 'life_stage', 'health_need', 'species', 'brand', 'price'].some((k) => sp.has(k));
+const initialProducts = demo
+  ? hasAnyParam
+    ? filterDemoProducts(
+        demo.products,
+        {
+          type: sp.get('type') ?? undefined,
+          life_stage: sp.get('life_stage') ?? undefined,
+          health_need: sp.get('health_need') ?? undefined,
+          species: sp.get('species') ?? undefined,
+          brand: sp.get('brand') ?? undefined,
+          price_min: range?.min,
+          price_max: range?.max,
+        },
+        tokens,
+      )
+    : demo.products
+  : [];
 ---
 
 <html lang="vi">
@@ -24,8 +60,15 @@ const apiBase = site ? `/api/${site.slug}/v1` : '';
     <Header site={site} />
     <main>
       <SearchBox client:load showFilter apiBase={apiBase} />
-      <ProductGrid client:load apiBase={apiBase} />
+      <ProductGrid
+        client:load
+        apiBase={apiBase}
+        initialProducts={initialProducts}
+        initialTotal={initialProducts.length}
+      />
     </main>
+    <DemoData />
+    <CompareBar client:load apiBase={apiBase} />
     <Footer site={site} />
   </body>
 </html>
