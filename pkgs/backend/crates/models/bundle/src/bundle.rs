@@ -38,6 +38,10 @@ pub struct Tenant {
     pub files: Vec<FileRule>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sitemap: Option<Sitemap>,
+    /// UI render document (`docs/06 §2.4`, `docs/10 §2`). Absent means render
+    /// GraphQL returns `null` and Astro uses static pages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui: Option<crate::ui::UiDoc>,
 }
 
 /// CSS custom properties (`--lc-*` keys), rendered by the frontend.

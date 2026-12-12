@@ -9,7 +9,8 @@
     "preview": "astro preview",
     "astro": "astro",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "bundle:check": "node scripts/check-bundle.mjs bundle.json"
   },
   "dependencies": {
     "@astrojs/node": "^9.0.0",

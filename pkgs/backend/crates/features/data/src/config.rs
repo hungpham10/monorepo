@@ -108,7 +108,7 @@ pub fn parse_refresh_interval(raw: &str) -> Result<Duration> {
                     return Err(ConfigError::InvalidRefreshInterval(
                         raw.to_string(),
                         "expected Ns, Nm or Nh (e.g. 15m)".to_string(),
-                    ))
+                    ));
                 }
             },
         },
@@ -119,11 +119,9 @@ pub fn parse_refresh_interval(raw: &str) -> Result<Duration> {
             "the numeric part is not a non-negative integer".to_string(),
         )
     })?;
-    let secs = secs
-        .checked_mul(mult)
-        .ok_or_else(|| {
-            ConfigError::InvalidRefreshInterval(raw.to_string(), "overflow".to_string())
-        })?;
+    let secs = secs.checked_mul(mult).ok_or_else(|| {
+        ConfigError::InvalidRefreshInterval(raw.to_string(), "overflow".to_string())
+    })?;
     if secs < 60 {
         return Err(ConfigError::InvalidRefreshInterval(
             raw.to_string(),
@@ -155,9 +153,8 @@ impl DataConfig {
             Some("csv") => SheetSource::Csv,
             Some(other) => return Err(ConfigError::InvalidSheetSource(other.to_string())),
         };
-        let refresh_interval = parse_refresh_interval(
-            env("REFRESH_INTERVAL").as_deref().unwrap_or("15m"),
-        )?;
+        let refresh_interval =
+            parse_refresh_interval(env("REFRESH_INTERVAL").as_deref().unwrap_or("15m"))?;
 
         Ok(Self {
             data_dir,
@@ -195,6 +192,11 @@ impl DataConfig {
         env(&format!("REFRESH_SECRET_{}_NEXT", slug_upper(slug)))
     }
 
+    /// Google service-account JSON path (`GOOGLE_SA_JSON_PATH`).
+    pub fn google_sa_path(&self) -> Option<String> {
+        env("GOOGLE_SA_JSON_PATH")
+    }
+
     /// CSV sheets dir: `SHEETS_DIR` env or `$DATA_DIR/sheets/<slug>`.
     pub fn sheets_dir(&self, slug: &str) -> PathBuf {
         env("SHEETS_DIR")
@@ -202,12 +204,7 @@ impl DataConfig {
             .unwrap_or_else(|| self.data_dir.join("sheets").join(slug))
     }
 
-    pub fn tenant_config(
-        &self,
-        slug: &str,
-        tenant_id: i64,
-        brand: &str,
-    ) -> TenantDataConfig {
+    pub fn tenant_config(&self, slug: &str, tenant_id: i64, brand: &str) -> TenantDataConfig {
         TenantDataConfig {
             slug: slug.to_string(),
             tenant_id,
@@ -224,10 +221,22 @@ mod tests {
 
     #[test]
     fn parses_refresh_intervals() {
-        assert_eq!(parse_refresh_interval("60s").unwrap(), Duration::from_secs(60));
-        assert_eq!(parse_refresh_interval("15m").unwrap(), Duration::from_secs(900));
-        assert_eq!(parse_refresh_interval("2h").unwrap(), Duration::from_secs(7200));
-        assert!(parse_refresh_interval("30s").is_err(), "below the 60s minimum");
+        assert_eq!(
+            parse_refresh_interval("60s").unwrap(),
+            Duration::from_secs(60)
+        );
+        assert_eq!(
+            parse_refresh_interval("15m").unwrap(),
+            Duration::from_secs(900)
+        );
+        assert_eq!(
+            parse_refresh_interval("2h").unwrap(),
+            Duration::from_secs(7200)
+        );
+        assert!(
+            parse_refresh_interval("30s").is_err(),
+            "below the 60s minimum"
+        );
         assert!(parse_refresh_interval("15").is_err(), "missing suffix");
         assert!(parse_refresh_interval("xm").is_err());
     }

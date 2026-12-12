@@ -1,0 +1,5 @@
+---
+import Island from './Island.svelte';
+const { name, props } = Astro.props as { name: string; props: Record<string, unknown> };
+---
+<Island client:idle name={name} props={props} />

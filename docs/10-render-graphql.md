@@ -243,6 +243,11 @@ input ScreenParams {
   offset: Int
 }
 
+> Wire names: `async-graphql` camelCases input fields by default, so
+> clients send `lifeStage`/`healthNeed`/`priceMin`/`priceMax` in variables
+> (`fetchScreen` converts). The SDL above shows the logical (snake_case)
+> names; the same applies to every `#[Object]` field (`imageUrl`, …).
+
 type Query {
   screen(id: ID!, params: ScreenParams): Screen
   screenByPath(path: String!, params: ScreenParams): Screen

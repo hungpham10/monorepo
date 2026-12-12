@@ -5,6 +5,8 @@
 
 pub mod admin;
 pub mod modules;
+pub mod webhook;
 
 pub use admin::admin_db_guard;
 pub use modules::tenant_module;
+pub use webhook::webhook_configure;

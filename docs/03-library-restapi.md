@@ -174,7 +174,12 @@ Dual decode support:
 ### 3.4 `output.rs` — response bodies
 
 ```rust
-pub trait Output: Send + Sync + erased_serde::Serialize {}
+pub trait Output: Send + Sync + erased_serde::Serialize {
+    /// Extra response headers on success (default: none). The dispatcher
+    /// inserts them when building the response — used for
+    /// `X-Data-Version`/`ETag`/`Cache-Control: no-store` (M2.2).
+    fn extra_headers(&self) -> Vec<(HeaderName, HeaderValue)> { Vec::new() }
+}
 erased_serde::serialize_trait_object!(Output);
 ```
 

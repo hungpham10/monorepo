@@ -31,13 +31,19 @@ impl<'de> Deserialize<'de> for HandlerRef {
 }
 
 impl From<&str> for HandlerRef {
-    fn from(value: &str) -> Self { HandlerRef::Name(value.to_owned()) }
+    fn from(value: &str) -> Self {
+        HandlerRef::Name(value.to_owned())
+    }
 }
 impl From<String> for HandlerRef {
-    fn from(value: String) -> Self { HandlerRef::Name(value) }
+    fn from(value: String) -> Self {
+        HandlerRef::Name(value)
+    }
 }
 impl From<Arc<dyn crate::Handler>> for HandlerRef {
-    fn from(value: Arc<dyn crate::Handler>) -> Self { HandlerRef::Direct(value) }
+    fn from(value: Arc<dyn crate::Handler>) -> Self {
+        HandlerRef::Direct(value)
+    }
 }
 
 /// One conditional branch: gate + handler name/reference.
@@ -161,14 +167,16 @@ impl Module {
             for branch in route.branches {
                 let handler = match &branch.handler {
                     HandlerRef::Direct(handler) => handler.clone(),
-                    HandlerRef::Name(name) => crate::handler(name).ok_or_else(|| crate::AssemblyError {
-                        file: None,
-                        system: None,
-                        module: Some(self.name.clone()),
-                        route: Some(format!("{} {}", route.method, route.path)),
-                        field: "handler",
-                        message: format!("unknown handler \"{name}\""),
-                    })?,
+                    HandlerRef::Name(name) => {
+                        crate::handler(name).ok_or_else(|| crate::AssemblyError {
+                            file: None,
+                            system: None,
+                            module: Some(self.name.clone()),
+                            route: Some(format!("{} {}", route.method, route.path)),
+                            field: "handler",
+                            message: format!("unknown handler \"{name}\""),
+                        })?
+                    }
                 };
                 let gate = branch.when.resolve_names().map_err(|mut err| {
                     err.module = Some(self.name.clone());
@@ -181,14 +189,16 @@ impl Module {
             if let Some(handler_name) = &route.handler {
                 let handler = match handler_name {
                     HandlerRef::Direct(handler) => handler.clone(),
-                    HandlerRef::Name(name) => crate::handler(name).ok_or_else(|| crate::AssemblyError {
-                        file: None,
-                        system: None,
-                        module: Some(self.name.clone()),
-                        route: Some(format!("{} {}", route.method, route.path)),
-                        field: "handler",
-                        message: format!("unknown handler \"{name}\""),
-                    })?,
+                    HandlerRef::Name(name) => {
+                        crate::handler(name).ok_or_else(|| crate::AssemblyError {
+                            file: None,
+                            system: None,
+                            module: Some(self.name.clone()),
+                            route: Some(format!("{} {}", route.method, route.path)),
+                            field: "handler",
+                            message: format!("unknown handler \"{name}\""),
+                        })?
+                    }
                 };
                 branches.push((Gate::Always(true), handler));
             }
@@ -221,57 +231,63 @@ impl Module {
                 let path = path.clone();
                 let success_status = *success_status;
 
-                let handler = move |req: actix_web::HttpRequest,
-                                    body: web::Bytes,
-                                    state: web::Data<crate::AppState>| {
-                    let branches = branches.clone();
-                    let state = state.as_ref().clone();
-                    let query = req.query_string().as_bytes().to_vec();
-                    let method = handler_method.clone();
+                let handler =
+                    move |req: actix_web::HttpRequest,
+                          body: web::Bytes,
+                          state: web::Data<crate::AppState>| {
+                        let branches = branches.clone();
+                        let state = state.as_ref().clone();
+                        let query = req.query_string().as_bytes().to_vec();
+                        let method = handler_method.clone();
 
-                    async move {
-                        let input = if method == actix_web::http::Method::GET
-                            || method == actix_web::http::Method::HEAD
-                        {
-                            crate::parse_query(input_name, &query).map_err(ApiError::from)?
-                        } else {
-                            let body = &body[..];
-                            parse_data(input_name, body).map_err(ApiError::from)?
-                        };
-
-                        input.check().map_err(ApiError::from)?;
-
-                        let mut memo = crate::GateMemo::default();
-                        let mut output: Option<Box<dyn Output>> = None;
-
-                        for (gate, handler) in &branches {
-                            let matched = if branches.len() > 1 {
-                                gate.eval_with(&mut memo, &state, input.as_ref()).await?
+                        async move {
+                            let input = if method == actix_web::http::Method::GET
+                                || method == actix_web::http::Method::HEAD
+                            {
+                                crate::parse_query(input_name, &query).map_err(ApiError::from)?
                             } else {
-                                gate.eval(&state, input.as_ref()).await?
+                                let body = &body[..];
+                                parse_data(input_name, body).map_err(ApiError::from)?
                             };
 
-                            if matched {
-                                output = Some(handler.handle(&state, input).await?);
-                                break;
+                            input.check().map_err(ApiError::from)?;
+
+                            let mut memo = crate::GateMemo::default();
+                            let mut output: Option<Box<dyn Output>> = None;
+
+                            for (gate, handler) in &branches {
+                                let matched = if branches.len() > 1 {
+                                    gate.eval_with(&mut memo, &state, input.as_ref()).await?
+                                } else {
+                                    gate.eval(&state, input.as_ref()).await?
+                                };
+
+                                if matched {
+                                    output = Some(handler.handle(&state, input).await?);
+                                    break;
+                                }
                             }
-                        }
 
-                        let output =
-                            output.ok_or_else(|| ApiError::forbidden("no branch matched"))?;
+                            let output =
+                                output.ok_or_else(|| ApiError::forbidden("no branch matched"))?;
 
-                        Ok::<_, ApiError>(
-                            actix_web::HttpResponse::build(success_status)
-                                .content_type("application/json")
-                                .body(
+                            let mut builder = actix_web::HttpResponse::build(success_status);
+                            builder.content_type("application/json");
+                            for (name, value) in output.extra_headers() {
+                                builder.insert_header((name, value));
+                            }
+                            Ok::<_, ApiError>(
+                                builder.body(
                                     crate::to_json(output.as_ref())
                                         .map_err(|e| ApiError::internal(e.to_string()))?,
                                 ),
-                        )
-                    }
-                };
+                            )
+                        }
+                    };
 
-                cfg.service(web::resource(path).route(ActixRoute::new().method(method).to(handler)));
+                cfg.service(
+                    web::resource(path).route(ActixRoute::new().method(method).to(handler)),
+                );
             }
         }))
     }

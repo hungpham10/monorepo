@@ -58,11 +58,12 @@ pub fn runtimes_from_bundle(bundle: &Bundle, cfg: &DataConfig) -> Vec<Arc<Tenant
         .tenants
         .iter()
         .map(|(slug, tenant)| {
-            Arc::new(TenantRuntime::new(cfg.tenant_config(
-                slug,
-                tenant.tenant_id,
-                &tenant.brand,
-            )))
+            Arc::new(TenantRuntime::new(
+                cfg.tenant_config(slug, tenant.tenant_id, &tenant.brand),
+                tenant.ui.clone().map(Arc::new),
+                tenant.theme.tokens.clone(),
+                tenant.files.clone(),
+            ))
         })
         .collect()
 }
@@ -88,10 +89,7 @@ mod tests {
         assert_eq!(runtimes[0].slug, "petverse");
         assert_eq!(runtimes[0].tenant_id, 2);
         assert_eq!(runtimes[0].brand, "Lazy Cat Petverse");
-        assert_eq!(
-            runtimes[0].status(),
-            crate::tenant::TenantStatus::NotReady
-        );
+        assert_eq!(runtimes[0].status(), crate::tenant::TenantStatus::NotReady);
     }
 
     #[test]
@@ -104,8 +102,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("lazycat-data-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("temp dir");
         let bad = dir.join("bundle.json");
-        std::fs::write(&bad, r#"{"version":0,"generated_at":"x","hosts":{},"tenants":{}}"#)
-            .expect("write bad bundle");
+        std::fs::write(
+            &bad,
+            r#"{"version":0,"generated_at":"x","hosts":{},"tenants":{}}"#,
+        )
+        .expect("write bad bundle");
 
         let result = load_bundle(bad.to_str().expect("utf8 path"));
         assert!(

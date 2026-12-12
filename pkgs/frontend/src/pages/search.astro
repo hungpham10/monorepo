@@ -7,25 +7,42 @@ import SearchBox from '../components/SearchBox.svelte';
 import ProductGrid from '../components/ProductGrid.svelte';
 import DemoData from '../components/DemoData.astro';
 import CompareBar from '../components/CompareBar.svelte';
+import ScreenRenderer from '../sites/render/ScreenRenderer.astro';
+import { fetchScreen } from '../sites/render/fetchScreen';
 import { isDemoMode } from '../lib/demoSnapshot';
 import { serverSnapshot } from '../lib/demoSnapshot.server';
 import { filterDemoProducts } from '../lib/api';
 import { priceRangeFor } from '../lib/filterLogic';
+import type { ScreenParams } from '../sites/render/types';
 import type { SiteConfig } from '../env.d.ts';
 
 // Site theo Host (middleware); slug quyết định tenant cho API/GraphQL.
 const site = Astro.locals.site as SiteConfig | null;
 const apiBase = site ? `/api/${site.slug}/v1` : '';
 
-// Demo: URL có ?q= hoặc filter → SSR lọc ngay từ snapshot (SEO/share link
-// "?health_need=kidney" cũng có kết quả, không phụ thuộc island). Không có
-// param nào → hiện tất cả sản phẩm (Figma "N Sản phẩm").
+// Layer 0 (docs/10): screen `search` với params từ URL (q + filters).
 const sp = Astro.url.searchParams;
+const list = (k: string) => {
+  const v = sp.get(k);
+  return v ? v.split(',').filter(Boolean) : undefined;
+};
+const priceRange = sp.get('price') ? priceRangeFor(sp.get('price')!) : undefined;
+const params: ScreenParams = {
+  q: sp.get('q') ?? undefined,
+  type: list('type'),
+  life_stage: list('life_stage'),
+  health_need: list('health_need'),
+  species: list('species'),
+  brand: list('brand'),
+  price_min: priceRange?.min,
+  price_max: priceRange?.max,
+};
+const screen = site ? await fetchScreen({ slug: site.slug }, 'search', params) : null;
+
+// Static fallback (screen null): demo SSR lọc snapshot theo mọi param.
 const q = (sp.get('q') ?? '').trim();
 const demo = isDemoMode() ? serverSnapshot() : null;
 const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
-const priceBucket = sp.get('price') ?? undefined;
-const range = priceBucket ? priceRangeFor(priceBucket) : undefined;
 const hasAnyParam =
   Boolean(q) ||
   ['type', 'life_stage', 'health_need', 'species', 'brand', 'price'].some((k) => sp.has(k));
@@ -39,8 +56,8 @@ const initialProducts = demo
           health_need: sp.get('health_need') ?? undefined,
           species: sp.get('species') ?? undefined,
           brand: sp.get('brand') ?? undefined,
-          price_min: range?.min,
-          price_max: range?.max,
+          price_min: priceRange?.min,
+          price_max: priceRange?.max,
         },
         tokens,
       )
@@ -59,16 +76,24 @@ const initialProducts = demo
   <body class="bg-background text-text">
     <Header site={site} />
     <main>
-      <SearchBox client:load showFilter apiBase={apiBase} />
-      <ProductGrid
-        client:load
-        apiBase={apiBase}
-        initialProducts={initialProducts}
-        initialTotal={initialProducts.length}
-      />
+      {
+        screen ? (
+          <ScreenRenderer screen={screen} site={site} apiBase={apiBase} />
+        ) : (
+          <>
+            <SearchBox client:load showFilter apiBase={apiBase} />
+            <ProductGrid
+              client:load
+              apiBase={apiBase}
+              initialProducts={initialProducts}
+              initialTotal={initialProducts.length}
+            />
+          </>
+        )
+      }
     </main>
     <DemoData />
-    <CompareBar client:load apiBase={apiBase} />
+    {screen ? null : <CompareBar client:load apiBase={apiBase} />}
     <Footer site={site} />
   </body>
 </html>

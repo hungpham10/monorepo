@@ -1,0 +1,4 @@
+id,name,brand,product_type,life_stage,species,health_needs,price,image_url,description,protein,fat,fiber,moisture,calcium,phosphorus,carb
+prod_001,Royal Canin Hair & Skin,royal-canin,dry,adult,cat,skin;hairball,~ 230.000đ/1kg,/images/prod_001.svg,Hỗ trợ da và lông,30,15,5,10,1.2,1.0,20
+prod_002,Pate Instinctive,royal-canin,wet,adult,cat,,~ 41.000đ/1 lon,/images/prod_002.svg,Pate mềm,8,5,1,80,0.3,0.4,2
+prod_001,Duplicate,royal-canin,dry,adult,cat,,~ 1đ,/x.svg,mô tả,1,1,1,1,1,1,1

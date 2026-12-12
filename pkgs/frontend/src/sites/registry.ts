@@ -77,6 +77,11 @@ export function listTenants(): SiteConfig[] {
   );
 }
 
+/// Bundle hiện tại trong RAM (null nếu chưa load được) — render resolver đọc `ui`.
+export function getBundle(): Bundle | null {
+  return getCache().get();
+}
+
 /// Version của bundle đang giữ trong RAM (0 nếu chưa load được). Cho test reload.
 export function getBundleVersion(): number {
   return getCache().get()?.version ?? 0;

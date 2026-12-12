@@ -3,6 +3,12 @@
 
   /** Base API theo tenant; rỗng → đọc meta lc-api-base của trang */
   export let apiBase = '';
+  /** Render GraphQL `content.*` (mặc định = chữ Figma hiện tại). */
+  export let heading = 'Chưa tìm thấy loại hạt/pâté bạn cần?';
+  export let subtitle =
+    'Gửi tên sản phẩm hoặc góp ý, LazyCatPetverse sẽ cập nhật ngay cho bạn!';
+  export let placeholder = 'Nhập góp ý, tên sản phẩm bạn cần...';
+  export let cta = 'Gửi Ngay';
   const client = apiBase ? createApiClient(apiBase) : undefined;
 
   let message = '';
@@ -29,13 +35,13 @@
 <div class="lc-feedback-wrap">
   <!-- Figma home feedback (3826:864): heading 16/24 600, subtitle 14/21,
        1 ô nhập 297×40, nút Gửi Ngay 297×40 -->
-  <p class="lc-feedback-heading">Chưa tìm thấy loại hạt/pâté bạn cần?</p>
-  <p class="lc-feedback-subtitle">Gửi tên sản phẩm hoặc góp ý, LazyCatPetverse sẽ cập nhật ngay cho bạn!</p>
+  <p class="lc-feedback-heading">{heading}</p>
+  <p class="lc-feedback-subtitle">{subtitle}</p>
   <div class="mt-4 space-y-4">
     <input
       class="lc-feedback-field"
       type="text"
-      placeholder="Nhập góp ý, tên sản phẩm bạn cần..."
+      placeholder={placeholder}
       aria-label="Nhập góp ý hoặc tên sản phẩm"
       bind:value={message}
     />
@@ -44,7 +50,7 @@
       on:click={handleSubmit}
       disabled={loading}
     >
-      {loading ? 'Đang gửi...' : 'Gửi Ngay'}
+      {loading ? 'Đang gửi...' : cta}
     </button>
     {#if success}
       <p class="lc-feedback-success">Đã gửi góp ý thành công.</p>

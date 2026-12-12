@@ -5,6 +5,7 @@
 
 pub mod bundle;
 pub mod rule;
+pub mod ui;
 pub mod validate;
 
 pub use bundle::{
@@ -12,4 +13,5 @@ pub use bundle::{
     Theme,
 };
 pub use rule::{normalize_path, resolve_rule};
-pub use validate::{normalize_host, validate, BundleError};
+pub use ui::{Binding, DataSource, Hydration, Screen, Section, SectionProps, Style, UiDoc};
+pub use validate::{BundleError, normalize_host, validate, validate_ui};

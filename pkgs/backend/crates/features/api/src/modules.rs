@@ -1,21 +1,48 @@
-//! Per-tenant public routes: `GET /api/<slug>/v1/health`,
-//! `POST /api/<slug>/v1/feedback`.
+//! Per-tenant public routes: health, feedback, GraphQL (data + render),
+//! and REST read-only (`filters`/`products`/`compare`; `search` deferred
+//! to M1.5b, product detail deferred).
 //!
 //! Handlers are built per slug and capture the slug + `TenantRuntime`
 //! directly — the slug never comes from the request body or path params, so
-//! a crafted request cannot cross tenants.
+//! a crafted request cannot cross tenants. No snapshot yet → 503 +
+//! `Retry-After: 5` (module still mounted, `docs/08 §2`).
 
 use std::any::Any;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use actix_web::http::Method;
+use actix_web::http::header::{HeaderName, HeaderValue};
 use library_restapi::{
-    ApiError, HandlerRef, Input, Module, Output, Route, downcast, handler_fn,
+    ApiError, FieldError, HandlerRef, Input, Module, Output, Route, downcast, handler_fn,
 };
 use serde::{Deserialize, Serialize};
 
 use data::{TenantRuntime, TenantStatus};
+
+fn version_headers(v: &str) -> Vec<(HeaderName, HeaderValue)> {
+    vec![
+        (
+            HeaderName::from_static("cache-control"),
+            HeaderValue::from_static("no-store"),
+        ),
+        (
+            HeaderName::from_static("x-data-version"),
+            HeaderValue::from_str(v).unwrap_or_else(|_| HeaderValue::from_static("")),
+        ),
+        (
+            HeaderName::from_static("etag"),
+            HeaderValue::from_str(&format!("\"{v}\""))
+                .unwrap_or_else(|_| HeaderValue::from_static("")),
+        ),
+    ]
+}
+
+fn snapshot_or_503(runtime: &TenantRuntime) -> Result<Arc<data::Snapshot>, ApiError> {
+    runtime
+        .snapshot()
+        .ok_or_else(|| ApiError::service_unavailable("snapshot not ready").retry_after(5))
+}
 
 /// Health route input (no fields; registered as `"EmptyInput"`).
 #[derive(Debug, Deserialize)]
@@ -23,7 +50,7 @@ pub struct EmptyInput {}
 
 #[library_typetag::register(name = "EmptyInput")]
 impl Input for EmptyInput {
-    fn check(&self) -> Result<(), Vec<library_restapi::FieldError>> {
+    fn check(&self) -> Result<(), Vec<FieldError>> {
         Ok(())
     }
 
@@ -49,8 +76,224 @@ pub struct FeedbackAckOutput {
 
 impl Output for FeedbackAckOutput {}
 
-/// Build the public module for one tenant slug.
-pub fn tenant_module(slug: &str, runtime: Arc<TenantRuntime>, data_dir: PathBuf) -> Module {
+// ---------------------------------------------------------------------------
+// REST read-only (M1.5a): filters / products / compare
+// ---------------------------------------------------------------------------
+
+/// `GET /v1/products` query input. Multi-value filters arrive as one
+/// comma-joined param (FE `URLSearchParams`); split in the handler.
+#[derive(Debug, Deserialize)]
+pub struct ProductsInput {
+    #[serde(default)]
+    pub r#type: Option<String>,
+    #[serde(default)]
+    pub life_stage: Option<String>,
+    #[serde(default)]
+    pub health_need: Option<String>,
+    #[serde(default)]
+    pub species: Option<String>,
+    #[serde(default)]
+    pub brand: Option<String>,
+    #[serde(default)]
+    pub price_min: Option<f64>,
+    #[serde(default)]
+    pub price_max: Option<f64>,
+    #[serde(default)]
+    pub limit: Option<u32>,
+    #[serde(default)]
+    pub offset: Option<u32>,
+}
+
+#[library_typetag::register(name = "ProductsInput")]
+impl Input for ProductsInput {
+    fn check(&self) -> Result<(), Vec<FieldError>> {
+        let mut errors = Vec::new();
+        if let Some(limit) = self.limit
+            && (limit == 0 || limit > 50)
+        {
+            errors.push(FieldError {
+                field: "limit",
+                message: "must be 1–50",
+            });
+        }
+        if let (Some(min), Some(max)) = (self.price_min, self.price_max)
+            && min > max
+        {
+            errors.push(FieldError {
+                field: "price_min",
+                message: "must be ≤ price_max",
+            });
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+/// `GET /v1/compare?ids=a,b` input (1–4 unique ids, order preserved).
+#[derive(Debug, Deserialize)]
+pub struct CompareInput {
+    pub ids: String,
+}
+
+#[library_typetag::register(name = "CompareInput")]
+impl Input for CompareInput {
+    fn check(&self) -> Result<(), Vec<FieldError>> {
+        let ids = split_ids(&self.ids);
+        let mut errors = Vec::new();
+        if ids.is_empty() || ids.len() > 4 {
+            errors.push(FieldError {
+                field: "ids",
+                message: "must contain 1–4 ids",
+            });
+        }
+        let mut seen = std::collections::HashSet::new();
+        for id in &ids {
+            if !seen.insert(id.as_str()) {
+                errors.push(FieldError {
+                    field: "ids",
+                    message: "ids must be unique",
+                });
+                break;
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+fn split_ids(raw: &str) -> Vec<String> {
+    raw.split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+fn split_param(raw: Option<&String>) -> Vec<String> {
+    match raw {
+        None => Vec::new(),
+        Some(s) => s
+            .split(',')
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+            .collect(),
+    }
+}
+
+/// List summary (no `description` — detail fields stay out of lists).
+#[derive(Debug, Serialize)]
+pub struct ProductSummaryOut {
+    pub id: String,
+    pub name: String,
+    pub image_url: String,
+    pub price: String,
+    pub brand: String,
+    pub species: catalog::Species,
+    pub product_type: catalog::ProductType,
+    pub life_stage: catalog::LifeStage,
+    pub health_needs: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub protein_pct: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub carb_pct: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nutrition: Option<catalog::NutritionProfile>,
+}
+
+impl From<&catalog::Product> for ProductSummaryOut {
+    fn from(p: &catalog::Product) -> Self {
+        Self {
+            id: p.id.clone(),
+            name: p.name.clone(),
+            image_url: p.image_url.clone(),
+            price: p.price.clone(),
+            brand: p.brand.clone(),
+            species: p.species,
+            product_type: p.product_type,
+            life_stage: p.life_stage,
+            health_needs: p.health_needs.clone(),
+            protein_pct: p.protein_pct,
+            carb_pct: p.carb_pct,
+            nutrition: p.nutrition,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct ProductListOutput {
+    pub items: Vec<ProductSummaryOut>,
+    pub total: usize,
+    pub limit: u32,
+    pub offset: u32,
+    #[serde(skip)]
+    pub data_version: String,
+}
+
+impl Output for ProductListOutput {
+    fn extra_headers(&self) -> Vec<(HeaderName, HeaderValue)> {
+        version_headers(&self.data_version)
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct FiltersOutput {
+    pub categories: Vec<catalog::FilterCategory>,
+    #[serde(skip)]
+    pub data_version: String,
+}
+
+impl Output for FiltersOutput {
+    fn extra_headers(&self) -> Vec<(HeaderName, HeaderValue)> {
+        version_headers(&self.data_version)
+    }
+}
+
+/// Flat compare item (FE `CompareItem` shape).
+#[derive(Debug, Serialize)]
+pub struct CompareItemOut {
+    pub id: String,
+    pub name: String,
+    pub image_url: String,
+    pub price: String,
+    pub product_type: catalog::ProductType,
+    pub life_stage: catalog::LifeStage,
+    pub health_needs: Vec<String>,
+    pub nutrition: catalog::NutritionProfile,
+}
+
+/// Transparent array output (FE expects a bare array for `/compare`).
+/// Serialized manually below (bare array; version fields hidden).
+#[derive(Debug)]
+pub struct CompareOutput {
+    pub items: Vec<CompareItemOut>,
+    pub data_version: String,
+    pub _private: (),
+}
+
+// `transparent` + skipped fields cannot coexist cleanly across serde
+// versions; serialize manually instead (see `Serialize` impl below).
+
+/// Build the per-tenant public module. `introspection` toggles GraphQL
+/// introspection (`GRAPHQL_INTROSPECTION`, dev-only).
+pub fn tenant_module(
+    slug: &str,
+    runtime: Arc<TenantRuntime>,
+    data_dir: PathBuf,
+    introspection: bool,
+) -> Module {
     let health_runtime = runtime.clone();
     let health = handler_fn(move |_state, input| {
         let _ = downcast::<EmptyInput>(input.as_ref()).expect("input is EmptyInput");
@@ -65,9 +308,9 @@ pub fn tenant_module(slug: &str, runtime: Arc<TenantRuntime>, data_dir: PathBuf)
                     data_version,
                     last_refresh,
                 }) as Box<dyn Output>),
-                TenantStatus::NotReady => Err(
-                    ApiError::service_unavailable("snapshot not ready").retry_after(5),
-                ),
+                TenantStatus::NotReady => {
+                    Err(ApiError::service_unavailable("snapshot not ready").retry_after(5))
+                }
             }
         })
     });
@@ -75,8 +318,8 @@ pub fn tenant_module(slug: &str, runtime: Arc<TenantRuntime>, data_dir: PathBuf)
     let feedback_slug = slug.to_string();
     let feedback_dir = data_dir.clone();
     let feedback = handler_fn(move |_state, input| {
-        let input = downcast::<feedback::FeedbackInput>(input.as_ref())
-            .expect("input is FeedbackInput");
+        let input =
+            downcast::<feedback::FeedbackInput>(input.as_ref()).expect("input is FeedbackInput");
         let value = feedback::FeedbackInput {
             message: input.message.clone(),
             product_name: input.product_name.clone(),
@@ -84,8 +327,7 @@ pub fn tenant_module(slug: &str, runtime: Arc<TenantRuntime>, data_dir: PathBuf)
         let slug = feedback_slug.clone();
         let dir = feedback_dir.clone();
         Box::pin(async move {
-            feedback::append(&dir, &slug, &value)
-                .map_err(|e| ApiError::internal(e.to_string()))?;
+            feedback::append(&dir, &slug, &value).map_err(|e| ApiError::internal(e.to_string()))?;
             Ok(Box::new(FeedbackAckOutput {
                 status: "accepted",
                 slug,
@@ -93,14 +335,129 @@ pub fn tenant_module(slug: &str, runtime: Arc<TenantRuntime>, data_dir: PathBuf)
         })
     });
 
+    // GraphQL (data + render) on the single endpoint.
+    let graphql_runtime = runtime.clone();
+    let graphql = handler_fn(move |_state, input| {
+        let input =
+            downcast::<graphql::GraphqlRequest>(input.as_ref()).expect("input is GraphqlRequest");
+        let runtime = graphql_runtime.clone();
+        let query = input.query.clone();
+        let variables = input.variables.clone();
+        let operation_name = input.operation_name.clone();
+        Box::pin(async move {
+            let snap = snapshot_or_503(&runtime)?;
+            let schema = graphql::schema_for(runtime.clone(), introspection);
+            let mut request = async_graphql::Request::new(query);
+            if let Some(v) = &variables {
+                request = request.variables(graphql::schema::variables_from_json(v));
+            }
+            if let Some(op) = operation_name {
+                request = request.operation_name(op);
+            }
+            let response = schema.execute(request).await;
+            let value =
+                serde_json::to_value(&response).map_err(|e| ApiError::internal(e.to_string()))?;
+            Ok(Box::new(graphql::GraphqlOutput {
+                value,
+                data_version: Some(snap.data_version.clone()),
+            }) as Box<dyn Output>)
+        })
+    });
+
+    // REST: filters.
+    let filters_runtime = runtime.clone();
+    let filters = handler_fn(move |_state, input| {
+        let _ = downcast::<EmptyInput>(input.as_ref()).expect("input is EmptyInput");
+        let runtime = filters_runtime.clone();
+        Box::pin(async move {
+            let snap = snapshot_or_503(&runtime)?;
+            Ok(Box::new(FiltersOutput {
+                categories: snap.filters.clone(),
+                data_version: snap.data_version.clone(),
+            }) as Box<dyn Output>)
+        })
+    });
+
+    // REST: products (filter-only; `q` full-text search lands in M1.5b).
+    let products_runtime = runtime.clone();
+    let products = handler_fn(move |_state, input| {
+        let input = downcast::<ProductsInput>(input.as_ref()).expect("input is ProductsInput");
+        let types = split_param(input.r#type.as_ref());
+        let stages = split_param(input.life_stage.as_ref());
+        let healths = split_param(input.health_need.as_ref());
+        let species = split_param(input.species.as_ref());
+        let brands = split_param(input.brand.as_ref());
+        let (price_min, price_max) = (input.price_min, input.price_max);
+        let limit = input.limit.unwrap_or(20);
+        let offset = input.offset.unwrap_or(0);
+        let runtime = products_runtime.clone();
+        Box::pin(async move {
+            let snap = snapshot_or_503(&runtime)?;
+            let filtered = graphql::resolve::filter_products(
+                &snap.products,
+                None,
+                &types,
+                &stages,
+                &healths,
+                &species,
+                &brands,
+                price_min,
+                price_max,
+            );
+            let total = filtered.len();
+            let items: Vec<ProductSummaryOut> = filtered
+                .iter()
+                .skip(offset as usize)
+                .take(limit as usize)
+                .map(|p| ProductSummaryOut::from(*p))
+                .collect();
+            Ok(Box::new(ProductListOutput {
+                items,
+                total,
+                limit,
+                offset,
+                data_version: snap.data_version.clone(),
+            }) as Box<dyn Output>)
+        })
+    });
+
+    // REST: compare (order preserved; unknown/no-nutrition ids skipped).
+    let compare_runtime = runtime.clone();
+    let compare = handler_fn(move |_state, input| {
+        let input = downcast::<CompareInput>(input.as_ref()).expect("input is CompareInput");
+        let ids = split_ids(&input.ids);
+        let runtime = compare_runtime.clone();
+        Box::pin(async move {
+            let snap = snapshot_or_503(&runtime)?;
+            let mut items = Vec::new();
+            for id in &ids {
+                if let Some(p) = snap.get(id)
+                    && let Some(nutrition) = p.nutrition
+                {
+                    items.push(CompareItemOut {
+                        id: p.id.clone(),
+                        name: p.name.clone(),
+                        image_url: p.image_url.clone(),
+                        price: p.price.clone(),
+                        product_type: p.product_type,
+                        life_stage: p.life_stage,
+                        health_needs: p.health_needs.clone(),
+                        nutrition,
+                    });
+                }
+            }
+            Ok(Box::new(CompareOutput {
+                items,
+                data_version: snap.data_version.clone(),
+                _private: (),
+            }) as Box<dyn Output>)
+        })
+    });
+
     Module::new(format!("tenant-{slug}"))
         .route(
-            Route::new(
-                format!("/api/{slug}/v1/health"),
-                "EmptyInput",
-                Method::GET,
-            )
-            .default_branch(HandlerRef::Direct(health)),
+            Route::new(format!("/api/{slug}/v1/health"), "EmptyInput", Method::GET)
+                .default_branch(HandlerRef::Direct(health)),
         )
         .route(
             Route::new(
@@ -111,4 +468,45 @@ pub fn tenant_module(slug: &str, runtime: Arc<TenantRuntime>, data_dir: PathBuf)
             .default_branch(HandlerRef::Direct(feedback))
             .success_status(202),
         )
+        .route(
+            Route::new(
+                format!("/api/{slug}/graphql"),
+                "GraphqlRequest",
+                Method::POST,
+            )
+            .default_branch(HandlerRef::Direct(graphql)),
+        )
+        .route(
+            Route::new(format!("/api/{slug}/v1/filters"), "EmptyInput", Method::GET)
+                .default_branch(HandlerRef::Direct(filters)),
+        )
+        .route(
+            Route::new(
+                format!("/api/{slug}/v1/products"),
+                "ProductsInput",
+                Method::GET,
+            )
+            .default_branch(HandlerRef::Direct(products)),
+        )
+        .route(
+            Route::new(
+                format!("/api/{slug}/v1/compare"),
+                "CompareInput",
+                Method::GET,
+            )
+            .default_branch(HandlerRef::Direct(compare)),
+        )
+}
+
+// Manual Serialize for CompareOutput: bare array, version fields hidden.
+impl Serialize for CompareOutput {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.items.serialize(serializer)
+    }
+}
+
+impl Output for CompareOutput {
+    fn extra_headers(&self) -> Vec<(HeaderName, HeaderValue)> {
+        version_headers(&self.data_version)
+    }
 }

@@ -80,7 +80,9 @@ pub fn validate(bundle: &Bundle) -> Result<(), Vec<BundleError>> {
         if let Some(prev) = seen_hosts.insert(normalized.clone(), host.clone()) {
             errors.push(err(
                 "hosts",
-                format!("hosts \"{prev}\" and \"{host}\" collide after normalization (\"{normalized}\")"),
+                format!(
+                    "hosts \"{prev}\" and \"{host}\" collide after normalization (\"{normalized}\")"
+                ),
             ));
         }
         if !bundle.tenants.contains_key(slug) {
@@ -100,12 +102,18 @@ pub fn validate(bundle: &Bundle) -> Result<(), Vec<BundleError>> {
         if tenant.tenant_id <= 0 {
             errors.push(err(
                 "tenant_id",
-                format!("tenant \"{slug}\" tenant_id must be > 0, got {}", tenant.tenant_id),
+                format!(
+                    "tenant \"{slug}\" tenant_id must be > 0, got {}",
+                    tenant.tenant_id
+                ),
             ));
         } else if let Some(prev) = seen_ids.insert(tenant.tenant_id, slug.clone()) {
             errors.push(err(
                 "tenant_id",
-                format!("tenant_id {} used by both \"{prev}\" and \"{slug}\"", tenant.tenant_id),
+                format!(
+                    "tenant_id {} used by both \"{prev}\" and \"{slug}\"",
+                    tenant.tenant_id
+                ),
             ));
         }
 
@@ -113,7 +121,10 @@ pub fn validate(bundle: &Bundle) -> Result<(), Vec<BundleError>> {
             if !file.src.starts_with('/') || !file.src.ends_with('/') {
                 errors.push(err(
                     "files",
-                    format!("tenant \"{slug}\" files[].src \"{}\" must start and end with '/'", file.src),
+                    format!(
+                        "tenant \"{slug}\" files[].src \"{}\" must start and end with '/'",
+                        file.src
+                    ),
                 ));
             }
         }
@@ -122,7 +133,10 @@ pub fn validate(bundle: &Bundle) -> Result<(), Vec<BundleError>> {
             if !rule.prefix.starts_with('/') {
                 errors.push(err(
                     "rules",
-                    format!("tenant \"{slug}\" rule prefix \"{}\" must start with '/'", rule.prefix),
+                    format!(
+                        "tenant \"{slug}\" rule prefix \"{}\" must start with '/'",
+                        rule.prefix
+                    ),
                 ));
             }
             if rule.mode == RuleMode::Protected && rule.required_roles.is_empty() {
@@ -137,12 +151,235 @@ pub fn validate(bundle: &Bundle) -> Result<(), Vec<BundleError>> {
         }
 
         validate_role_closure(slug, &tenant.roles, &tenant.role_closure, &mut errors);
+
+        if let Some(ui) = &tenant.ui {
+            validate_ui(slug, ui, &mut errors);
+        }
     }
 
     if errors.is_empty() {
         Ok(())
     } else {
         Err(errors)
+    }
+}
+
+/// Validate one tenant's UI document (`docs/10 §2`, `§6`). Collects all
+/// errors; called from [`validate`] and directly by the exporter/admin.
+pub fn validate_ui_doc(ui: &crate::ui::UiDoc, errors: &mut Vec<BundleError>) {
+    validate_ui("", ui, errors);
+}
+
+/// Validate a UI document for tenant `slug`.
+pub fn validate_ui(slug: &str, ui: &crate::ui::UiDoc, errors: &mut Vec<BundleError>) {
+    use crate::ui::registry;
+
+    let ctx = if slug.is_empty() {
+        "ui".to_string()
+    } else {
+        format!("ui (tenant \"{slug}\")")
+    };
+
+    if ui.screens.is_empty() {
+        errors.push(err(
+            "ui",
+            format!("{ctx}: screens must be non-empty when ui is present"),
+        ));
+        return;
+    }
+
+    for (key, screen) in &ui.screens {
+        if key != &screen.id {
+            errors.push(err(
+                "ui",
+                format!(
+                    "{ctx}: screens key \"{key}\" must equal screen.id \"{}\"",
+                    screen.id
+                ),
+            ));
+        }
+        if !screen.route.starts_with('/') {
+            errors.push(err(
+                "ui",
+                format!(
+                    "{ctx}: screen \"{}\" route \"{}\" must start with '/'",
+                    screen.id, screen.route
+                ),
+            ));
+        }
+        for (tk, tv) in &screen.tokens {
+            if !registry::is_valid_token_key(tk) {
+                errors.push(err(
+                    "ui.tokens",
+                    format!(
+                        "{ctx}: screen \"{}\" token key \"{tk}\" must match ^--(lc|pc)-[a-z0-9-]+$",
+                        screen.id
+                    ),
+                ));
+            }
+            if !registry::is_valid_token_value(tv) {
+                errors.push(err(
+                    "ui.tokens",
+                    format!(
+                        "{ctx}: screen \"{}\" token \"{tk}\" value \"{tv}\" is not allowed",
+                        screen.id
+                    ),
+                ));
+            }
+        }
+
+        let mut seen_ids: HashSet<String> = HashSet::new();
+        for section in &screen.sections {
+            validate_section(
+                slug,
+                screen,
+                section,
+                1,
+                &screen.data,
+                &mut seen_ids,
+                errors,
+            );
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn validate_section(
+    slug: &str,
+    screen: &crate::ui::Screen,
+    section: &crate::ui::Section,
+    depth: usize,
+    screen_data: &[crate::ui::DataSource],
+    seen_ids: &mut HashSet<String>,
+    errors: &mut Vec<BundleError>,
+) {
+    use crate::ui::registry;
+
+    if depth > 2 {
+        errors.push(err(
+            "ui.sections",
+            format!(
+                "tenant \"{slug}\" screen \"{}\" section \"{}\" exceeds nesting depth 2",
+                screen.id, section.id
+            ),
+        ));
+        return;
+    }
+    if !seen_ids.insert(section.id.clone()) {
+        errors.push(err(
+            "ui.sections",
+            format!(
+                "tenant \"{slug}\" screen \"{}\" duplicate section id \"{}\"",
+                screen.id, section.id
+            ),
+        ));
+    }
+
+    let spec = match registry::spec(&section.component) {
+        Some(s) => s,
+        None => {
+            errors.push(err(
+                "ui.sections",
+                format!(
+                    "tenant \"{slug}\" screen \"{}\" section \"{}\" unknown component \"{}\"",
+                    screen.id, section.id, section.component
+                ),
+            ));
+            return;
+        }
+    };
+
+    if let Err(m) = registry::validate_content(&section.component, &section.props.content) {
+        errors.push(err(
+            "ui.sections",
+            format!(
+                "tenant \"{slug}\" screen \"{}\" section \"{}\" content: {m}",
+                screen.id, section.id
+            ),
+        ));
+    }
+    if let Err(m) = registry::validate_layout(&section.component, &section.props.layout) {
+        errors.push(err(
+            "ui.sections",
+            format!(
+                "tenant \"{slug}\" screen \"{}\" section \"{}\" layout: {m}",
+                screen.id, section.id
+            ),
+        ));
+    }
+
+    if let Some(variant) = &section.props.style.variant
+        && !spec.variants.contains(&variant.as_str())
+    {
+        {
+            errors.push(err(
+                "ui.sections",
+                format!(
+                    "tenant \"{slug}\" screen \"{}\" section \"{}\" variant \"{variant}\" not allowed for {} (allowed: {})",
+                    screen.id,
+                    section.id,
+                    section.component,
+                    spec.variants.join(", ")
+                ),
+            ));
+        }
+    }
+    for (tk, tv) in &section.props.style.tokens {
+        if !registry::is_valid_token_key(tk) {
+            errors.push(err(
+                "ui.tokens",
+                format!(
+                    "tenant \"{slug}\" screen \"{}\" section \"{}\" token key \"{tk}\" must match ^--(lc|pc)-[a-z0-9-]+$",
+                    screen.id, section.id
+                ),
+            ));
+        }
+        if !registry::is_valid_token_value(tv) {
+            errors.push(err(
+                "ui.tokens",
+                format!(
+                    "tenant \"{slug}\" screen \"{}\" section \"{}\" token \"{tk}\" value \"{tv}\" is not allowed",
+                    screen.id, section.id
+                ),
+            ));
+        }
+    }
+
+    for (bkey, binding) in &section.bindings {
+        if !spec.content_fields.contains(&bkey.as_str()) {
+            errors.push(err(
+                "ui.bindings",
+                format!(
+                    "tenant \"{slug}\" screen \"{}\" section \"{}\" binding key \"{bkey}\" is not a content field of {}",
+                    screen.id, section.id, section.component
+                ),
+            ));
+        }
+        if !screen_data.contains(&binding.source) {
+            errors.push(err(
+                "ui.bindings",
+                format!(
+                    "tenant \"{slug}\" screen \"{}\" section \"{}\" binding \"{bkey}\" source \"{}\" not declared in screen.data",
+                    screen.id,
+                    section.id,
+                    binding.source.as_str()
+                ),
+            ));
+        }
+    }
+
+    for children in section.slots.values() {
+        for child in children {
+            validate_section(
+                slug,
+                screen,
+                child,
+                depth + 1,
+                screen_data,
+                seen_ids,
+                errors,
+            );
+        }
     }
 }
 

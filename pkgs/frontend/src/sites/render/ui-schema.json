@@ -1,0 +1,207 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UiDoc",
+  "description": "Whole UI document for one tenant. `version` increments independently of\nthe bundle `version`; GraphQL exposes it as `Screen.version`.",
+  "type": "object",
+  "properties": {
+    "screens": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Screen"
+      },
+      "default": {}
+    },
+    "version": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "$defs": {
+    "Binding": {
+      "description": "Which named source fills which `content` key. `path` is a dotted lookup\ninto the source value; `None` means the whole source value.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/DataSource"
+        }
+      },
+      "required": [
+        "source"
+      ]
+    },
+    "DataSource": {
+      "description": "Closed set of named data sources a screen may declare (§2).",
+      "type": "string",
+      "enum": [
+        "products",
+        "filters",
+        "navigation",
+        "siteInfo"
+      ]
+    },
+    "Hydration": {
+      "description": "Where a section hydrates (`none|visible|idle|load`, docs/10 §7).",
+      "type": "string",
+      "enum": [
+        "none",
+        "visible",
+        "idle",
+        "load"
+      ]
+    },
+    "Screen": {
+      "description": "One screen: route + named data sources + section tree.",
+      "type": "object",
+      "properties": {
+        "data": {
+          "description": "Named sources the resolver must load (`products|filters|navigation|siteInfo`).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/DataSource"
+          }
+        },
+        "id": {
+          "type": "string"
+        },
+        "route": {
+          "type": "string"
+        },
+        "sections": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Section"
+          }
+        },
+        "title": {
+          "type": "string",
+          "default": ""
+        },
+        "tokens": {
+          "description": "Screen-level `--lc-*` token overrides (merged over tenant theme).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        }
+      },
+      "required": [
+        "id",
+        "route"
+      ]
+    },
+    "Section": {
+      "description": "One section: a component key + resolved props + optional nested slots.\nNesting depth is at most 2 (enforced by `validate_ui`).",
+      "type": "object",
+      "properties": {
+        "bindings": {
+          "description": "Server-internal data bindings (`content[key] = source[path]`).\nPresent only in the UI document; never serialized to the wire (§4).",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Binding"
+          }
+        },
+        "component": {
+          "type": "string"
+        },
+        "hydration": {
+          "$ref": "#/$defs/Hydration",
+          "default": "none"
+        },
+        "id": {
+          "type": "string"
+        },
+        "props": {
+          "$ref": "#/$defs/SectionProps"
+        },
+        "slots": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Section"
+            }
+          }
+        }
+      },
+      "required": [
+        "id",
+        "component",
+        "props"
+      ]
+    },
+    "SectionProps": {
+      "description": "Fully-resolved props for one section (`content/style/layout`).",
+      "type": "object",
+      "properties": {
+        "content": {
+          "default": null
+        },
+        "layout": {
+          "default": null
+        },
+        "style": {
+          "$ref": "#/$defs/Style",
+          "default": {
+            "tokens": {}
+          }
+        }
+      }
+    },
+    "Style": {
+      "description": "Styling surface: variant/size/tokens only (§6). Raw CSS is a non-goal.",
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "radius": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "tokens": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "variant": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "width": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

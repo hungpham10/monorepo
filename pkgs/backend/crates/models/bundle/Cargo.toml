@@ -10,6 +10,14 @@ authors = { workspace = true }
 [lints.rust]
 warnings = "deny"
 
+[features]
+schema = ["dep:schemars"]
+
+[[example]]
+name = "ui_schema"
+required-features = ["schema"]
+
 [dependencies]
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+schemars = { workspace = true, optional = true }

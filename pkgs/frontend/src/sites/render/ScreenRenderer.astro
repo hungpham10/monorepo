@@ -1,0 +1,27 @@
+---
+// Walks a resolved screen's sections (recursion depth ≤ 2, same cap as
+// export) and renders each via SectionRenderer. Screen-level tokens become
+// CSS custom properties on the wrapper.
+import SectionRenderer from './SectionRenderer.astro';
+import type { ResolvedScreen } from './types';
+import type { SiteConfig } from '../../env.d.ts';
+
+interface Props {
+  screen: ResolvedScreen;
+  site?: SiteConfig | null;
+  apiBase?: string;
+}
+const { screen, site = null, apiBase = '' } = Astro.props as Props;
+
+const tokenStyle = Object.entries(screen.tokens ?? {})
+  .map(([k, v]) => `${k}: ${v};`)
+  .join(' ');
+---
+
+<div style={tokenStyle || undefined}>
+  {
+    screen.sections.map((section) => (
+      <SectionRenderer section={section} site={site} apiBase={apiBase} />
+    ))
+  }
+</div>

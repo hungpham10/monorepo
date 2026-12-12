@@ -1,0 +1,70 @@
+---
+// Renders one resolved section: picks the static wrapper by `hydration`
+// (docs/10 §7), spreads `{ ...content, ...style, apiBase }`, drops unknown
+// keys with one log line. Slots render after the parent section.
+import Header from '../../components/Header.astro';
+import Footer from '../../components/Footer.astro';
+import EmptyState from '../../components/EmptyState.astro';
+import IslandLoad from './IslandLoad.astro';
+import IslandVisible from './IslandVisible.astro';
+import IslandIdle from './IslandIdle.astro';
+import IslandOnly from './IslandOnly.astro';
+import { svelteRegistry } from './registry';
+import type { ResolvedSection } from './types';
+import type { SiteConfig } from '../../env.d.ts';
+
+interface Props {
+  section: ResolvedSection;
+  site?: SiteConfig | null;
+  apiBase?: string;
+}
+const { section, site = null, apiBase = '' } = Astro.props as Props;
+
+const c = section.component;
+const content = section.props?.content ?? {};
+const style = section.props?.style ?? { tokens: {} };
+const islandProps: Record<string, unknown> = { ...content, ...style, apiBase };
+const entry = svelteRegistry[c];
+const hydration = section.hydration ?? entry?.hydration ?? 'load';
+const known = Boolean(entry) || c === 'Header' || c === 'Footer' || c === 'EmptyState';
+
+if (!known) {
+  console.warn(`[render] unknown component "${c}" (section ${section.id}); dropped`);
+}
+---
+
+{
+  known && c === 'Header' && <Header site={site} />
+}
+{
+  known && c === 'Footer' && <Footer site={site} />
+}
+{
+  known && c === 'EmptyState' && (
+    <EmptyState
+      title={typeof content.title === 'string' ? content.title : undefined}
+      message={typeof content.message === 'string' ? content.message : undefined}
+    />
+  )
+}
+{
+  known && entry && hydration === 'load' && <IslandLoad name={c} props={islandProps} />
+}
+{
+  known && entry && hydration === 'visible' && <IslandVisible name={c} props={islandProps} />
+}
+{
+  known && entry && hydration === 'idle' && <IslandIdle name={c} props={islandProps} />
+}
+{
+  known && entry && (hydration === 'only' || hydration === 'none') && (
+    <IslandOnly name={c} props={islandProps} />
+  )
+}
+{
+  section.slots?.map((slot) =>
+    slot.sections.map((child) => (
+      <Astro.self {...{ section: child, site, apiBase }} />
+    )),
+  )
+}

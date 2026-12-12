@@ -7,14 +7,18 @@ import SearchBox from '../components/SearchBox.svelte';
 import FilterChips from '../components/FilterChips.svelte';
 import FeedbackForm from '../components/FeedbackForm.svelte';
 import DemoData from '../components/DemoData.astro';
+import ScreenRenderer from '../sites/render/ScreenRenderer.astro';
+import { fetchScreen } from '../sites/render/fetchScreen';
 import type { SiteConfig } from '../env.d.ts';
 
 // Site theo Host (middleware); slug quyết định tenant cho API/GraphQL.
 const site = Astro.locals.site as SiteConfig | null;
 const apiBase = site ? `/api/${site.slug}/v1` : '';
 
+// Layer 0 (docs/10): screen `home` qua GraphQL → bundle.ui → static (fallback dưới).
 // Figma Home: chỉ ô tìm kiếm (submit → /search), chips, feedback, footer.
 // KHÔNG có lưới sản phẩm / thanh so sánh ở home.
+const screen = site ? await fetchScreen({ slug: site.slug }, 'home', {}) : null;
 ---
 
 <html lang="vi">
@@ -28,9 +32,17 @@ const apiBase = site ? `/api/${site.slug}/v1` : '';
   <body class="bg-background text-text">
     <Header site={site} />
     <main>
-      <SearchBox client:load apiBase={apiBase} submitTo="/search" />
-      <FilterChips client:load />
-      <FeedbackForm client:load apiBase={apiBase} />
+      {
+        screen ? (
+          <ScreenRenderer screen={screen} site={site} apiBase={apiBase} />
+        ) : (
+          <>
+            <SearchBox client:load apiBase={apiBase} submitTo="/search" />
+            <FilterChips client:load />
+            <FeedbackForm client:load apiBase={apiBase} />
+          </>
+        )
+      }
     </main>
     <DemoData />
     <Footer site={site} />

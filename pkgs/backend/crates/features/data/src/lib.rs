@@ -6,13 +6,29 @@
 //! owns all I/O; `api` handlers only read `runtime.snapshot()`.
 
 pub mod config;
+pub mod csv;
+pub mod google;
 pub mod load;
+pub mod normalize;
+pub mod refresh;
+pub mod report;
 pub mod snapshot;
+pub mod source;
 pub mod tenant;
+pub mod validate;
 
 pub use config::{
     ConfigError, DataConfig, SheetSource, TenantDataConfig, parse_refresh_interval, slug_upper,
 };
+pub use csv::CsvSource;
+pub use google::GoogleSource;
 pub use load::{DataError, load_bundle, runtimes_from_bundle};
+pub use normalize::normalize;
+pub use refresh::{
+    load_snapshot, make_data_version, refresh_with_guard, run_refresh, save_snapshot,
+    spawn_refresh_loop, warm_start,
+};
 pub use snapshot::Snapshot;
+pub use source::{RawSheets, Source, SourceError};
 pub use tenant::{TenantRuntime, TenantStatus};
+pub use validate::parse_price_value;

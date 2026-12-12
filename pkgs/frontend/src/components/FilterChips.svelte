@@ -6,7 +6,12 @@
   // Không truyền function qua Astro island được (props phải serialize):
   // có onSelect (test/host) thì gọi; ngược lại tự điều hướng sang /search.
   export let onSelect: ((value: string) => void) | undefined = undefined;
-  let active = '';
+  /** Render GraphQL `content.items`; rỗng/undefined → home chips mặc định (Figma). */
+  export let items: HomeChip[] | undefined = undefined;
+  /** Render GraphQL `content.selected` — chip active ban đầu. */
+  export let selected: string[] = [];
+  let active = selected[0] ?? '';
+  $: chips = items && items.length > 0 ? items : homeChips;
 
   function select(value: string) {
     active = value;
@@ -23,7 +28,7 @@
 <div class="lc-chips-wrap">
   <p class="lc-section-title mb-2">Hôm nay Boss nhà bạn cần gì?</p>
   <div class="lc-chips-grid">
-    {#each homeChips as chip}
+    {#each chips as chip}
       <button
         class={active === chip.value ? 'lc-chip-active' : 'lc-chip'}
         on:click={() => select(chip.value)}

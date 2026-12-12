@@ -61,6 +61,52 @@ export interface Oidc {
   };
 }
 
+export type Hydration = 'none' | 'visible' | 'idle' | 'load';
+
+export type DataSource = 'products' | 'filters' | 'navigation' | 'siteInfo';
+
+export interface UiBinding {
+  source: DataSource;
+  path?: string;
+}
+
+export interface UiStyle {
+  variant?: string;
+  width?: number;
+  height?: number;
+  radius?: number;
+  tokens?: Record<string, string>;
+}
+
+export interface UiSectionProps {
+  content?: Record<string, unknown>;
+  style?: UiStyle;
+  layout?: Record<string, unknown>;
+}
+
+export interface UiSection {
+  id: string;
+  component: string;
+  hydration?: Hydration;
+  props?: UiSectionProps;
+  bindings?: Record<string, UiBinding>;
+  slots?: Record<string, UiSection[]>;
+}
+
+export interface UiScreen {
+  id: string;
+  route: string;
+  title?: string;
+  data?: DataSource[];
+  tokens?: Record<string, string>;
+  sections?: UiSection[];
+}
+
+export interface UiDoc {
+  version: number;
+  screens: Record<string, UiScreen>;
+}
+
 export interface Tenant {
   tenant_id: number;
   brand: string;
@@ -71,6 +117,7 @@ export interface Tenant {
   role_closure?: Record<string, string[]>;
   files?: FileRule[];
   sitemap?: Sitemap | null;
+  ui?: UiDoc;
 }
 
 export interface Bundle {

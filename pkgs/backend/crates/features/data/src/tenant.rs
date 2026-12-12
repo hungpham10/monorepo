@@ -4,6 +4,7 @@
 //! successful refresh time, and the last refresh error. Readers take a read
 //! lock, clone the `Arc<Snapshot>`, and work on RAM only — never on IO.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
 
 use tokio::sync::Mutex;
@@ -40,21 +41,50 @@ pub struct TenantRuntime {
     pub tenant_id: i64,
     pub brand: String,
     cfg: TenantDataConfig,
+    /// UI render document from the bundle (`docs/10 §9`): immutable between
+    /// bundle reloads, deliberately outside the snapshot `RwLock`.
+    ui: Option<Arc<bundle::UiDoc>>,
+    /// Tenant theme tokens (token merge base for render resolution, §5).
+    theme_tokens: BTreeMap<String, String>,
+    /// Filemap rules for absolute image URLs at resolve time (§5 step 4).
+    files: Vec<bundle::FileRule>,
     inner: RwLock<RuntimeState>,
     /// Serializes refreshes (loop + webhook share it); at most one runs.
     refresh: Mutex<()>,
 }
 
 impl TenantRuntime {
-    pub fn new(cfg: TenantDataConfig) -> Self {
+    pub fn new(
+        cfg: TenantDataConfig,
+        ui: Option<Arc<bundle::UiDoc>>,
+        theme_tokens: BTreeMap<String, String>,
+        files: Vec<bundle::FileRule>,
+    ) -> Self {
         Self {
             slug: cfg.slug.clone(),
             tenant_id: cfg.tenant_id,
             brand: cfg.brand.clone(),
             cfg,
+            ui,
+            theme_tokens,
+            files,
             inner: RwLock::new(RuntimeState::default()),
             refresh: Mutex::new(()),
         }
+    }
+
+    /// UI document for this tenant (render GraphQL context). `None` → screens
+    /// resolve to `null` and the frontend falls back to static pages.
+    pub fn ui(&self) -> Option<&Arc<bundle::UiDoc>> {
+        self.ui.as_ref()
+    }
+
+    pub fn theme_tokens(&self) -> &BTreeMap<String, String> {
+        &self.theme_tokens
+    }
+
+    pub fn files(&self) -> &[bundle::FileRule] {
+        &self.files
     }
 
     pub fn cfg(&self) -> &TenantDataConfig {
@@ -82,7 +112,10 @@ impl TenantRuntime {
 
     /// Readiness for `/v1/health` (`docs/08 §4.6`).
     pub fn status(&self) -> TenantStatus {
-        let state = self.inner.read().expect("TenantRuntime state lock poisoned");
+        let state = self
+            .inner
+            .read()
+            .expect("TenantRuntime state lock poisoned");
         match (&state.snapshot, &state.last_refresh) {
             (Some(snap), Some(when)) => TenantStatus::Ready {
                 data_version: snap.data_version.clone(),
@@ -95,7 +128,10 @@ impl TenantRuntime {
     /// Publish a new snapshot atomically: snapshot + `last_refresh` swap
     /// under one write lock; clears the previous error.
     pub fn publish(&self, snapshot: Arc<Snapshot>) {
-        let mut state = self.inner.write().expect("TenantRuntime state lock poisoned");
+        let mut state = self
+            .inner
+            .write()
+            .expect("TenantRuntime state lock poisoned");
         state.snapshot = Some(snapshot);
         state.last_refresh = Some(chrono::Utc::now());
         state.last_error = None;
@@ -103,7 +139,10 @@ impl TenantRuntime {
 
     /// Record a refresh failure. Never drops the current snapshot.
     pub fn record_error(&self, message: impl Into<String>) {
-        let mut state = self.inner.write().expect("TenantRuntime state lock poisoned");
+        let mut state = self
+            .inner
+            .write()
+            .expect("TenantRuntime state lock poisoned");
         state.last_error = Some(message.into());
     }
 
@@ -161,12 +200,17 @@ mod tests {
     }
 
     fn runtime() -> TenantRuntime {
-        TenantRuntime::new(TenantDataConfig::new(
-            "petverse",
-            2,
-            "Lazy Cat Petverse",
-            std::path::PathBuf::from("/tmp/lazycat-test"),
-        ))
+        TenantRuntime::new(
+            TenantDataConfig::new(
+                "petverse",
+                2,
+                "Lazy Cat Petverse",
+                std::path::PathBuf::from("/tmp/lazycat-test"),
+            ),
+            None,
+            BTreeMap::new(),
+            vec![],
+        )
     }
 
     #[test]

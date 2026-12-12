@@ -18,6 +18,8 @@ RG0 và RG1 làm tuần tự; RG2 sau RG1. RG3, RG4 độc lập với nhau, là
 
 ## RG0 — `ui` schema + registry + validate + TS mirror
 
+> **DONE (2026-12-13).** `bundle/src/ui.rs` + `ui/registry.rs` (9 key) + `Tenant.ui` + `validate_ui()`; JSON Schema qua feature `schema` (`cargo run -p bundle --features schema --example ui_schema` → `sites/render/ui-schema.json`, đã commit); mirror TS trong `sites/bundle.ts`; `ui.home` + `ui.search` trong `bundle.json` (dev = Rust fixture, byte-identical).
+
 **Phụ thuộc:** không. **Doc:** `docs/10 §2`, `docs/10 §3`, `docs/10 §6`; `docs/06 §2.4`, `§7`, `§11`.
 
 **File**
@@ -60,6 +62,8 @@ cd pkgs/frontend && npm test
 ---
 
 ## RG1 — crate `graphql` + resolver `screen`
+
+> **DONE (2026-12-13)** (chung crate với M1.4 data). `TenantRuntime::new(cfg, ui, theme_tokens, files)`; resolver mirror resolver TS (bindings, token merge, absolute-img, omit-on-missing); wire: field input camelCase (`healthNeed`…), section id dạng `home/search`.
 
 **Phụ thuộc:** RG0. **Doc:** `docs/10 §4`–`§5`; `docs/02 §2`, `§3.2`, `§5`.
 
@@ -106,6 +110,8 @@ curl -s -X POST http://127.0.0.1:8080/api/petverse/graphql -d '{"query":"{ scree
 ---
 
 ## RG2 — FE registry + renderer + migrate home/search
+
+> **DONE (2026-12-13).** `sites/render/*` (registry, 4 wrapper + `Island.svelte`, `ScreenRenderer`/`SectionRenderer`, `fetchScreen` 2 nhánh, `resolveBundle`/`validateUi` dev-only, `mergeProps`); `npm run bundle:check`; component thêm props optional (`SearchBox.placeholder`, `FilterChips.items/selected`, `FeedbackForm` texts) + `EmptyState.astro` mới; `index.astro` + `search.astro` đã migrate (giữ static fallback). `npm test` 135 pass, `npm run build` xanh.
 
 **Phụ thuộc:** RG1. **Doc:** `docs/10 §3`, `§7`, `§8`; `docs/01 §11`.
 
@@ -162,6 +168,8 @@ cd pkgs/frontend && npm run bundle:check && npm test && npm run build
 
 ## RG3 — Public GraphQL cho build machine + `abt_` introspect + `buildManifest`
 
+> **DEFERRED (quyết định 2026-12-13).** Chờ Đợt 5 (E2 Lua `access_by_lua_block` trên location GraphQL). Introspection endpoint `POST /internal/token/introspect` + nhánh JWT/`abt_` chưa làm; hiện external vẫn 404 qua `graphql_gate()`.
+
 **Phụ thuộc:** RG1 + Đợt 5 (E2 Lua). **Doc:** `docs/10 §10`; `docs/04 §5`, `§6.7`, `§8`, `§11`.
 
 **File**
@@ -201,6 +209,8 @@ curl -s http://127.0.0.1:8080/api/petverse/graphql -d '{"query":"{ screens { id 
 
 ## RG4 — `sys_ui_screen` + admin publish/rollback
 
+> **DEFERRED (quyết định 2026-12-13).** Chờ Đợt 4 Track B (exporter X1.3 + admin routes) — hiện exporter/admin routes chưa tồn tại nên chưa có đường ghi `sys_ui_screen` → bundle; `ui` hiện hand-author trong `bundle.json` (dev) / chờ exporter ghi.
+
 **Phụ thuộc:** RG0 + Đợt 4 Track B (exporter/admin). **Doc:** `docs/05 §3.15`; `docs/06 §7`; `docs/10 §2`, `§11`.
 
 **File**
@@ -232,9 +242,9 @@ cargo test -p tenant -p admin
 
 ## Checkpoint C3b
 
-- [ ] RG0–RG2 xong: `/` và `/search` render động, fallback 3 cấp hoạt động, `npm test`/`cargo test` xanh.
-- [ ] RG3 xong: build machine query được bằng JWT/`abt_`, loopback SSR không đổi hành vi.
-- [ ] RG4 xong: publish/rollback UI từ admin, bundle export gồm `ui` hợp lệ.
+- [x] RG0–RG2 xong (2026-12-13): `/` và `/search` render động, fallback 3 cấp hoạt động, `npm test`/`cargo test` xanh.
+- [ ] RG3 xong (**deferred** — chờ Đợt 5): build machine query được bằng JWT/`abt_`, loopback SSR không đổi hành vi.
+- [ ] RG4 xong (**deferred** — chờ Đợt 4 Track B): publish/rollback UI từ admin, bundle export gồm `ui` hợp lệ.
 - [ ] Không còn đường dẫn `lazycat.sock` nào ngoài ghi chú rename; public socket là `/var/run/backend.sock`.
 
 ## Rủi ro

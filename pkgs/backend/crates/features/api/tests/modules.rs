@@ -8,12 +8,17 @@ use data::{TenantDataConfig, TenantRuntime};
 use library_restapi::{AppState, Configure};
 
 fn runtime() -> Arc<TenantRuntime> {
-    Arc::new(TenantRuntime::new(TenantDataConfig::new(
-        "petverse",
-        2,
-        "Lazy Cat Petverse",
-        std::path::PathBuf::from("/tmp/lazycat-test"),
-    )))
+    Arc::new(TenantRuntime::new(
+        TenantDataConfig::new(
+            "petverse",
+            2,
+            "Lazy Cat Petverse",
+            std::path::PathBuf::from("/tmp/lazycat-test"),
+        ),
+        None,
+        Default::default(),
+        vec![],
+    ))
 }
 
 fn ready_snapshot(version: &str) -> Arc<data::Snapshot> {
@@ -31,7 +36,7 @@ fn ready_snapshot(version: &str) -> Arc<data::Snapshot> {
 }
 
 fn configure_for(rt: Arc<TenantRuntime>, dir: &Path) -> Configure {
-    api::tenant_module("petverse", rt, dir.to_path_buf()).configure()
+    api::tenant_module("petverse", rt, dir.to_path_buf(), true).configure()
 }
 
 macro_rules! make_app {
@@ -111,12 +116,213 @@ async fn feedback_valid_is_202_and_writes_jsonl() {
     let resp = test::call_service(&app, req).await;
 
     assert_eq!(resp.status(), StatusCode::ACCEPTED);
-    let text =
-        std::fs::read_to_string(dir.path().join("feedback/petverse.jsonl")).expect("jsonl");
+    let text = std::fs::read_to_string(dir.path().join("feedback/petverse.jsonl")).expect("jsonl");
     assert_eq!(text.lines().count(), 1);
     let value: serde_json::Value = serde_json::from_str(&text).expect("json line");
     assert_eq!(value["slug"], "petverse");
     assert_eq!(value["message"], "sản phẩm tốt");
+}
+
+fn product(id: &str, needs: &[&str]) -> catalog::Product {
+    catalog::Product {
+        id: id.into(),
+        name: format!("Food {id}"),
+        image_url: "/images/x.svg".into(),
+        price: "~ 100.000đ".into(),
+        brand: "royal-canin".into(),
+        product_type: catalog::ProductType::Dry,
+        life_stage: catalog::LifeStage::Adult,
+        species: catalog::Species::Cat,
+        health_needs: needs.iter().map(|s| s.to_string()).collect(),
+        protein_pct: Some(30.0),
+        carb_pct: Some(20.0),
+        nutrition: Some(catalog::NutritionProfile {
+            protein: 30.0,
+            fat: 15.0,
+            fiber: 5.0,
+            moisture: 10.0,
+            calcium: 1.0,
+            phosphorus: 1.0,
+            carb: 20.0,
+        }),
+        description: "mô tả chi tiết".into(),
+    }
+}
+
+fn runtime_with_data() -> Arc<TenantRuntime> {
+    let rt = runtime();
+    let snap = data::Snapshot::new(
+        "2026-12-10-v3".into(),
+        chrono::Utc::now(),
+        vec![product("prod_001", &["kidney"]), product("prod_002", &[])],
+        vec![catalog::FilterCategory {
+            category: "health_need".into(),
+            title: Some("Sức khỏe".into()),
+            options: vec![catalog::FilterOption {
+                label: "Thận".into(),
+                value: "kidney".into(),
+                image_url: None,
+            }],
+        }],
+        vec![],
+        catalog::SiteInfo {
+            copyright: "© test".into(),
+            announcement: "n".into(),
+        },
+    );
+    rt.publish(Arc::new(snap));
+    rt
+}
+
+#[actix_web::test]
+async fn products_filters_compare_and_version_headers() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let app = make_app!(runtime_with_data(), dir.path());
+
+    let req = test::TestRequest::get()
+        .uri("/api/petverse/v1/products?health_need=kidney")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(
+        resp.headers()
+            .get("x-data-version")
+            .expect("version header"),
+        "2026-12-10-v3"
+    );
+    assert_eq!(
+        resp.headers().get("cache-control").expect("cache header"),
+        "no-store"
+    );
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["total"], 1);
+    assert_eq!(body["items"][0]["id"], "prod_001");
+    assert!(
+        body["items"][0].get("description").is_none(),
+        "list omits detail"
+    );
+
+    let req = test::TestRequest::get()
+        .uri("/api/petverse/v1/products?limit=99")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    let req = test::TestRequest::get()
+        .uri("/api/petverse/v1/filters")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["categories"][0]["category"], "health_need");
+
+    let req = test::TestRequest::get()
+        .uri("/api/petverse/v1/compare?ids=prod_002,prod_001")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body[0]["id"], "prod_002", "request order preserved");
+    assert_eq!(body[1]["id"], "prod_001");
+
+    let req = test::TestRequest::get()
+        .uri("/api/petverse/v1/compare?ids=a,a")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[actix_web::test]
+async fn graphql_endpoint_and_not_ready_503() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let app = make_app!(runtime_with_data(), dir.path());
+
+    let req = test::TestRequest::post()
+        .uri("/api/petverse/graphql")
+        .set_json(serde_json::json!({
+            "query": "{ siteInfo { copyright } products(limit: 1) { total } }"
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert!(resp.headers().get("x-data-version").is_some());
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["data"]["siteInfo"]["copyright"], "© test");
+    assert_eq!(body["data"]["products"]["total"], 2);
+
+    // NotReady → 503 for GraphQL too.
+    let app2 = make_app!(runtime(), dir.path());
+    let req = test::TestRequest::post()
+        .uri("/api/petverse/graphql")
+        .set_json(serde_json::json!({ "query": "{ siteInfo { copyright } }" }))
+        .to_request();
+    let resp = test::call_service(&app2, req).await;
+    assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[actix_web::test]
+async fn webhook_signature_and_replay_guards() {
+    use hmac::{Hmac, Mac};
+    use sha2::Sha256;
+    type H = Hmac<Sha256>;
+
+    // SAFETY: only this test reads/writes this key; tests run in one process
+    // but no other test uses REFRESH_SECRET_PETVERSE.
+    unsafe { std::env::set_var("REFRESH_SECRET_PETVERSE", "test-secret") };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let rt = runtime_with_data();
+    let goods = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../data/tests/fixtures/sheets/good");
+    let source: Arc<dyn data::Source> = Arc::new(data::CsvSource::new(goods));
+    let cfg = data::DataConfig::with_data_dir(dir.path().to_path_buf());
+    let configure = api::webhook_configure("petverse".into(), rt, source, cfg);
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(AppState::stateless()))
+            .configure(move |c| configure(c)),
+    )
+    .await;
+
+    let body = br#"{"ping":1}"#;
+    let sign = |secret: &str, ts: i64| {
+        let mut mac = H::new_from_slice(secret.as_bytes()).unwrap();
+        mac.update(body);
+        let _ = ts;
+        format!("sha256={}", hex::encode(mac.finalize().into_bytes()))
+    };
+    let now = chrono::Utc::now().timestamp();
+
+    // Valid signature → 202.
+    let req = test::TestRequest::post()
+        .uri("/api/webhook/petverse")
+        .insert_header(("x-signature", sign("test-secret", now)))
+        .insert_header(("x-timestamp", now.to_string()))
+        .set_payload(body.to_vec())
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::ACCEPTED);
+
+    // Wrong secret → 401.
+    let req = test::TestRequest::post()
+        .uri("/api/webhook/petverse")
+        .insert_header(("x-signature", sign("wrong", now)))
+        .insert_header(("x-timestamp", now.to_string()))
+        .set_payload(body.to_vec())
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+
+    // Stale timestamp → 401 even with valid signature.
+    let req = test::TestRequest::post()
+        .uri("/api/webhook/petverse")
+        .insert_header(("x-signature", sign("test-secret", now - 1000)))
+        .insert_header(("x-timestamp", (now - 1000).to_string()))
+        .set_payload(body.to_vec())
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    // SAFETY: see set_var above.
+    unsafe { std::env::remove_var("REFRESH_SECRET_PETVERSE") };
 }
 
 #[actix_web::test]

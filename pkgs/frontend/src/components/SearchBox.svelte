@@ -23,6 +23,8 @@
    * đó kèm query/filter thay vì tìm tại chỗ (home theo Figma).
    */
   export let submitTo = '';
+  /** Placeholder ô tìm kiếm (render GraphQL `content.placeholder`; mặc định Figma). */
+  export let placeholder = 'Nhập tên hạt, pate...';
 
   let query = '';
   let loading = false;
@@ -194,7 +196,7 @@
         class="lc-search-input"
         type="search"
         aria-label="Tìm kiếm sản phẩm"
-        placeholder="Nhập tên hạt, pate..."
+        placeholder={placeholder}
         bind:value={query}
         on:keydown={handleKeydown}
         on:input={syncUrlSoon}

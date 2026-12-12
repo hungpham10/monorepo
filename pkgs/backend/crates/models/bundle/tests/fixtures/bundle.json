@@ -34,6 +34,108 @@
           { "loc": "/", "freq": "daily", "priority": 1.0 },
           { "loc": "/search", "freq": "weekly", "priority": 0.8 }
         ]
+      },
+      "ui": {
+        "version": 1,
+        "screens": {
+          "home": {
+            "id": "home",
+            "route": "/",
+            "title": "Trang chủ",
+            "data": [],
+            "tokens": {},
+            "sections": [
+              {
+                "id": "search",
+                "component": "SearchHero",
+                "hydration": "load",
+                "props": {
+                  "content": {
+                    "placeholder": "Nhập tên hạt, pate...",
+                    "submit_to": "/search",
+                    "suggestions": []
+                  },
+                  "style": { "variant": "default", "tokens": {} },
+                  "layout": {}
+                },
+                "bindings": {}
+              },
+              {
+                "id": "chips",
+                "component": "FilterChips",
+                "hydration": "load",
+                "props": {
+                  "content": { "items": [], "selected": [] },
+                  "style": { "variant": "default", "tokens": {} },
+                  "layout": {}
+                },
+                "bindings": {}
+              },
+              {
+                "id": "feedback",
+                "component": "FeedbackForm",
+                "hydration": "visible",
+                "props": {
+                  "content": {
+                    "heading": "Chưa tìm thấy loại hạt/pâté bạn cần?",
+                    "subtitle": "Gửi tên sản phẩm hoặc góp ý, LazyCatPetverse sẽ cập nhật ngay cho bạn!",
+                    "placeholder": "Nhập góp ý, tên sản phẩm bạn cần...",
+                    "cta": "Gửi Ngay"
+                  },
+                  "style": { "variant": "default", "tokens": {} },
+                  "layout": {}
+                },
+                "bindings": {}
+              }
+            ]
+          },
+          "search": {
+            "id": "search",
+            "route": "/search",
+            "title": "Tìm kiếm",
+            "data": ["products"],
+            "tokens": {},
+            "sections": [
+              {
+                "id": "search",
+                "component": "SearchHero",
+                "hydration": "load",
+                "props": {
+                  "content": {
+                    "placeholder": "Nhập tên hạt, pate...",
+                    "suggestions": [],
+                    "show_filter": true
+                  },
+                  "style": { "variant": "default", "tokens": {} },
+                  "layout": {}
+                },
+                "bindings": {}
+              },
+              {
+                "id": "grid",
+                "component": "ProductGrid",
+                "hydration": "visible",
+                "props": {
+                  "content": { "items": [] },
+                  "style": { "variant": "default", "tokens": {} },
+                  "layout": {}
+                },
+                "bindings": { "items": { "source": "products" } }
+              },
+              {
+                "id": "compare",
+                "component": "CompareBar",
+                "hydration": "idle",
+                "props": {
+                  "content": {},
+                  "style": { "variant": "default", "tokens": {} },
+                  "layout": {}
+                },
+                "bindings": {}
+              }
+            ]
+          }
+        }
       }
     }
   }

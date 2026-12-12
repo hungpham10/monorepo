@@ -57,6 +57,46 @@ impl Snapshot {
     }
 }
 
+/// Persisted form (`docs/08 §4.4`): `format: 1` + `data_version`. `by_id` is
+/// derived and rebuilt on load, never persisted.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct PersistedSnapshot {
+    pub format: u32,
+    pub data_version: String,
+    pub generated_at: DateTime<Utc>,
+    pub products: Vec<Product>,
+    pub filters: Vec<FilterCategory>,
+    pub navigation: Vec<NavigationItem>,
+    pub site_info: SiteInfo,
+}
+
+impl From<&Snapshot> for PersistedSnapshot {
+    fn from(s: &Snapshot) -> Self {
+        Self {
+            format: 1,
+            data_version: s.data_version.clone(),
+            generated_at: s.generated_at,
+            products: s.products.clone(),
+            filters: s.filters.clone(),
+            navigation: s.navigation.clone(),
+            site_info: s.site_info.clone(),
+        }
+    }
+}
+
+impl PersistedSnapshot {
+    pub fn into_snapshot(self) -> Snapshot {
+        Snapshot::new(
+            self.data_version,
+            self.generated_at,
+            self.products,
+            self.filters,
+            self.navigation,
+            self.site_info,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
