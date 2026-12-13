@@ -1,8 +1,9 @@
 //! Snapshot persist, warm start, and the refresh loop (`docs/08 §4.3–§4.5`).
 //!
-//! Warm start order: persisted `snapshot.json` → refreshed in the background
-//! (the Postgres search store lands with M1.5b and stays ahead of the file
-//! when present). A corrupt file falls through to `NotReady` — never a panic.
+//! Warm start order (DB is the source of truth, `docs/08 §4.4`): active
+//! Postgres version → persisted `snapshot.json` → `NotReady` (refresh in
+//! the background). A corrupt file falls through to `NotReady` — never a
+//! panic.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -17,7 +18,11 @@ use crate::snapshot::{PersistedSnapshot, Snapshot};
 use crate::source::Source;
 use crate::tenant::TenantRuntime;
 
-/// `"<unix_ms>-<sha8>"` over the canonical catalog JSON (§4.3).
+/// Content hash of the canonical catalog JSON: full SHA-256 hex (§4.3).
+/// Pure (no timestamp) — identical content always yields the same
+/// `data_version`, which the `UNIQUE(tenant_id, data_version)` publish
+/// constraint relies on. (Pre-DB-truth snapshots carry `<unix_ms>-<sha8>`
+/// versions; the first refresh after upgrade mints a hash version.)
 pub fn make_data_version(
     products: &[catalog::Product],
     filters: &[catalog::FilterCategory],
@@ -34,8 +39,11 @@ pub fn make_data_version(
     let mut hasher = Sha256::new();
     hasher.update(text.as_bytes());
     let digest = hasher.finalize();
-    let sha8: String = digest[..4].iter().map(|b| format!("{b:02x}")).collect();
-    format!("{}-{sha8}", Utc::now().timestamp_millis())
+    let mut out = String::with_capacity(64);
+    for b in digest.iter() {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
 }
 
 /// Persist `snapshot.json` (tmp → fsync → prev → rename), keeping one `.prev`.
@@ -70,9 +78,32 @@ pub fn load_snapshot(data_dir: &Path) -> Option<Snapshot> {
     Some(persisted.into_snapshot())
 }
 
-/// Boot warm start: publish the persisted snapshot when valid.
-/// Returns `true` when the tenant is Ready.
-pub fn warm_start(runtime: &TenantRuntime) -> bool {
+/// Boot warm start: DB active version first (source of truth), then the
+/// persisted `snapshot.json`. Returns `true` when the tenant is Ready.
+pub async fn warm_start(
+    runtime: &TenantRuntime,
+    store: Option<&dyn crate::store::CatalogStore>,
+) -> bool {
+    if let Some(store) = store {
+        match store.load_active(runtime.tenant_id).await {
+            Ok(Some(active)) => {
+                let version = active.data_version.clone();
+                let n = active.products.len();
+                let when = active.generated_at;
+                runtime.publish_at(Arc::new(active.into_snapshot()), when, Some(when));
+                eprintln!(
+                    "warm start slug={} source=db version={version} docs={n}",
+                    runtime.slug
+                );
+                return true;
+            }
+            Ok(None) => {}
+            Err(e) => eprintln!(
+                "warm start slug={} db load failed ({e}); falling back to snapshot.json",
+                runtime.slug
+            ),
+        }
+    }
     match load_snapshot(&runtime.cfg().data_dir) {
         Some(snap) => {
             let version = snap.data_version.clone();
@@ -108,20 +139,15 @@ fn report_sheets(
     sheets
 }
 
-/// Refresh assuming the caller holds the runtime refresh lock.
-/// All-or-nothing for critical sheets (`products`/`nutrition`); optional
-/// sheets keep previous values and mark `stale` on error (§3.7).
-pub async fn refresh_with_guard(
+/// Normalized catalog → snapshot: all-or-nothing for critical sheets
+/// (`products`/`nutrition`); optional sheets keep previous values and mark
+/// `stale` on error (§3.7). Pure — no IO beyond reading the previous
+/// snapshot for the stale fallback. Shared by the Sheet/CSV refresh path
+/// and ingest publish (§3.8) so both validate identically.
+pub fn build_snapshot(
     runtime: &TenantRuntime,
-    source: &dyn Source,
+    normalized: &Normalized,
 ) -> Result<Arc<Snapshot>, String> {
-    let data_dir = runtime.cfg().data_dir.clone();
-    let raw = source
-        .fetch()
-        .await
-        .map_err(|e| format!("fetch failed: {e}"))?;
-    let normalized = normalize(&raw);
-
     let critical_rejected = normalized
         .counts
         .get("products")
@@ -133,17 +159,6 @@ pub async fn refresh_with_guard(
             .map(|s| s.rejected)
             .unwrap_or(0);
     if critical_rejected > 0 {
-        let report = RefreshReport::new(
-            false,
-            false,
-            runtime.snapshot().map(|s| s.data_version.clone()),
-            report_sheets(&normalized, true),
-            normalized.errors.clone(),
-        );
-        write_report(&data_dir, &report);
-        runtime.record_error(format!(
-            "refresh rejected: {critical_rejected} critical row(s)"
-        ));
         return Err(format!(
             "refresh rejected: {critical_rejected} critical row(s)"
         ));
@@ -178,24 +193,47 @@ pub async fn refresh_with_guard(
         normalized.site_info.clone()
     };
 
-    // Write-through skip: unchanged content keeps the version (§4.4) — the
-    // `sha8` half of the version is content-derived, so compare it.
+    // Pure content hash (§4.3): unchanged content yields the same version
+    // string, so no write-through special-casing is needed.
     let version = make_data_version(&normalized.products, &filters, &navigation, &site_info);
-    let version = match &previous {
-        Some(prev) if prev.data_version.rsplit('-').next() == version.rsplit('-').next() => {
-            prev.data_version.clone()
-        }
-        _ => version,
-    };
 
-    let snapshot = Arc::new(Snapshot::new(
-        version.clone(),
+    Ok(Arc::new(Snapshot::new(
+        version,
         Utc::now(),
         normalized.products.clone(),
         filters,
         navigation,
         site_info,
-    ));
+    )))
+}
+
+/// Refresh assuming the caller holds the runtime refresh lock.
+pub async fn refresh_with_guard(
+    runtime: &TenantRuntime,
+    source: &dyn Source,
+) -> Result<Arc<Snapshot>, String> {
+    let data_dir = runtime.cfg().data_dir.clone();
+    let raw = source
+        .fetch()
+        .await
+        .map_err(|e| format!("fetch failed: {e}"))?;
+    let normalized = normalize(&raw);
+
+    let snapshot = match build_snapshot(runtime, &normalized) {
+        Ok(s) => s,
+        Err(msg) => {
+            let report = RefreshReport::new(
+                false,
+                false,
+                runtime.snapshot().map(|s| s.data_version.clone()),
+                report_sheets(&normalized, true),
+                normalized.errors.clone(),
+            );
+            write_report(&data_dir, &report);
+            runtime.record_error(msg.clone());
+            return Err(msg);
+        }
+    };
 
     if let Err(e) = save_snapshot(&data_dir, &snapshot) {
         runtime.record_error(format!("persist failed: {e}"));
@@ -206,7 +244,7 @@ pub async fn refresh_with_guard(
     let report = RefreshReport::new(
         true,
         true,
-        Some(version),
+        Some(snapshot.data_version.clone()),
         report_sheets(&normalized, false),
         normalized.errors.clone(),
     );

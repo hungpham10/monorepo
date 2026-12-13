@@ -65,14 +65,14 @@ echo "ok: compare returns prod_001"
 
 code=$(curl -s -o /tmp/lc-gql.json -w "%{http_code}" -X POST -H 'Content-Type: application/json' \
   -d '{"query":"{ siteInfo { copyright } }"}' \
-  "http://127.0.0.1:$PORT/api/petverse/graphql")
+  "http://127.0.0.1:$PORT/api/petverse/v1/graphql")
 check "POST GraphQL siteInfo" 200 "$code"
 grep -q 'LazyCatPetverse' /tmp/lc-gql.json || fail "siteInfo copyright mismatch: $(cat /tmp/lc-gql.json)"
 echo "ok: graphql siteInfo"
 
 code=$(curl -s -o /tmp/lc-screen.json -w "%{http_code}" -X POST -H 'Content-Type: application/json' \
   -d '{"query":"query($id: ID!) { screen(id: $id) { id sections { component } } }","variables":{"id":"home"}}' \
-  "http://127.0.0.1:$PORT/api/petverse/graphql")
+  "http://127.0.0.1:$PORT/api/petverse/v1/graphql")
 check "POST GraphQL screen(home)" 200 "$code"
 grep -q 'SearchHero' /tmp/lc-screen.json || fail "screen home missing SearchHero: $(cat /tmp/lc-screen.json)"
 echo "ok: graphql screen(home) via bundle ui"

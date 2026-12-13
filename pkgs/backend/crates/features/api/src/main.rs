@@ -4,16 +4,20 @@
 //! - `DATA_DIR` (required; unusable → exit non-zero, fail fast)
 //! - `BUNDLE_FILE` (default `/var/lib/lazycat/bundle.json`; missing/invalid →
 //!   degraded: listener up, `/healthz` 200, no tenant routes)
-//! - `SHEET_SOURCE` (`google` default | `csv`), `SHEET_ID_<SLUG_UPPER>`,
+//! - `SHEET_SOURCE` (`google` default | `csv` | `db`), `SHEET_ID_<SLUG_UPPER>`,
 //!   `GOOGLE_SA_JSON_PATH`, `REFRESH_INTERVAL` (default `15m`),
 //!   `SHEETS_DIR` (CSV mode)
+//! - `DATABASE_URL` (optional; unset or unreachable → snapshot.json-only
+//!   mode, ingest routes unmounted), `INGEST_SECRET_<SLUG_UPPER>`
 //! - `GRAPHQL_INTROSPECTION` (`true` → introspection on; default off)
 //! - `PUBLIC_SOCK` (default: argv[1], else `/var/run/backend.sock` —
 //!   supervisord passes the socket path positionally)
 //! - `PUBLIC_TCP` (default `127.0.0.1:8080`)
 //!
-//! Boot per tenant (M1.3): warm start from the persisted snapshot → one
-//! immediate background refresh → refresh loop + webhook registration.
+//! Boot per tenant: warm start (DB active version → `snapshot.json` →
+//! NotReady, M1.3 + `docs/08 §4.4`) → one immediate background refresh
+//! (Sheet/CSV modes only; `db` mode has no source to pull) → refresh
+//! loop + webhook (same modes) + ingest surface (when the store is up).
 //! A missing/invalid bundle disables tenant routes but never crashes the
 //! public listener (`docs/06 §8`).
 
@@ -33,6 +37,8 @@ fn source_for(
     sheet_id: Option<String>,
 ) -> Option<Arc<dyn data::Source>> {
     match cfg.sheet_source {
+        // DB mode: nothing to pull — rows arrive via the ingest API.
+        data::SheetSource::Db => None,
         data::SheetSource::Csv => Some(Arc::new(data::CsvSource::new(cfg.sheets_dir(slug)))),
         data::SheetSource::Google => match (sheet_id, cfg.google_sa_path()) {
             (Some(id), Some(path)) => Some(Arc::new(data::GoogleSource::new(id, path))),
@@ -68,12 +74,32 @@ async fn main() -> std::io::Result<()> {
 
     let state = AppState::stateless();
 
+    // DB-truth catalog store (optional): `DATABASE_URL` unset or Postgres
+    // unreachable degrades to snapshot.json-only operation and leaves the
+    // ingest surface unmounted — the public listener must still boot.
+    let store: Option<Arc<dyn data::CatalogStore>> = match std::env::var("DATABASE_URL") {
+        Ok(url) if !url.is_empty() => match data::PgCatalogStore::connect(&url).await {
+            Ok(s) => {
+                eprintln!("backend: catalog store connected (Postgres)");
+                Some(Arc::new(s))
+            }
+            Err(e) => {
+                eprintln!("backend: catalog store connect failed ({e}); continuing without DB");
+                None
+            }
+        },
+        _ => {
+            eprintln!("backend: DATABASE_URL unset; catalog store disabled (snapshot.json only)");
+            None
+        }
+    };
+
     let mut configures: Vec<Configure> = Vec::new();
     match data::load_bundle(&cfg.bundle_file) {
         Ok(bundle) => {
             for runtime in data::runtimes_from_bundle(&bundle, &cfg) {
                 let slug = runtime.slug.clone();
-                data::warm_start(&runtime);
+                data::warm_start(&runtime, store.as_deref()).await;
 
                 if let Some(source) = source_for(&cfg, &slug, runtime.cfg().sheet_id.clone()) {
                     // Immediate first refresh (CSV dev / cold boot), then loop.
@@ -93,6 +119,15 @@ async fn main() -> std::io::Result<()> {
                         slug.clone(),
                         runtime.clone(),
                         source,
+                        cfg.clone(),
+                    ));
+                }
+
+                if let Some(store) = &store {
+                    configures.push(api::ingest_configure(
+                        slug.clone(),
+                        runtime.clone(),
+                        store.clone(),
                         cfg.clone(),
                     ));
                 }

@@ -120,12 +120,14 @@ Because it is a separate listener, it cannot be reached through the public block
 | `= /callback` | — | `no-store` | `lc.edge.callback()` | Completes the flow, sets the session cookie |
 | `^~ /staff/` | `astro_ssr` | bypass | `lc.edge.require_user()` | Staff UI; identity headers forwarded |
 | `^~ /api/staff/` | `backend` | bypass | `lc.edge.require_user_api()` | Staff API; `401` JSON when unauthenticated |
-| `~ ^/api/[a-z0-9-]+/v1/search$` | `backend` | bypass | `limit_req zone=search` (§10) | Search (island); must precede the generic REST regex |
-| `~ ^/api/[a-z0-9-]+/v1/feedback$` | `backend` | bypass | `limit_req zone=feedback` (§10) | Feedback write; must precede the generic REST regex |
-| `~ ^/api/[a-z0-9-]+/v1/` | `backend` | bypass | none | Public REST for islands; never cached |
+| `~ ^/api/[a-z0-9-]+/v[0-9]+/search$` | `backend` | bypass | `limit_req zone=search` (§10) | Search (island); must precede the generic REST regex |
+| `~ ^/api/[a-z0-9-]+/v[0-9]+/feedback$` | `backend` | bypass | `limit_req zone=feedback` (§10) | Feedback write; must precede the generic REST regex |
+| `~ ^/api/[a-z0-9-]+/v[0-9]+/ingest/` | `backend` | bypass | `limit_req zone=ingest` + `client_max_body_size 16m`; backend HMAC (§10) | Chunked catalog ingest (producer scripts, `docs/08 §3.8`); must precede the generic REST regex |
+| `~ ^/api/[a-z0-9-]+/v[0-9]+/` | `backend` | bypass | none | Public REST for islands, any API version; never cached |
 | `^~ /img/` | `backend`/S3 | bypass | none (or rule roles) | Filemap lookup + tenant S3 prefix whitelist; default image on miss. **Not implemented yet (S3.1, §11)** — until then fixtures use public `/images/…` |
 | `~ ^/api/webhook/[a-z0-9-]+$` | `backend` | bypass | backend HMAC | Rebuild webhook |
-| `~ ^/api/[a-z0-9-]+/graphql` | `backend` | bypass | Loopback: IP allowlist (`lc.internal.graphql_gate`). External build machine: Bearer JWT or `abt_` (§6.7) | `404` unless loopback-allowlisted **or** carrying a valid token; unauthenticated external → `401` (§6.7), never `403` (do not reveal surface) |
+| `~ ^/api/([a-z0-9-]+)/graphql$` | — | — | `308` → `/api/$1/v1/graphql` | **Temporary** pre-versioning GraphQL alias (remove after the release following 2026-12-13) |
+| `~ ^/api/[a-z0-9-]+/v[0-9]+/graphql` | `backend` | bypass | Loopback: IP allowlist (`lc.internal.graphql_gate`). External build machine: Bearer JWT or `abt_` (§6.7) | `404` unless loopback-allowlisted **or** carrying a valid token; unauthenticated external → `401` (§6.7), never `403` (do not reveal surface) |
 | `/` | `astro_ssr` | `WEBSITE`, 60 s fallback | none | Public HTML |
 
 Notes:
@@ -133,7 +135,8 @@ Notes:
 - `^~` prefixes (`/staff/`, `/api/staff/`, `/api/admin/`, `/internal/`) stop regex evaluation, so the generic REST/GraphQL regexes cannot capture them.
 - `/api/admin/` is blocked at the edge even though the REST regex would match `/api/admin/v1/*`. The backend also fails closed, so this is defence in depth.
 - `/internal/` is the edge-to-backend control surface (see §8). It must never be reachable publicly.
-- **GraphQL runs on the single public port.** Astro calls `http://127.0.0.1:80/api/<slug>/graphql`. `graphql_gate()` allows the request only when `remote_addr` is in `INTERNAL_GRAPHQL_ALLOW_CIDRS`; otherwise it returns `404` (not `403`, to avoid revealing the endpoint). External Cloudflare traffic is never in the allowlist. **Build machines** (Zalo/Telegram) use the same path from outside with a Bearer token (§6.7): loopback (SSR, no token) and external (token required) are two branches of one location — there is no separate public GraphQL path (`plans/dot-3b-render-graphql.md` RG3).
+- **GraphQL runs on the single public port.** Astro calls `http://127.0.0.1:80/api/<slug>/v1/graphql`. `graphql_gate()` allows the request only when `remote_addr` is in `INTERNAL_GRAPHQL_ALLOW_CIDRS`; otherwise it returns `404` (not `403`, to avoid revealing the endpoint). External Cloudflare traffic is never in the allowlist. **Build machines** (Zalo/Telegram) use the same path from outside with a Bearer token (§6.7): loopback (SSR, no token) and external (token required) are two branches of one location — there is no separate public GraphQL path (`plans/dot-3b-render-graphql.md` RG3). Versioning: all tenant API regexes accept any `v<N>` segment (`docs/architecture.md §4`); an unknown version simply has no backend route (`404`).
+- **Ingest is a producer surface, not a public one.** The dedicated `ingest` location (own rate zone, 16 MB body cap) must precede the generic REST regex; authentication is the backend HMAC (`docs/08 §3.8`), nginx adds no identity headers for it.
 - **Protected prefixes** come from the bundle. The edge evaluates them in `access_by_lua` before proxying any public location: unauthenticated → `302 /login?next=<path>`; authenticated without the role → `403`; authorized → proxy. Matching is by the longest prefix, and a tie resolves to protected (fail-closed). Protected responses bypass `proxy_cache` and set `Cache-Control: private, no-store`.
 - Reserved tenant slugs: `admin`, `webhook`, `healthz`, `metrics`, `s`. The exporter and the bundle loader reject them; nginx only needs the regex `[a-z0-9-]+`.
 
@@ -245,7 +248,7 @@ All error bodies are JSON `{ "error": string }`, except `302` redirects.
 
 ### 6.7 Public GraphQL for build machines (RG3)
 
-One location (`~ ^/api/[a-z0-9-]+/graphql`, §5), two branches decided in an
+One location (`~ ^/api/[a-z0-9-]+/v[0-9]+/graphql`, §5), two branches decided in an
 `access_by_lua_block` ported from the opsense pattern (`04-api.conf` +
 `map/01-jwt.conf` + `map/05-cors.conf`):
 
@@ -275,7 +278,8 @@ Rules:
 | Surface | Cache | `Set-Cookie` | Auth |
 |---|---|---|---|
 | Public HTML (`/`) | `WEBSITE`, 60 s fallback; Astro sets the real TTL | hidden | none |
-| Public REST (`/api/<slug>/v1/`) | bypass (never cached) | — | none |
+| Public REST (`/api/<slug>/v<N>/`) | bypass (never cached) | — | none |
+| Ingest (`/api/<slug>/v<N>/ingest/`) | bypass | `16m` body | `limit_req` + backend HMAC |
 | Public images (`/img/`) | bypass | — | none / filemap roles |
 | Protected pages (bundle rules) | bypass + `private, no-store` | forwarded | edge session + role |
 | Webhook | bypass | — | backend HMAC + timestamp |
@@ -332,7 +336,7 @@ Admin never goes through nginx. Staff never goes through the admin socket. A cha
   limit_req_zone $binary_remote_addr zone=search:10m   rate=5r/s;
   limit_req_status 429;
   ```
-  The dedicated `search`/`feedback` locations (§5) apply `limit_req zone=search burst=10 nodelay` and `zone=feedback burst=5 nodelay` and must be declared **before** the generic `/v1/` regex (nginx picks the first matching regex location). A dedicated `error_page 429 = @too_many` returns JSON `{ "error": "rate limited" }` instead of the default HTML page. Exceeding feedback lands before the backend — this is what keeps the JSONL sink from filling the disk.
+  The dedicated `search`/`feedback`/`ingest` locations (§5) apply `limit_req zone=search burst=10 nodelay`, `zone=feedback burst=5 nodelay` and `zone=ingest burst=10 nodelay` (30 r/m) and must be declared **before** the generic `/api/<slug>/v<N>/` regex (nginx picks the first matching regex location). A dedicated `error_page 429 = @too_many` returns JSON `{ "error": "rate limited" }` instead of the default HTML page. Exceeding feedback lands before the backend — this is what keeps the JSONL sink from filling the disk.
 - **TLS:** Cloudflare terminates TLS; `X-Forwarded-Proto` is pinned to `https`. Do not expose `:80` directly.
 - **GraphQL gate:** the loopback allowlist is IP-based, not an auth token. Any process inside the container that reaches loopback can still call GraphQL; keep the allowlist tight. External build machines authenticate at the edge (§6.7: JWT or `abt_` introspect, 60 s cache) — the backend trusts only nginx-set identity headers. **TODO:** `graphql_gate()` must implement real CIDR matching (or vendor `resty.iputils`); until then it matches an exact address or a /32 / /128, so broader ranges do not work.
 

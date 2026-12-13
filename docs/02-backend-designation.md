@@ -6,7 +6,7 @@
 - **Web framework:** Actix, used through the in-house `library-restapi` dispatcher. Routes are declared as data (`Module` → `Route` → `Branch`/`Gate` → `Handler`), not registered one by one. Do not introduce a second routing style (Axum or hand-written `App::route` tables) for new endpoints.
 - **Structure:** a Rust workspace of small crates, each with a single responsibility. `api` is the composition root; feature crates export inputs, outputs, and handlers.
 - **Project name (single word):** `lazycat` — platform (image, binary). First site uses slug `petverse` → API `/api/petverse/v1/`.
-- **Multi-tenant:** one backend process serves multiple tenants. Tenant configuration is stored in **Postgres** (`sys_tenant`/`sys_host_slug`/`sys_oidc`/RBAC) and delivered to the runtime as a versioned **bundle**; public requests never query the DB. URLs use the `/api/<slug>/v1/` template. See `docs/architecture.md §2.1`, `docs/05-database.md`, and `docs/06-tenant-bundle.md`.
+- **Multi-tenant:** one backend process serves multiple tenants. Tenant configuration is stored in **Postgres** (`sys_tenant`/`sys_host_slug`/`sys_oidc`/RBAC) and delivered to the runtime as a versioned **bundle**; public requests never query the DB. URLs use the `/api/<slug>/<version>/` template (major-only version, compile-time constant per side — `docs/architecture.md §4`). See `docs/architecture.md §2.1`, `docs/05-database.md`, and `docs/06-tenant-bundle.md`.
 - **Algorithms / ML:** `opsense-mlib` is a **plan** (`../opsense-rs/crates/opsense-mlib`, outside this repo) and is **not linked** into the workspace. `search` currently uses an internal BM25 scorer and builds independently.
 - **Data source:** Google Sheets → periodic refresh → **in-RAM Snapshot** (read-only for requests), also **persisted to disk** for warm starts.
 - **Cache:** no in-process cache (no `moka`). nginx `proxy_cache` is the HTTP cache; the backend focuses on the Snapshot and versioning (`ETag`, `X-Data-Version`).
@@ -45,7 +45,7 @@ pkgs/backend/
 
 **Crate status (2026-12-11):**
 - **Implemented:** `bundle`, `catalog`, `restapi`, `typetag`, `secret`, `resolver`, `macro-typetag`, `macro-restapi`, `crypto`, `tenant`, `auth`, `token`, `admin` (Track A); `data` (bundle loader + `TenantRuntime`, Đợt 2), `feedback`, `api` (binary `backend`, health + feedback routes).
-- **In progress (Đợt 3, `plans/dot-3-mvp-live.md`):** `data` (config, Sheet/CSV → Snapshot, store, refresh), `search`, `graphql`.
+- **In progress (Đợt 3, `plans/dot-3-mvp-live.md`):** `data` (config, ingest/Sheet/CSV → Snapshot, store, refresh), `search`, `graphql`. Since the D1 reversal (`docs/09 §7.1`), the catalog DB is the source of truth and `data` also owns the chunked ingest store (`CatalogStore`: Postgres + memory) behind the `api` ingest surface.
 - **Planned:** `reco`.
 - **Responsibility boundary:** the bundle export (reading `sys_*`, computing the role closure, writing the file atomically) belongs to **`tenant`**; **`data`** only loads the bundle and builds `TenantRuntime` (per-tenant snapshot, config, disk paths). `tenant` is the admin/Postgres crate and never participates in the public request path.
 - **Crate naming:** package name = responsibility, singular (directory = category). No `core`/`common`/`shared`/`utils` (grab-bags; `core` also collides with the Rust sysroot crate), no tenant names (`petverse`) in crate names, no platform prefix inside the workspace. Dependencies point one way: `models` (serde only) ← `libraries` ← `features` ← `api`. A type used by one feature only and not a wire contract lives in that feature, not in `models`.
@@ -91,10 +91,11 @@ Ordering rules that endpoint authors must respect:
 The dispatcher's route paths are static. Tenant modules are therefore built **at startup**:
 
 - `data` reads the **bundle** (`BUNDLE_FILE`, produced from Postgres) and produces one `TenantRuntime` per slug.
-- `api` calls a builder per tenant (`petverse_module(&runtime, slug)`) which emits static paths such as `/api/petverse/v1/search`.
+- `api` calls a builder per tenant (`tenant_module(slug, &runtime, …)`, composed per API version from `api::v1::module_v1`) which emits static paths such as `/api/petverse/v1/search`; versions are compile-time constants (`api::version::V1`), never env-driven (`docs/architecture.md §4`).
 - Handlers are closures that **capture `Arc<TenantRuntime>`**. The request path neither parses a slug nor looks up a tenant; a request can only reach the runtime of the module that owns its path.
 - Adding a tenant = write DB rows (`sys_tenant` + `sys_host_slug`) → run the exporter → restart. A config-only bundle change can reload in place, but a **new slug cannot**, because routes are static.
-- **GraphQL route:** each tenant module mounts `POST /api/<slug>/graphql` (`GraphqlRequest` input) whose controller builds an `async-graphql` schema with the tenant's `Snapshot` + `ui` doc as context. The query cannot select another tenant — context is captured per module, same as REST closures. Auth at the edge (loopback SSR vs public build machine) is documented in `docs/04 §5` and `docs/10 §10`; the backend trusts only the identity headers nginx sets (`X-User-Id`, `X-User-Role`, …).
+- **GraphQL route:** each tenant module mounts `POST /api/<slug>/v1/graphql` (`GraphqlRequest` input) whose controller builds an `async-graphql` schema with the tenant's `Snapshot` + `ui` doc as context. The query cannot select another tenant — context is captured per module, same as REST closures. Auth at the edge (loopback SSR vs public build machine) is documented in `docs/04 §5` and `docs/10 §10`; the backend trusts only the identity headers nginx sets (`X-User-Id`, `X-User-Role`, …).
+- **Ingest routes:** the chunked catalog ingest (`/api/<slug>/v1/ingest/…`, `docs/08 §3.8`) is a raw Actix `Configure` (`api::ingest_configure`), not a dispatcher `Module` route — HMAC verification needs the raw body and signature headers the dispatcher never exposes (same reason as the webhook). It mounts only when the catalog store is configured.
 
 ## 4. Admin / Auth / Token foundation (Track A)
 

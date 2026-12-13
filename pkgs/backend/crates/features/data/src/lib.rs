@@ -14,6 +14,7 @@ pub mod refresh;
 pub mod report;
 pub mod snapshot;
 pub mod source;
+pub mod store;
 pub mod tenant;
 pub mod validate;
 
@@ -25,10 +26,14 @@ pub use google::GoogleSource;
 pub use load::{DataError, load_bundle, runtimes_from_bundle};
 pub use normalize::normalize;
 pub use refresh::{
-    load_snapshot, make_data_version, refresh_with_guard, run_refresh, save_snapshot,
-    spawn_refresh_loop, warm_start,
+    build_snapshot, load_snapshot, make_data_version, refresh_with_guard, run_refresh,
+    save_snapshot, spawn_refresh_loop, warm_start,
 };
 pub use snapshot::Snapshot;
 pub use source::{RawSheets, Source, SourceError};
+pub use store::{
+    ActiveCatalog, BatchHandle, CatalogStore, MemoryCatalogStore, PgCatalogStore, PublishOutcome,
+    StoreError, StoreResult, TABS,
+};
 pub use tenant::{TenantRuntime, TenantStatus};
 pub use validate::parse_price_value;

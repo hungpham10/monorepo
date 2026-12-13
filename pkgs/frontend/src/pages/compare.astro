@@ -5,11 +5,12 @@ import ThemeVars from '../components/ThemeVars.astro';
 import Footer from '../components/Footer.astro';
 import ComparePage from '../components/ComparePage.svelte';
 import DemoData from '../components/DemoData.astro';
+import { tenantApiBase } from '../lib/api';
 import type { SiteConfig } from '../env.d.ts';
 
 // Site theo Host (middleware); slug quyết định tenant cho API/GraphQL.
 const site = Astro.locals.site as SiteConfig | null;
-const apiBase = site ? `/api/${site.slug}/v1` : '';
+const apiBase = site ? tenantApiBase(site.slug) : '';
 ---
 
 <html lang="vi">

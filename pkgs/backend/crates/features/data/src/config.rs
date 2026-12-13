@@ -14,10 +14,13 @@ use thiserror::Error;
 /// Where catalog rows come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SheetSource {
-    /// Google Sheets API (production).
+    /// Google Sheets API (one-off import; no longer polled in Db mode).
     Google,
     /// CSV files under `SHEETS_DIR` (dev/test/smoke).
     Csv,
+    /// Postgres is the source of truth: rows arrive via the chunked
+    /// ingest API (`docs/08 §3.8`), warm start reads the active version.
+    Db,
 }
 
 #[derive(Debug, Error)]
@@ -28,7 +31,7 @@ pub enum ConfigError {
     UnusableDataDir(PathBuf, std::io::Error),
     #[error("invalid REFRESH_INTERVAL {0:?}: {1}")]
     InvalidRefreshInterval(String, String),
-    #[error("invalid SHEET_SOURCE {0:?}: expected 'google' or 'csv'")]
+    #[error("invalid SHEET_SOURCE {0:?}: expected 'google', 'csv' or 'db'")]
     InvalidSheetSource(String),
 }
 
@@ -151,6 +154,7 @@ impl DataConfig {
         let sheet_source = match env("SHEET_SOURCE").as_deref() {
             None | Some("google") => SheetSource::Google,
             Some("csv") => SheetSource::Csv,
+            Some("db") => SheetSource::Db,
             Some(other) => return Err(ConfigError::InvalidSheetSource(other.to_string())),
         };
         let refresh_interval =
@@ -190,6 +194,17 @@ impl DataConfig {
 
     pub fn refresh_secret_next(&self, slug: &str) -> Option<String> {
         env(&format!("REFRESH_SECRET_{}_NEXT", slug_upper(slug)))
+    }
+
+    /// Ingest HMAC secret (`INGEST_SECRET_<SLUG_UPPER>`, `_NEXT` for
+    /// rotation). The ingest handler falls back to the refresh secret
+    /// when this is unset (`docs/08 §3.8`).
+    pub fn ingest_secret(&self, slug: &str) -> Option<String> {
+        env(&format!("INGEST_SECRET_{}", slug_upper(slug)))
+    }
+
+    pub fn ingest_secret_next(&self, slug: &str) -> Option<String> {
+        env(&format!("INGEST_SECRET_{}_NEXT", slug_upper(slug)))
     }
 
     /// Google service-account JSON path (`GOOGLE_SA_JSON_PATH`).

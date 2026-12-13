@@ -18,10 +18,13 @@ pub enum TenantStatus {
     /// No snapshot published yet (boot, or every load attempt failed).
     NotReady,
     /// A snapshot is published; `data_version` mirrors `X-Data-Version`
-    /// and `last_refresh` is RFC 3339.
+    /// and `last_refresh` is RFC 3339. `last_ingest_at` is RFC 3339 of
+    /// the last DB-truth ingest publish (`docs/08 §3.8`), `None` until
+    /// the first ingest.
     Ready {
         data_version: String,
         last_refresh: String,
+        last_ingest_at: Option<String>,
     },
 }
 
@@ -29,6 +32,7 @@ pub enum TenantStatus {
 struct RuntimeState {
     snapshot: Option<Arc<Snapshot>>,
     last_refresh: Option<chrono::DateTime<chrono::Utc>>,
+    last_ingest_at: Option<chrono::DateTime<chrono::Utc>>,
     last_error: Option<String>,
 }
 
@@ -120,6 +124,7 @@ impl TenantRuntime {
             (Some(snap), Some(when)) => TenantStatus::Ready {
                 data_version: snap.data_version.clone(),
                 last_refresh: when.to_rfc3339(),
+                last_ingest_at: state.last_ingest_at.map(|t| t.to_rfc3339()),
             },
             _ => TenantStatus::NotReady,
         }
@@ -134,6 +139,27 @@ impl TenantRuntime {
             .expect("TenantRuntime state lock poisoned");
         state.snapshot = Some(snapshot);
         state.last_refresh = Some(chrono::Utc::now());
+        state.last_error = None;
+    }
+
+    /// Publish with explicit timestamps (DB warm start + ingest publish):
+    /// `refreshed_at` becomes `last_refresh`; `ingested_at` (when given)
+    /// becomes `last_ingest_at`. Clears the previous error.
+    pub fn publish_at(
+        &self,
+        snapshot: Arc<Snapshot>,
+        refreshed_at: chrono::DateTime<chrono::Utc>,
+        ingested_at: Option<chrono::DateTime<chrono::Utc>>,
+    ) {
+        let mut state = self
+            .inner
+            .write()
+            .expect("TenantRuntime state lock poisoned");
+        state.snapshot = Some(snapshot);
+        state.last_refresh = Some(refreshed_at);
+        if let Some(at) = ingested_at {
+            state.last_ingest_at = Some(at);
+        }
         state.last_error = None;
     }
 

@@ -14,9 +14,25 @@ function demoFilters(): FilterCategory[] {
   return clientSnapshot()?.filters ?? filterMocks;
 }
 
-// Browser islands gọi REST same-origin (nginx proxy /api/<slug>/v1/* lên backend).
+// Browser islands gọi REST same-origin (nginx proxy /api/<slug>/<version>/* lên backend).
 // apiBase đọc từ <meta name="lc-api-base"> do trang render (per Host → per slug),
 // hoặc truyền trực tiếp qua props (component có prop apiBase).
+//
+// Versioning (docs/architecture.md §4): path `/api/<slug>/<version>/<feature>`;
+// version là major-only và là hằng compile-time phía backend — FE chỉ phản chiếu qua
+// PUBLIC_API_VERSION (mặc định 'v1'), KHÔNG tự suy đoán từ response.
+export const API_VERSION: string = import.meta.env.PUBLIC_API_VERSION ?? 'v1';
+
+/** Base API của một tenant: `/api/<slug>/<version>` (không trailing slash). */
+export function tenantApiBase(slug: string): string {
+  return `/api/${slug}/${API_VERSION}`;
+}
+
+/** URL GraphQL của một tenant: `/api/<slug>/<version>/graphql`. */
+export function graphqlUrl(slug: string): string {
+  return `${tenantApiBase(slug)}/graphql`;
+}
+
 export interface ApiClient {
   apiBase: string;
   slug: string;
@@ -24,8 +40,8 @@ export interface ApiClient {
 
 export function createApiClient(apiBase?: string): ApiClient {
   const base = apiBase ?? '';
-  // Suy ra slug từ "/api/<slug>/v1/..." (không đoán tenant khi thiếu base)
-  const slugMatch = base.match(/^\/api\/([a-z0-9-]+)\/v1/);
+  // Suy ra slug từ "/api/<slug>/<version>/..." (không đoán tenant khi thiếu base)
+  const slugMatch = base.match(/^\/api\/([a-z0-9-]+)\/v\d+/);
   const slug = slugMatch ? slugMatch[1] : '';
   return { apiBase: base, slug };
 }
@@ -117,8 +133,8 @@ export interface FeedbackBody {
 
 function clientOf(client?: ApiClient): ApiClient {
   const c = client ?? defaultClient();
-  // Live mode bắt buộc có base theo tenant (`/api/<slug>/v1`). Thiếu → fail closed,
-  // tránh gọi `/v1/...` không tenant (404 hoặc lẫn tenant) khi SSR/meta rỗng.
+  // Live mode bắt buộc có base theo tenant (`/api/<slug>/<version>`). Thiếu → fail closed,
+  // tránh gọi `/<version>/...` không tenant (404 hoặc lẫn tenant) khi SSR/meta rỗng.
   if (import.meta.env.PUBLIC_USE_MOCK === 'false' && !c.apiBase) {
     throw new Error('api: thiếu lc-api-base (Astro.locals.site chưa render slug)');
   }
@@ -126,8 +142,8 @@ function clientOf(client?: ApiClient): ApiClient {
 }
 
 function restUrl(client: ApiClient, path: string): string {
-  // apiBase đã kết thúc bằng `/v1` (vd `/api/<slug>/v1`) → path ở đây là bare
-  // (`/search`, `/product?id=...`), KHÔNG thêm lại `/v1` (sẽ thành double /v1).
+  // apiBase đã kết thúc bằng `/<version>` (vd `/api/<slug>/v1`) → path ở đây là bare
+  // (`/search`, `/product?id=...`), KHÔNG thêm lại version (sẽ thành double segment).
   return `${client.apiBase}${path}`;
 }
 

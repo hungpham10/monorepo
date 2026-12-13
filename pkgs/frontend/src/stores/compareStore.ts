@@ -26,12 +26,12 @@ function storage(): Storage | null {
   return null;
 }
 
-/** Slug của trang hiện tại từ meta `lc-api-base` (`/api/<slug>/v1`); mặc định 'default'. */
+/** Slug của trang hiện tại từ meta `lc-api-base` (`/api/<slug>/<version>`); mặc định 'default'. */
 function slugFromPage(): string {
   if (typeof document === 'undefined') return 'default';
   const base =
     document.querySelector('meta[name="lc-api-base"]')?.getAttribute('content') ?? '';
-  const match = base.match(/^\/api\/([a-z0-9-]+)\/v1/);
+  const match = base.match(/^\/api\/([a-z0-9-]+)\/v\d+/);
   return match ? match[1] : 'default';
 }
 

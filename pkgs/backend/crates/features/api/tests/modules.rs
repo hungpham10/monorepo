@@ -238,7 +238,7 @@ async fn graphql_endpoint_and_not_ready_503() {
     let app = make_app!(runtime_with_data(), dir.path());
 
     let req = test::TestRequest::post()
-        .uri("/api/petverse/graphql")
+        .uri("/api/petverse/v1/graphql")
         .set_json(serde_json::json!({
             "query": "{ siteInfo { copyright } products(limit: 1) { total } }"
         }))
@@ -246,6 +246,14 @@ async fn graphql_endpoint_and_not_ready_503() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), StatusCode::OK);
     assert!(resp.headers().get("x-data-version").is_some());
+    assert_eq!(
+        resp.headers()
+            .get("x-api-version")
+            .expect("x-api-version header")
+            .to_str()
+            .unwrap(),
+        api::version::V1
+    );
     let body: serde_json::Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["siteInfo"]["copyright"], "© test");
     assert_eq!(body["data"]["products"]["total"], 2);
@@ -253,7 +261,7 @@ async fn graphql_endpoint_and_not_ready_503() {
     // NotReady → 503 for GraphQL too.
     let app2 = make_app!(runtime(), dir.path());
     let req = test::TestRequest::post()
-        .uri("/api/petverse/graphql")
+        .uri("/api/petverse/v1/graphql")
         .set_json(serde_json::json!({ "query": "{ siteInfo { copyright } }" }))
         .to_request();
     let resp = test::call_service(&app2, req).await;
@@ -338,4 +346,218 @@ async fn feedback_blank_message_is_422() {
 
     assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
     assert!(!dir.path().join("feedback/petverse.jsonl").exists());
+}
+
+/// Versioning guard (`docs/architecture.md §4`): every tenant route must
+/// live under `/api/<slug>/<version>/…` with a supported version — a new
+/// route registered outside the shape fails here instead of shipping.
+#[actix_web::test]
+async fn every_tenant_route_is_versioned() {
+    let module = api::tenant_module(
+        "petverse",
+        runtime(),
+        std::path::PathBuf::from("/tmp/lazycat-test"),
+        true,
+    );
+    assert!(!module.routes.is_empty());
+    for route in &module.routes {
+        let supported = api::version::SUPPORTED_VERSIONS
+            .iter()
+            .any(|v| route.path.starts_with(&format!("/api/petverse/{v}/")));
+        assert!(
+            supported,
+            "route not under a supported version: {} {}",
+            route.method, route.path
+        );
+    }
+}
+
+#[actix_web::test]
+async fn unknown_version_has_no_route() {
+    let module = api::tenant_module(
+        "petverse",
+        runtime(),
+        std::path::PathBuf::from("/tmp/lazycat-test"),
+        true,
+    );
+    assert!(
+        module
+            .routes
+            .iter()
+            .all(|r| !r.path.starts_with("/api/petverse/v99/"))
+    );
+    assert!(api::version::SUPPORTED_VERSIONS.contains(&api::version::V1));
+}
+
+fn ingest_headers(secret: &str, body: &[u8]) -> (String, String) {
+    use hmac::{Hmac, Mac};
+    use sha2::Sha256;
+    type H = Hmac<Sha256>;
+    let mut mac = H::new_from_slice(secret.as_bytes()).unwrap();
+    mac.update(body);
+    let sig = format!("sha256={}", hex::encode(mac.finalize().into_bytes()));
+    let ts = chrono::Utc::now().timestamp();
+    (sig, ts.to_string())
+}
+
+/// Full chunked-ingest flow against the memory store (`docs/08 §3.8`):
+/// create → append chunks → validate → publish → health reflects it.
+#[actix_web::test]
+async fn ingest_happy_path_publishes_and_health_shows_ingest() {
+    // SAFETY: only this test uses INGEST_SECRET_PETVERSE (distinct key from
+    // the webhook test's REFRESH_SECRET_PETVERSE).
+    unsafe { std::env::set_var("INGEST_SECRET_PETVERSE", "ingest-secret") };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let rt = runtime();
+    let store: Arc<dyn data::CatalogStore> = Arc::new(data::MemoryCatalogStore::new());
+    let cfg = data::DataConfig::with_data_dir(dir.path().to_path_buf());
+    let ingest = api::ingest_configure("petverse".into(), rt.clone(), store, cfg);
+    let tenant = api::tenant_module("petverse", rt, dir.path().to_path_buf(), true).configure();
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(AppState::stateless()))
+            .configure(move |c| tenant(c))
+            .configure(move |c| ingest(c)),
+    )
+    .await;
+
+    // Open batch.
+    let body = serde_json::json!({ "source_label": "test-script" }).to_string();
+    let (sig, ts) = ingest_headers("ingest-secret", body.as_bytes());
+    let req = test::TestRequest::post()
+        .uri("/api/petverse/v1/ingest/batches")
+        .insert_header(("x-signature", sig))
+        .insert_header(("x-timestamp", ts))
+        .set_payload(body)
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let created: serde_json::Value = test::read_body_json(resp).await;
+    let batch_id = created["batch_id"].as_str().expect("batch_id").to_string();
+
+    // Push products + site chunks.
+    for (tab, payload) in [
+        (
+            "products",
+            serde_json::json!({
+                "chunk": 0,
+                "values": [
+                    ["id", "name", "product_type", "life_stage", "price", "protein", "moisture", "carb"],
+                    ["p1", "Cat Food", "dry", "adult", "~ 100.000đ", "30", "10", "20"]
+                ]
+            }),
+        ),
+        (
+            "site",
+            serde_json::json!({
+                "chunk": 0,
+                "values": [["key", "value"], ["copyright", "© test"]]
+            }),
+        ),
+    ] {
+        let body = payload.to_string();
+        let (sig, ts) = ingest_headers("ingest-secret", body.as_bytes());
+        let req = test::TestRequest::put()
+            .uri(&format!(
+                "/api/petverse/v1/ingest/batches/{batch_id}/tabs/{tab}"
+            ))
+            .insert_header(("x-signature", sig))
+            .insert_header(("x-timestamp", ts))
+            .set_payload(body)
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), StatusCode::OK, "append {tab}");
+    }
+
+    // Validate → publish.
+    for action in ["validate", "publish"] {
+        let (sig, ts) = ingest_headers("ingest-secret", b"");
+        let req = test::TestRequest::post()
+            .uri(&format!(
+                "/api/petverse/v1/ingest/batches/{batch_id}/{action}"
+            ))
+            .insert_header(("x-signature", sig))
+            .insert_header(("x-timestamp", ts))
+            .set_payload(Vec::<u8>::new())
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), StatusCode::OK, "{action}");
+        if action == "publish" {
+            let published: serde_json::Value = test::read_body_json(resp).await;
+            let version = published["data_version"].as_str().expect("data_version");
+            assert_eq!(version.len(), 64, "pure SHA-256 hex content hash");
+        }
+    }
+
+    // Health reflects the ingest.
+    let req = test::TestRequest::get()
+        .uri("/api/petverse/v1/health")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert!(body["last_ingest_at"].is_string(), "health: {body}");
+    assert_eq!(body["data_version"].as_str().unwrap().len(), 64);
+
+    // Second batch: duplicate product id → critical reject at publish (422),
+    // abort still 204. (Same test: the ingest secret is process-global, so
+    // the two ingest scenarios must not run as parallel tests.)
+    let (sig, ts) = ingest_headers("ingest-secret", b"");
+    let req = test::TestRequest::post()
+        .uri("/api/petverse/v1/ingest/batches")
+        .insert_header(("x-signature", sig))
+        .insert_header(("x-timestamp", ts))
+        .set_payload(Vec::<u8>::new())
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let created: serde_json::Value = test::read_body_json(resp).await;
+    let batch_id = created["batch_id"].as_str().expect("batch_id").to_string();
+
+    // Duplicate product id → critical reject at publish.
+    let body = serde_json::json!({
+        "chunk": 0,
+        "values": [
+            ["id", "name", "product_type", "life_stage"],
+            ["p1", "A", "dry", "adult"],
+            ["p1", "B", "dry", "adult"]
+        ]
+    })
+    .to_string();
+    let (sig, ts) = ingest_headers("ingest-secret", body.as_bytes());
+    let req = test::TestRequest::put()
+        .uri(&format!(
+            "/api/petverse/v1/ingest/batches/{batch_id}/tabs/products"
+        ))
+        .insert_header(("x-signature", sig))
+        .insert_header(("x-timestamp", ts))
+        .set_payload(body)
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let (sig, ts) = ingest_headers("ingest-secret", b"");
+    let req = test::TestRequest::post()
+        .uri(&format!(
+            "/api/petverse/v1/ingest/batches/{batch_id}/publish"
+        ))
+        .insert_header(("x-signature", sig))
+        .insert_header(("x-timestamp", ts))
+        .set_payload(Vec::<u8>::new())
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Abort cleans up; second abort still 204 (idempotent).
+    let (sig, ts) = ingest_headers("ingest-secret", b"");
+    let req = test::TestRequest::delete()
+        .uri(&format!("/api/petverse/v1/ingest/batches/{batch_id}"))
+        .insert_header(("x-signature", sig))
+        .insert_header(("x-timestamp", ts))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+
+    // SAFETY: see set_var above.
+    unsafe { std::env::remove_var("INGEST_SECRET_PETVERSE") };
 }

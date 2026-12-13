@@ -9,6 +9,7 @@ import CompareBar from '../../components/CompareBar.svelte';
 import { isDemoMode } from '../../lib/demoSnapshot';
 import { serverSnapshot } from '../../lib/demoSnapshot.server';
 import { categoryLabels } from '../../sites/petverse/config';
+import { tenantApiBase } from '../../lib/api';
 import type { SiteConfig } from '../../env.d.ts';
 
 // Slug danh mục từ URL (VD /category/meo, /category/cho)
@@ -18,7 +19,7 @@ const { slug } = Astro.params;
 const site = Astro.locals.site as SiteConfig | null;
 
 // Map slug sản phẩm → URL đẹp của site này (theo bundle + config)
-const apiBase = site ? `/api/${site.slug}/v1` : '';
+const apiBase = site ? tenantApiBase(site.slug) : '';
 
 // Nhãn danh mục
 const categoryLabel = categoryLabels[slug] ?? slug;

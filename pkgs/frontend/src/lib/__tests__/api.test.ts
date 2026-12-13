@@ -1,5 +1,28 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fetchProduct, fetchCompare, fetchProducts, fetchSearch } from '../api';
+import {
+  fetchProduct,
+  fetchCompare,
+  fetchProducts,
+  fetchSearch,
+  tenantApiBase,
+  graphqlUrl,
+  createApiClient,
+} from '../api';
+
+// Versioning contract (docs/architecture.md §4): `/api/<slug>/<version>/…`,
+// version mặc định v1 (PUBLIC_API_VERSION), slug parse theo segment version.
+describe('tenantApiBase / graphqlUrl (versioning)', () => {
+  it('builds v1 paths by default', () => {
+    expect(tenantApiBase('petverse')).toBe('/api/petverse/v1');
+    expect(graphqlUrl('petverse')).toBe('/api/petverse/v1/graphql');
+  });
+
+  it('parses slug from any version segment', () => {
+    expect(createApiClient('/api/petverse/v2').slug).toBe('petverse');
+    expect(createApiClient('/api/my-shop/v12/graphql').slug).toBe('my-shop');
+    expect(createApiClient('').slug).toBe('');
+  });
+});
 
 // URL-building contract (docs/architecture.md §4.1): apiBase đã chứa `/v1`,
 // path params không tồn tại (id đi trong query), compare là một tham số ids=.

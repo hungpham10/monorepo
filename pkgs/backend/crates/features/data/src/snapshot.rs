@@ -12,7 +12,7 @@ use chrono::{DateTime, Utc};
 
 #[derive(Debug, Clone)]
 pub struct Snapshot {
-    /// `"<unix_ms>-<sha8>"` (`docs/08 §4.3`). Single source for
+    /// SHA-256 hex content hash (`docs/08 §4.3`). Single source for
     /// `X-Data-Version` and `ETag`.
     pub data_version: String,
     pub generated_at: DateTime<Utc>,

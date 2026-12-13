@@ -224,9 +224,9 @@ pkgs/backend/crates/features/api/src/main.rs
 
 ## M1.4 — GraphQL data read-only
 
-> **DONE (2026-12-13)** — cùng crate `features/graphql` với RG1 (dot-3b): `products` (summary, clamp limit ≤ 50), `product(id)` (null khi lạ), `filters`, `navigation`, `siteInfo`, DataLoader nutrition; route `POST /api/<slug>/graphql`; snapshot chưa có → 503. Lưu ý: `async-graphql` camelCase hoá field input (`healthNeed`, `priceMin`…) trên wire.
+> **DONE (2026-12-13)** — cùng crate `features/graphql` với RG1 (dot-3b): `products` (summary, clamp limit ≤ 50), `product(id)` (null khi lạ), `filters`, `navigation`, `siteInfo`, DataLoader nutrition; route `POST /api/<slug>/v1/graphql`; snapshot chưa có → 503. Lưu ý: `async-graphql` camelCase hoá field input (`healthNeed`, `priceMin`…) trên wire.
 
-> **Render GraphQL tách riêng ở Đợt 3b** (`plans/dot-3b-render-graphql.md`, contract `docs/10-render-graphql.md`): `screen`/`screenByPath`/`section` trả cây component + props đã resolve trên **cùng endpoint** `/api/<slug>/graphql`. M1.4 dưới đây chỉ là bề mặt **data** (`products`/`product`/`filters`/`navigation`/`siteInfo`); `comparison`/`recommendations` vẫn không mount.
+> **Render GraphQL tách riêng ở Đợt 3b** (`plans/dot-3b-render-graphql.md`, contract `docs/10-render-graphql.md`): `screen`/`screenByPath`/`section` trả cây component + props đã resolve trên **cùng endpoint** `/api/<slug>/v1/graphql`. M1.4 dưới đây chỉ là bề mặt **data** (`products`/`product`/`filters`/`navigation`/`siteInfo`); `comparison`/`recommendations` vẫn không mount.
 
 **File**
 
@@ -258,7 +258,7 @@ pkgs/backend/crates/features/api/src/modules.rs
 3. `GraphqlOutput(serde_json::Value)` implement `Output`; GraphQL lỗi vẫn trả
    HTTP 200 + `errors` (chuẩn GraphQL).
 4. Route trong `tenant_module`:
-   `Route::new("/api/<slug>/graphql", "GraphqlRequest", Method::POST)`.
+   `Route::new("/api/<slug>/v1/graphql", "GraphqlRequest", Method::POST)`.
    Controller lấy `runtime.snapshot()`, dựng `Schema::build(Query, EmptyMutation, EmptySubscription).data(snapshot).data(loader)` rồi `execute(request).await`.
 5. `loader.rs`: `DataLoader` cho `nutrition(product_id)` — dù Snapshot là RAM,
    giữ interface để sau này đổi nguồn.
@@ -268,7 +268,7 @@ pkgs/backend/crates/features/api/src/modules.rs
    introspection bật ở dev, tắt ở prod (env `GRAPHQL_INTROSPECTION`).
 
 **Done:** Astro SSR lấy được layout + product qua GraphQL (data). Render tree (`screen`) là RG1 trong `plans/dot-3b-render-graphql.md`.
-**Verify:** `cargo test -p graphql`; `curl -X POST .../api/petverse/graphql -d '{"query":"{ siteInfo { copyright } }"}'`.
+**Verify:** `cargo test -p graphql`; `curl -X POST .../api/petverse/v1/graphql -d '{"query":"{ siteInfo { copyright } }"}'`.
 
 ---
 
@@ -329,7 +329,7 @@ pkgs/backend/crates/features/api/src/routes/{search,filters,products,product,com
 3. Kiểm tra:
    - `GET /` (Host petverse.vn) → HTML có sản phẩm thật.
    - `GET /api/petverse/v1/products` → JSON.
-   - `POST /api/petverse/graphql` từ loopback → 200; từ ngoài → 404 (`graphql_gate` đã có
+   - `POST /api/petverse/v1/graphql` từ loopback → 200; từ ngoài → 404 (`graphql_gate` đã có
      ở `conf/nginx/lua/lc/internal.lua`). Ảnh qua `/images/…` public (filemap S3.1 chưa làm).
 4. Thêm script `scripts/smoke-dot3.sh`:
    - health, products, search, product, compare, graphql.

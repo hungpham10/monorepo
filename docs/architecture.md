@@ -99,12 +99,13 @@ The full edge configuration — include order, Lua/OIDC, sessions, locations, an
 | Public REST | `/api/<slug>/v1/` | backend | bypass (never cached) |
 | Images | `/img/` | backend/S3 | bypass; filemap lookup + tenant prefix whitelist |
 | Webhook | `/api/webhook/<id>` | backend | bypass |
-| GraphQL | `/api/<slug>/graphql` | backend | bypass (POST); `404` unless loopback (SSR) or a valid build-machine token at the edge — `docs/04 §5`, `docs/10 §10` |
+| GraphQL | `/api/<slug>/v<N>/graphql` | backend | bypass (POST); `404` unless loopback (SSR) or a valid build-machine token at the edge — `docs/04 §5`, `docs/10 §10` |
+| Ingest | `/api/<slug>/v<N>/ingest/*` | backend | bypass; `16m` body cap + `ingest` rate zone — `docs/08 §3.8` |
 | Admin | `/api/admin/` | — | `404` from the edge; the real admin API uses its own socket |
 | Internal control | `/internal/` | — | `404` from the edge |
 | Staff UI / API | `/staff/`, `/api/staff/` | Astro / backend | bypass; edge OIDC |
 
-- **Cache ownership:** Astro sets `Cache-Control`/`X-Accel-Expires`; nginx keeps `proxy_cache_lock`, `use_stale`, and `background_update` for stampede protection. The cache key includes `$host`, so tenants never share entries. REST `/v1/*` uses `proxy_no_cache 1; proxy_cache_bypass 1;`.
+- **Cache ownership:** Astro sets `Cache-Control`/`X-Accel-Expires`; nginx keeps `proxy_cache_lock`, `use_stale`, and `background_update` for stampede protection. The cache key includes `$host`, so tenants never share entries. REST `/api/<slug>/v<N>/*` uses `proxy_no_cache 1; proxy_cache_bypass 1;`.
 - **Protected prefixes:** rules from the bundle are enforced here (longest prefix wins, fail-closed). Unauthenticated → `302 /login?next=<path>`; authenticated without the role → `403`. Protected responses bypass `proxy_cache` and carry `Cache-Control: private, no-store`.
 - **GraphQL gate:** Astro reaches GraphQL through the same public nginx port. `lc.internal.graphql_gate()` allows only addresses in `INTERNAL_GRAPHQL_ALLOW_CIDRS` (env on nginx) and returns `404` otherwise. It is an IP allowlist, not authentication; a process inside the container on loopback still bypasses it. **TODO:** CIDR matching in Lua (`resty.iputils` or an equivalent). The **public build-machine surface** shares this path: external callers must present a Bearer JWT (JWKS/HS256) or an `abt_` base token introspected by the edge (60 s cache); loopback SSR stays unauthenticated. Detail: `docs/04 §5`–`§6`, `docs/10 §10` (RG3).
 - **Staff OIDC (optional):** `/staff/` and `/api/staff/` are protected by lua-resty-openidc. Tenant OIDC config is fetched from the backend's `/internal/oidc/<host>/config` over the Unix socket with `X-Edge-Token`, cached for 600 s. See `04-nginx-and-oidc.md §6–§9` for flows, sessions, and the edge/backend auth boundary.
@@ -130,11 +131,17 @@ The full edge configuration — include order, Lua/OIDC, sessions, locations, an
 |-------|----------|-------|---------|---------|
 | REST v1 | `/api/<slug>/v1/*` (first site: `/api/petverse/v1/*`) | Public (through nginx) | Svelte islands, future mobile app | Interactive/simple work: search, filters, products, comparison data, feedback |
 | Images | `/img/<src>` | Public (through nginx) | Browsers | Resolve `src` through the tenant filemap to a private S3 object; default image when missing |
-| GraphQL | `/api/<slug>/graphql` | **Internal SSR + public build machine (render surface)** | Astro SSR; mini-app builders (Zalo/Telegram) | Data surface: nested catalog data for HTML in one request (§4.2). Render surface: resolved screen trees — `component` + `props {content,style,layout}` (§4.2b, `docs/10`) |
+| GraphQL | `/api/<slug>/v1/graphql` | **Internal SSR + public build machine (render surface)** | Astro SSR; mini-app builders (Zalo/Telegram) | Data surface: nested catalog data for HTML in one request (§4.2). Render surface: resolved screen trees — `component` + `props {content,style,layout}` (§4.2b, `docs/10`) |
+| Ingest | `/api/<slug>/v1/ingest/*` | Producer script only (HMAC) | AppSheet/Apps Script push | Chunked catalog staging → validate → publish into the DB-truth catalog (`docs/08 §3.8`) |
+| Webhook | `/api/webhook/<id>` | Producer script only (HMAC) | Apps Script refresh trigger | Legacy refresh trigger; superseded by ingest publish in `db` mode |
 | Staff UI / API | `/staff/*`, `/api/staff/*` | Staff only (edge OIDC) | Staff tooling | Operational/staff views; identity forwarded as `X-Edge-User-*` |
 | Internal control | `/internal/oidc/<host>/*` | Backend only, blocked at the edge | nginx Lua | Tenant OIDC config for edge auth (`X-Edge-Token`) |
 
-REST and GraphQL are `Module`s in the same dispatcher and the same process. GraphQL is an `Input` (`GraphqlRequest`) whose controller drives the `async-graphql` schema; REST routes are one `Route` per endpoint. Staff and internal routes follow the same dispatcher; their protection lives in nginx, not in the route table.
+**Versioning.** Every API path is `/api/<scope>/<version>/<feature>…`: `scope` is a tenant slug (or a reserved scope such as `admin`/`staff`), `version` is major-only (`v1`, `v2`, …). A version bumps **only** on a breaking change (removed/renamed field or route, changed semantics); additive changes stay in the current version. Within one version the GraphQL schema is likewise additive-only (deprecate, never rename — `docs/10 §10`). The version is a **compile-time constant** on both sides — backend `api::version::V1` (`SUPPORTED_VERSIONS` lists everything served) and FE `PUBLIC_API_VERSION` (default `v1`, mirrored via `tenantApiBase()`/`graphqlUrl()` in `lib/api.ts`) — never an env override that could drift between backend, nginx and the Astro image during a rolling deploy. Unknown versions get `404`; every response carries `X-Api-Version`. Deprecating a version means serving `Deprecation: true` + `Sunset:` + `Link: …; rel="successor-version"` headers from that version's module for one release, then removing it. A missing version segment is a bug: the backend test `every_tenant_route_is_versioned` fails if any route leaves the shape. `/healthz`, `/metrics` and `/internal/*` are ops surfaces outside `/api` and stay unversioned.
+
+REST and GraphQL are `Module`s in the same dispatcher and the same process. The tenant module is composed per version (`api::modules::tenant_module` merges `api::v1::module_v1` today; `v2` slots in alongside). GraphQL is an `Input` (`GraphqlRequest`) whose controller drives the `async-graphql` schema; REST routes are one `Route` per endpoint. Staff and internal routes follow the same dispatcher; their protection lives in nginx, not in the route table.
+
+> **Input-name registry.** `#[library_typetag::register(name = "…")]` names are process-global, not per-route or per-version. A `v2` input with a *different shape* must register a distinct name (`ProductsInputV2`); identical shapes reuse the v1 name. The route's `input` string must match the registered name exactly.
 
 > **Splitting the BFF later changes one thing:** `INTERNAL_GRAPHQL_URL` (an env var, mandatory from now on — see `01-frontend-designation.md §8`). GraphQL is "safe" today only because traffic passes nginx on the single public port and the edge IP allowlist admits loopback; **before moving it to another container, add a shared secret or mTLS between FE and BFF**.
 
@@ -144,11 +151,11 @@ Each route declares one input type. GET routes decode it from the query string; 
 
 | Method | Endpoint | Input | Description |
 |--------|----------|-------|-------------|
-| GET | `/api/<slug>/v1/search?q=...&type=...&life_stage=...&health_need=...&species=...&brand=...&price_min=...&price_max=...&limit=20&offset=0` | `SearchProducts` | Inverted search (island), BM25 over the in-RAM index (`docs/09`). `q` is required (1–100 chars); `check()` rejects an empty query and out-of-range pagination (`limit` 1–50). `type` accepts multiple values (`type=dry&type=wet` or comma-separated, OR). Response `{ items, total, limit, offset }` with `score` on each item. **List items are summary + `nutrition` (no `description`)**; full fields only on product detail (`docs/09 §9.1`). |
-| GET | `/api/<slug>/v1/filters` | `ListFilters` | Filter catalog (`product_type`, `life_stage`, `health_need`, `price`, `brand`) as a bare `FilterCategory[]` array. |
-| GET | `/api/<slug>/v1/products?type=...&life_stage=...&health_need=...&price=...&limit=...&offset=...` | `ListProducts` | Product list (same filter params as search, `q` not required). Same `{ items, total, limit, offset }` shape as search, without `score`. |
-| GET | `/api/<slug>/v1/product?id=...` | `GetProduct` | Single product detail. A missing id produces `404` from the controller. |
-| GET | `/api/<slug>/v1/compare?ids=1,2,3` | `CompareProducts` | `Product` + `NutritionProfile` data for the comparison table. `check()` enforces 1–4 ids (mobile UI). Unknown ids are skipped; order is preserved. Response is a **flat** `CompareItem[]` (product fields + nested `nutrition`) matching `lib/api.ts`; the `{product, nutrition}` pairing lives in GraphQL only. |
+| GET | `/api/<slug>/v1/search?q=...&type=...&life_stage=...&health_need=...&species=...&brand=...&price_min=...&price_max=...&limit=20&offset=0` | *(planned)* | Inverted search (island), BM25 over the in-RAM index (`docs/09`, lands in M1.5b). `q` is required (1–100 chars); `check()` rejects an empty query and out-of-range pagination (`limit` 1–50). `type` accepts multiple values (`type=dry&type=wet` or comma-separated, OR). Response `{ items, total, limit, offset }` with `score` on each item. **List items are summary + `nutrition` (no `description`)**; full fields only on product detail (`docs/09 §9.1`). |
+| GET | `/api/<slug>/v1/filters` | `EmptyInput` | Filter catalog (`product_type`, `life_stage`, `health_need`, `price`, `brand`) as `{ categories }` plus `X-Data-Version`/`ETag`/`X-Api-Version` headers. |
+| GET | `/api/<slug>/v1/products?type=...&life_stage=...&health_need=...&price=...&limit=...&offset=...` | `ProductsInput` | Product list (same filter params as search, `q` not required). Same `{ items, total, limit, offset }` shape as search, without `score`. |
+| GET | `/api/<slug>/v1/product?id=...` | *(planned, FE-P2)* | Single product detail. A missing id produces `404` from the controller. |
+| GET | `/api/<slug>/v1/compare?ids=1,2,3` | `CompareInput` | `Product` + `NutritionProfile` data for the comparison table. `check()` enforces 1–4 ids (mobile UI). Unknown ids are skipped; order is preserved. Response is a **flat** `CompareItem[]` (product fields + nested `nutrition`) matching `lib/api.ts`; the `{product, nutrition}` pairing lives in GraphQL only. |
 | POST | `/api/<slug>/v1/feedback` | `FeedbackInput` | Feedback / product suggestion. Body: `{ message, product_name? }`. Answers `202` (async JSONL sink). |
 
 > **Compare is client-side:** the comparison list lives **entirely** in `localStorage` inside the Svelte islands — the public catalog has no login, so there is no server-side identity to attach state to. The backend only provides `GET /v1/compare?ids=` to fetch table data; there are no add/remove endpoints.
@@ -159,7 +166,7 @@ Each route declares one input type. GET routes decode it from the query string; 
 > renders them. The full shape is only on `GET /v1/product`, GraphQL
 > `product(id)` and `compare`. Adding detail fields to lists later is additive.
 >
-> **No path parameters.** Identifiers travel in the query string (`?id=`, `?ids=`) rather than the path. This keeps every REST route a static path, which is what the dispatcher's route table supports.
+> **No path parameters.** Identifiers travel in the query string (`?id=`, `?ids=`) rather than the path. This keeps every REST route a static path, which is what the dispatcher's route table supports. (The one exception is the raw-Actix ingest surface, §4.3 — it does not go through the dispatcher because HMAC needs the raw body.)
 
 ### 4.2 GraphQL — data surface (read-only, minimal)
 
@@ -265,18 +272,33 @@ extend type Query {
 - Unknown screen → `null`; tenant without `ui` → `null` / `[]`. Never a 500 for composition.
 - Public build machines (Zalo/Telegram) consume `screen`/`screens` with edge Bearer/`abt_` auth; tokens are never embedded in shipped apps (`docs/10 §10`, RG3 in `plans/dot-3b-render-graphql.md`).
 
+### 4.3 Ingest — DB-truth producer surface
+
+Producer scripts (AppSheet/Apps Script) push catalog values grids through a chunked staging protocol; Rust normalizes/validates and publishes into Postgres, which is the single source of truth (`docs/08 §3.8`, `docs/09 §7.1`). The Google Sheet is only a staging view — the backend never polls it in `db` mode.
+
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| POST | `/api/<slug>/v1/ingest/batches` | HMAC | Open a staging batch (1 h TTL) → `201 {batch_id, expires_at}` |
+| PUT | `/api/<slug>/v1/ingest/batches/<id>/tabs/<tab>` | HMAC | One values-grid chunk `{chunk, values}` (header first, repeated per chunk); idempotent per chunk index |
+| POST | `/api/<slug>/v1/ingest/batches/<id>/validate` | HMAC | Normalize report `{ok, counts, errors, stale}` — publishes nothing |
+| POST | `/api/<slug>/v1/ingest/batches/<id>/publish` | HMAC | Validate + persist version/docs/meta, flip `active`, swap the RAM snapshot → `{data_version, version_id}` (`422` on critical rows) |
+| DELETE | `/api/<slug>/v1/ingest/batches/<id>` | HMAC | Abort + drop staging (`204`, idempotent) |
+
+Auth is the webhook scheme (`X-Signature: sha256=<hex>` + `X-Timestamp`, `INGEST_SECRET_<SLUG>` falling back to `REFRESH_SECRET_<SLUG>`, `_NEXT` rotation). Ingest is a raw Actix resource, not a dispatcher `Module` route, because the dispatcher never exposes the raw body/headers (`docs/03` debt note).
+
 ## 5. Data, Snapshots & operations
 
-- **`data` (crate/service):** loads data from Sheets, normalizes it, builds the **in-RAM Snapshot**, **persists it** (Postgres search store + `snapshot.json` fallback) for warm starts, and refreshes periodically. Exposes `X-Data-Version`/timestamp. The full pipeline (Sheet contract, validation, all-or-nothing, warm start, refresh) is `docs/08-data-pipeline.md`; the search index + storage design is `docs/09-search-architecture.md`.
+- **`data` (crate/service):** the DB is the source of truth — catalog rows arrive via the chunked ingest API (§4.3), Rust normalizes/validates them, publishes a versioned catalog to Postgres (`sys_catalog_version`/`doc`/`meta`) and builds the **in-RAM Snapshot** from it. Warm start: DB active version → `snapshot.json` fallback → NotReady. Sheet/CSV sources remain for dev and one-off import only; nothing polls Google in `db` mode. Exposes `X-Data-Version`/timestamp. The full pipeline (ingest contract, validation, all-or-nothing, warm start) is `docs/08-data-pipeline.md`; the search index + storage design is `docs/09-search-architecture.md`.
 - **`search` (library):** pure BM25/trie/range algorithms over a `Document` — no DB, no `async`, no tenant knowledge (`docs/09 §4`). `data` owns persistence via its store; controllers only read `runtime.snapshot()`.
 - **No `moka`** or in-process HTTP cache; nginx owns caching.
 - **`GET /healthz` (liveness):** registered by the dispatcher and also served by the internal nginx listener; it does not read tenant data.
-- **`GET /api/<slug>/v1/health` (readiness):** returns status, `X-Data-Version`, and the last refresh time. Implemented as a `TenantHealth` route; while a tenant has no bundle it returns `503` with `Retry-After`. There is no bare `GET /health`.
+- **`GET /api/<slug>/v1/health` (readiness):** returns status, `data_version`, last refresh time and `last_ingest_at` (RFC 3339 of the last ingest publish, `null` before the first). While a tenant has no snapshot it returns `503` with `Retry-After`. There is no bare `GET /health`.
 
 ## 6. Versioning & error handling
 
-- **REST:** explicit `/v1`. Breaking changes → `/v2`.
-- **GraphQL:** no path versioning; use `@deprecated` (the endpoint is internal, so Astro and the API deploy together). Render screens additionally carry `ui.version` in every response (`Screen.version`, `docs/10 §9`); breaking a screen's shape means bumping `ui.version` and keeping the old screen id until clients migrate.
+- **All tenant APIs (REST, GraphQL, ingest):** path-versioned `/api/<scope>/<version>/<feature>…`, major-only. Breaking change → bump the version and add a sibling module; the old version keeps serving until its deprecation window ends (§4 "Versioning"). The version is a compile-time constant on both sides (`api::version::V1` / `PUBLIC_API_VERSION`); there is no header negotiation.
+- **Within a version:** additive only. GraphQL schema changes are add/`@deprecated`, never rename/retype (`docs/10 §10`). Every response carries `X-Api-Version`; unknown versions answer `404`.
+- **Render screens** additionally carry `ui.version` in every response (`Screen.version`, `docs/10 §9`); breaking a screen's shape means bumping `ui.version` and keeping the old screen id until clients migrate.
 - **REST errors:** standard HTTP status + body `{ "error": string }`.
 - **GraphQL errors:** the standard `errors` array in the JSON response (HTTP 200).
 

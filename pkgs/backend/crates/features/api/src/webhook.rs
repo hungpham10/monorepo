@@ -12,12 +12,10 @@
 use std::sync::Arc;
 
 use actix_web::{HttpRequest, HttpResponse, web};
-use hmac::{Hmac, Mac};
-use sha2::Sha256;
 
 use library_restapi::Configure;
 
-type HmacSha256 = Hmac<Sha256>;
+use crate::hmac::verify_signature;
 
 #[derive(Clone)]
 struct HookState {
@@ -31,35 +29,6 @@ fn json_error(status: u16, message: &str) -> HttpResponse {
     HttpResponse::build(actix_web::http::StatusCode::from_u16(status).unwrap())
         .content_type("application/json")
         .body(serde_json::json!({ "error": message }).to_string())
-}
-
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff: u8 = 0;
-    for (x, y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
-}
-
-/// Verify `sha256=<hex>` against any of the candidate secrets.
-fn verify(secret_candidates: &[String], body: &[u8], signature: &str) -> bool {
-    let Some(hex_sig) = signature.strip_prefix("sha256=") else {
-        return false;
-    };
-    let given = hex_sig.to_ascii_lowercase();
-    for secret in secret_candidates {
-        let mut mac =
-            HmacSha256::new_from_slice(secret.as_bytes()).expect("HMAC accepts any key length");
-        mac.update(body);
-        let expected = hex::encode(mac.finalize().into_bytes());
-        if constant_time_eq(expected.as_bytes(), given.as_bytes()) {
-            return true;
-        }
-    }
-    false
 }
 
 async fn handle(req: HttpRequest, body: web::Bytes, state: web::Data<HookState>) -> HttpResponse {
@@ -93,7 +62,7 @@ async fn handle(req: HttpRequest, body: web::Bytes, state: web::Data<HookState>)
         .get("x-signature")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    if !verify(&candidates, &body, signature) {
+    if !verify_signature(&candidates, &body, signature) {
         return json_error(401, "invalid signature");
     }
 
@@ -136,26 +105,4 @@ pub fn webhook_configure(
                 .route(web::post().to(handle)),
         );
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn sign(secret: &str, body: &[u8]) -> String {
-        let mut mac = HmacSha256::new_from_slice(secret.as_bytes()).unwrap();
-        mac.update(body);
-        format!("sha256={}", hex::encode(mac.finalize().into_bytes()))
-    }
-
-    #[test]
-    fn verifies_current_and_next_secrets() {
-        let body = br#"{"ping":1}"#;
-        let candidates = vec!["s1".to_string(), "s2".to_string()];
-        assert!(verify(&candidates, body, &sign("s1", body)));
-        assert!(verify(&candidates, body, &sign("s2", body)));
-        assert!(!verify(&candidates, body, &sign("other", body)));
-        assert!(!verify(&candidates, body, "s1"));
-        assert!(!verify(&candidates, b"tampered", &sign("s1", body)));
-    }
 }

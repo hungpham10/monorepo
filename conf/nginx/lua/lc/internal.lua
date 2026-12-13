@@ -77,7 +77,7 @@ local function ip_allowed(remote, allowlist)
     return false
 end
 
--- Called from access_by_lua_block for /api/<slug>/graphql.
+-- Called from access_by_lua_block for /api/<slug>/v<N>/graphql.
 -- Non-allowlisted callers get 404 (not 403) so the endpoint stays hidden.
 function _M.graphql_gate()
     local allowlist = os.getenv("INTERNAL_GRAPHQL_ALLOW_CIDRS")

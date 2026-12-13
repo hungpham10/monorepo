@@ -2,7 +2,7 @@
 
 CR: biến GraphQL từ "data cho SSR" thành **một bề mặt duy nhất cho mọi thông tin render** — màn hình nào, component cụ thể nào, props cuối cùng (nội dung + style + layout). Contract đầy đủ ở `docs/10-render-graphql.md`; task ID khớp heading của doc đó.
 
-> **Quan hệ với các đợt:** RG0–RG2 thuộc Đợt 3 (không cần exporter, chạy trên bundle hand-authored). RG3 phụ thuộc Đợt 5 (edge). RG4 phụ thuộc Đợt 4 Track B (exporter/admin). M1.4 trong `dot-3` vẫn là **data GraphQL** (`products`/`product`/`filters`/`siteInfo`); đợt này thêm **render GraphQL** (`screen`/`screenByPath`/`section`) trên cùng endpoint `/api/<slug>/graphql`.
+> **Quan hệ với các đợt:** RG0–RG2 thuộc Đợt 3 (không cần exporter, chạy trên bundle hand-authored). RG3 phụ thuộc Đợt 5 (edge). RG4 phụ thuộc Đợt 4 Track B (exporter/admin). M1.4 trong `dot-3` vẫn là **data GraphQL** (`products`/`product`/`filters`/`siteInfo`); đợt này thêm **render GraphQL** (`screen`/`screenByPath`/`section`) trên cùng endpoint `/api/<slug>/v1/graphql`.
 
 ## Thứ tự
 
@@ -95,7 +95,7 @@ pkgs/backend/crates/features/api/src/modules.rs        # mount route
 3. `GraphqlRequest { query, variables?, operation_name? }` implement `Input` + `check()`; lỗi GraphQL vẫn HTTP 200 + `errors`.
 4. `TenantRuntime::new(cfg, ui: Option<Arc<UiDoc>>)` + `ui()`; `runtimes_from_bundle` truyền `tenant.ui.clone()`. UI là static-per-bundle-load, không nằm trong `RwLock` của Snapshot.
 5. Resolver `screen`: load `ui`, resolve `screen.data` từ Snapshot (áp `params` cho `products`/`filters`), áp `bindings` vào `content`, merge token theo thứ tự `component default < tenant theme < screen < section`, làm URL ảnh tuyệt đối từ filemap. Section thiếu data/binding lỗi → bỏ khỏi response (log 1 dòng). Screen không tồn tại → `null`; tenant không `ui` → `null`/`[]`.
-6. Mount `POST /api/<slug>/graphql` trong `tenant_module` (`Route::new(..., "GraphqlRequest", POST)`), context = snapshot + ui của đúng tenant module. Giữ `graphql_gate()` hiện tại cho tới RG3.
+6. Mount `POST /api/<slug>/v1/graphql` trong `tenant_module` (`Route::new(..., "GraphqlRequest", POST)`), context = snapshot + ui của đúng tenant module. Giữ `graphql_gate()` hiện tại cho tới RG3.
 7. Introspection bật ở dev, tắt ở prod (`GRAPHQL_INTROSPECTION`).
 
 **Done:** `screen(id:"home")` trả đúng 3 section với `screenId`/`component`/`props {content,style,layout}`; token merge đúng thứ tự; tenant không `ui` không panic.
@@ -104,7 +104,7 @@ pkgs/backend/crates/features/api/src/modules.rs        # mount route
 
 ```bash
 cargo test -p graphql -p data -p api
-curl -s -X POST http://127.0.0.1:8080/api/petverse/graphql -d '{"query":"{ screen(id:\"home\") { id sections { id component props } } }"}'
+curl -s -X POST http://127.0.0.1:8080/api/petverse/v1/graphql -d '{"query":"{ screen(id:\"home\") { id sections { id component props } } }"}'
 ```
 
 ---
@@ -202,7 +202,7 @@ pkgs/backend/crates/features/graphql/src/query.rs  # buildManifest query
 ```bash
 cargo test -p graphql -p api -p token
 nginx -t
-curl -s http://127.0.0.1:8080/api/petverse/graphql -d '{"query":"{ screens { id route version } }"}'   # external không token → 401
+curl -s http://127.0.0.1:8080/api/petverse/v1/graphql -d '{"query":"{ screens { id route version } }"}'   # external không token → 401
 ```
 
 ---

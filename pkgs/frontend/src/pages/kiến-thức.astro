@@ -3,6 +3,7 @@ import '../styles/global.css';
 import Header from '../components/Header.astro';
 import ThemeVars from '../components/ThemeVars.astro';
 import Footer from '../components/Footer.astro';
+import { tenantApiBase } from '../lib/api';
 import type { SiteConfig } from '../env.d.ts';
 
 // Site theo Host (middleware); slug quyết định tenant cho API/GraphQL.
@@ -15,7 +16,7 @@ const site = Astro.locals.site as SiteConfig | null;
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <ThemeVars site={site} />
     <title>Kiến thức | {site?.brand ?? 'Lazy Cat Petverse'}</title>
-    <meta name="lc-api-base" content={site ? `/api/${site.slug}/v1` : ''} />
+    <meta name="lc-api-base" content={site ? tenantApiBase(site.slug) : ''} />
   </head>
   <body class="bg-background text-text">
     <Header site={site} />

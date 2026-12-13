@@ -35,11 +35,14 @@ impl Input for GraphqlRequest {
 }
 
 /// Serializes as the raw GraphQL response value; carries `X-Data-Version` /
-/// `ETag` headers when a snapshot version is known (M2.2).
+/// `ETag` headers when a snapshot version is known (M2.2), plus
+/// `X-Api-Version` when the caller supplies one (path versioning,
+/// `docs/architecture.md §4`).
 #[derive(Debug)]
 pub struct GraphqlOutput {
     pub value: Value,
     pub data_version: Option<String>,
+    pub api_version: Option<String>,
 }
 
 impl Serialize for GraphqlOutput {
@@ -55,24 +58,30 @@ impl Output for GraphqlOutput {
         actix_web::http::header::HeaderName,
         actix_web::http::header::HeaderValue,
     )> {
-        match &self.data_version {
-            Some(v) => vec![
-                (
-                    actix_web::http::header::HeaderName::from_static("cache-control"),
-                    actix_web::http::header::HeaderValue::from_static("no-store"),
-                ),
-                (
-                    actix_web::http::header::HeaderName::from_static("x-data-version"),
-                    actix_web::http::header::HeaderValue::from_str(v)
-                        .unwrap_or(actix_web::http::header::HeaderValue::from_static("")),
-                ),
-                (
-                    actix_web::http::header::HeaderName::from_static("etag"),
-                    actix_web::http::header::HeaderValue::from_str(&format!("\"{v}\""))
-                        .unwrap_or(actix_web::http::header::HeaderValue::from_static("")),
-                ),
-            ],
-            None => Vec::new(),
+        let mut headers = Vec::new();
+        if let Some(v) = &self.data_version {
+            headers.push((
+                actix_web::http::header::HeaderName::from_static("cache-control"),
+                actix_web::http::header::HeaderValue::from_static("no-store"),
+            ));
+            headers.push((
+                actix_web::http::header::HeaderName::from_static("x-data-version"),
+                actix_web::http::header::HeaderValue::from_str(v)
+                    .unwrap_or(actix_web::http::header::HeaderValue::from_static("")),
+            ));
+            headers.push((
+                actix_web::http::header::HeaderName::from_static("etag"),
+                actix_web::http::header::HeaderValue::from_str(&format!("\"{v}\""))
+                    .unwrap_or(actix_web::http::header::HeaderValue::from_static("")),
+            ));
         }
+        if let Some(v) = &self.api_version {
+            headers.push((
+                actix_web::http::header::HeaderName::from_static("x-api-version"),
+                actix_web::http::header::HeaderValue::from_str(v)
+                    .unwrap_or(actix_web::http::header::HeaderValue::from_static("")),
+            ));
+        }
+        headers
     }
 }

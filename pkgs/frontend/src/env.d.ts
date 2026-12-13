@@ -2,6 +2,7 @@
 
 interface ImportMetaEnv {
   readonly PUBLIC_API_BASE_URL?: string;    // để trống: same-origin, nginx proxy /api/<slug>/v1/* lên backend
+  readonly PUBLIC_API_VERSION?: string;     // version segment của tenant API (mặc định 'v1', phải khớp backend API_VERSION)
   readonly INTERNAL_GRAPHQL_URL?: string;   // base-only (không chứa slug), ví dụ http://127.0.0.1:80
   readonly PUBLIC_USE_MOCK?: string;
   readonly BUNDLE_FILE?: string;            // đường dẫn bundle.json (backend sinh; registry.ts đọc bằng fs lúc chạy)

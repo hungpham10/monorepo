@@ -4,6 +4,7 @@
 //! then `null` (page renders its static markup).
 
 import { getBundle } from '../registry';
+import { graphqlUrl } from '../../lib/api';
 import { screenFromBundleStored } from './mergeProps';
 import type { ResolvedScreen, ScreenParams } from './types';
 
@@ -62,7 +63,7 @@ export async function fetchScreen(
       typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
         ? (AbortSignal as { timeout: (ms: number) => AbortSignal }).timeout(1500)
         : undefined;
-    const res = await fetch(`${GRAPHQL_BASE}/api/${slug}/graphql`, {
+    const res = await fetch(`${GRAPHQL_BASE}${graphqlUrl(slug)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

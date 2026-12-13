@@ -200,9 +200,16 @@ Registered components:
 ## 4. GraphQL schema (render surface)
 
 The render surface lives on the **same endpoint** as the data GraphQL
-(`POST /api/<slug>/graphql`, see `docs/architecture.md §4.2`). Both surfaces
+(`POST /api/<slug>/v1/graphql`, see `docs/architecture.md §4.2`). Both surfaces
 are query-only; there is no `Mutation`. All object types use
 `#[Object(rename_fields = "camelCase")]`.
+
+> **Versioning.** The endpoint is path-versioned like every tenant API
+> (`/api/<scope>/<version>/<feature>`, `docs/architecture.md §4`). Within one
+> version the schema evolves **additively only**: new fields/types are fine;
+> renames, removals and type changes require `@deprecated` migration or a new
+> API version. (Unversioned `/api/<slug>/graphql` answered `308` to `v1` for
+> one release after the 2026-12-13 cut-over, then removed.)
 
 ```graphql
 scalar JSON
@@ -450,7 +457,7 @@ Availability must not depend on a single hop. Per screen request, in order:
 
 ## 10. Public surface (build machines)
 
-The same `/api/<slug>/graphql` endpoint serves two callers, split at the
+The same `/api/<slug>/v1/graphql` endpoint serves two callers, split at the
 edge (`docs/04-nginx-and-oidc.md §5`):
 
 | Caller | Path to GraphQL | Auth |

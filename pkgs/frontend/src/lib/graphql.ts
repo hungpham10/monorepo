@@ -1,4 +1,5 @@
 import { products, filters } from './mocks';
+import { graphqlUrl } from './api';
 
 // GraphQL chỉ phục vụ Astro SSR → gọi thẳng backend trong cùng image (bỏ qua nginx).
 // BASE_URL là base-only (không chứa slug); slug suy ra từ Astro.locals.site lúc SSR.
@@ -148,7 +149,7 @@ export async function graphqlFetch(
     throw new Error('graphqlFetch: thiếu ctx.slug (Astro.locals.site chưa được truyền)');
   }
   const slug = ctx.slug;
-  const res = await fetch(`${GRAPHQL_BASE}/api/${slug}/graphql`, {
+  const res = await fetch(`${GRAPHQL_BASE}${graphqlUrl(slug)}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

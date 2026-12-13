@@ -19,6 +19,8 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["sync", "time", "rt", "macros"] }
 async-trait = { workspace = true }
+sea-orm = { workspace = true }
+rand = { version = "0.8", features = ["getrandom"] }
 csv = { workspace = true }
 reqwest = { workspace = true }
 jsonwebtoken = { workspace = true }

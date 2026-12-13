@@ -80,6 +80,24 @@ Rules:
 - Duplicate `(method, full_path)` inside one instance is a validation and
   build error.
 
+## API versioning in assembled paths
+
+Assembled routes follow the platform-wide path scheme
+`/api/<scope>/<version>/<feature>…` (`scope` = tenant slug or a reserved
+scope such as `admin`; `version` is major-only — `docs/architecture.md §4`).
+In assembly terms that means `system.prefix = /api/${slug}` (or the reserved
+scope) and each route path starting with the version segment (`/v1/health`).
+Serving `v2` later = a second module (or a versioned sibling route set) next
+to `v1`; the composer merges them, the old version keeps answering until its
+deprecation window ends (`Deprecation`/`Sunset`/`Link` headers).
+
+One registry rule matters for multi-version assembly: input/handler names
+are **process-global** (`#[library_typetag::register(name = …)]`), not
+per-version. Reusing an identical input shape across versions reuses the
+name; a *different* shape for `v2` must register a new name
+(e.g. `ProductsInputV2`). Route `input:` strings must match the registered
+name exactly.
+
 ## Validation
 
 `validate()` reports every problem in one pass as

@@ -1,18 +1,22 @@
-# Data pipeline: Sheet → Snapshot → API
+# Data pipeline: ingest → DB → Snapshot → API
 
 ## 1. Purpose
 
-The public catalog is **data from Google Sheets**, loaded into an **in-RAM Snapshot** per tenant.
-Requests never query the DB or the Sheet; the `data` crate owns refresh, persistence for warm
-starts, and the per-tenant runtime handle. Rate of change is the Sheet editor's pace, not a
-request pattern.
+The **DB is the source of truth** for the public catalog (`docs/09 §7.1`, decision B-lite,
+2026-12-13). A producer script (AppSheet/Apps Script) pushes values grids through the chunked
+ingest API (§3.8); Rust normalizes/validates and publishes a version into Postgres, from which
+an **in-RAM Snapshot** per tenant is built. Requests never query the DB or the Sheet; the
+`data` crate owns ingest persistence, warm starts, the Sheet/CSV refresh path (dev + one-off
+import only), and the per-tenant runtime handle. The Google Sheet is only a staging view —
+in `db` mode nothing polls it.
 
 ```text
-Google Sheet (or CSV) ──normalize+validate──▶ Snapshot (immutable, Arc)
-                                                  │  ├── persisted: Postgres store + snapshot.json (warm start)
-                                                  │  ├── REST /v1/*       (islands)
-                                                  │  └── GraphQL /graphql (Astro SSR)
-webhook POST /api/webhook/<slug> ──HMAC──▶ refresh (shared mutex)
+producer script ──chunked ingest (HMAC)──▶ staging ──validate+publish──▶ Postgres (source of truth)
+Sheet/CSV (dev/import) ────────────────normalize+validate──▶ Snapshot (immutable, Arc)
+                                                  │  ├── persisted: Postgres active version + snapshot.json (warm start)
+                                                  │  ├── REST /api/<slug>/v<N>/*      (islands)
+                                                  │  └── GraphQL /api/<slug>/v<N>/graphql (Astro SSR)
+webhook POST /api/webhook/<slug> ──HMAC──▶ refresh (shared mutex; google/csv modes only)
 ```
 
 DECISIONS (dot-3): `sheet_id` from env `SHEET_ID_<SLUG_UPPER>` (Q1); `snapshot.json`, not
@@ -29,33 +33,42 @@ Relates to: `docs/06-tenant-bundle.md §8` (warm start), `docs/architecture.md �
 |---|---|---|---|
 | `DATA_DIR` | ✔ (fail fast) | — | Runtime directory; must be creatable and writable |
 | `BUNDLE_FILE` | in practice | `/var/lib/lazycat/bundle.json` | Missing/invalid → degraded: listener up, `/healthz` 200, no tenant routes |
-| `SHEET_SOURCE` | | `google` | `google` \| `csv` (dev/test/smoke) |
+| `SHEET_SOURCE` | | `google` | `google` \| `csv` (dev/test/smoke) \| `db` (production: DB-truth ingest, no polling) |
 | `SHEET_ID_<SLUG_UPPER>` | when `SHEET_SOURCE=google` | — | e.g. `SHEET_ID_PETVERSE`; `-` in slug → `_` |
 | `SHEETS_DIR` | when `SHEET_SOURCE=csv` | `$DATA_DIR/sheets/<slug>` | Holds `products.csv`, … |
 | `GOOGLE_SA_JSON_PATH` | when `SHEET_SOURCE=google` | — | Service-account JSON, `spreadsheets.readonly` scope |
-| `REFRESH_INTERVAL` | | `15m` | `Ns`/`Nm`/`Nh`, minimum 60 s |
+| `DATABASE_URL` | when `SHEET_SOURCE=db` | — | Postgres DSN for the catalog store; unset/unreachable → snapshot.json-only degraded mode, ingest routes unmounted |
+| `INGEST_SECRET_<SLUG_UPPER>` / `_NEXT` | when ingest enabled | `REFRESH_SECRET_<SLUG_UPPER>` | HMAC secret for the ingest API; falls back to the refresh secret when unset; `_NEXT` for rotation |
+| `REFRESH_INTERVAL` | | `15m` | `Ns`/`Nm`/`Nh`, minimum 60 s (google/csv modes only) |
 | `REFRESH_SECRET_<SLUG_UPPER>` / `_NEXT` | when webhook enabled | — | HMAC secret; `_NEXT` for rotation |
 | `GRAPHQL_INTROSPECTION` | | `false` | `true` in dev only |
 | `RUST_LOG` | | `info` | |
 
 **Fail fast:** unusable `DATA_DIR` → non-zero exit (operator error, do not self-heal).
-**Degraded (never crash-loop):** missing/invalid bundle, missing `SHEET_ID_*`, missing SA JSON.
-The image must boot before the integrator finishes wiring secrets.
+**Degraded (never crash-loop):** missing/invalid bundle, missing `SHEET_ID_*`, missing SA JSON,
+missing/unreachable `DATABASE_URL` (snapshot.json-only mode). The image must boot before the
+integrator finishes wiring secrets.
 
 ### Startup sequence
 
 ```text
 main()
  ├─ DataConfig::from_env()                       # fail fast: DATA_DIR
+ ├─ catalog store = DATABASE_URL ? PgCatalogStore::connect : None   # degraded on failure
  ├─ data::load_bundle(BUNDLE_FILE)
  │    ├─ Ok(bundle)  → runtimes = runtimes_from_bundle(bundle)
  │    └─ Err(e)      → log, runtimes = []        # degraded, listener still starts
  ├─ for runtime in runtimes:
- │    ├─ warm_start(runtime)                     # DB → snapshot.json → publish Ready
- │    ├─ spawn refresh_loop(runtime, cfg)
+ │    ├─ warm_start(runtime, store)              # DB active → snapshot.json → Ready (§4.4)
+ │    ├─ google/csv only: boot refresh + refresh_loop + webhook
+ │    ├─ store present: configures.push(ingest_configure(slug, runtime, store, cfg))
  │    └─ configures.push(tenant_module(slug, runtime, cfg))
  └─ serve_all(listeners, state)
 ```
+
+In `db` mode there is no source to pull: no boot refresh, no refresh loop, no webhook — the
+tenant becomes Ready from the DB active version (or the file fallback) and advances only by
+ingest publish (§3.8).
 
 - `tenant_module` is built per bundle slug even before any snapshot loads (routes exist →
   `/health` 503 + `Retry-After: 5`; REST/GraphQL 503).
@@ -64,8 +77,10 @@ main()
 
 ## 3. Sheet contract
 
-One Google Sheet per tenant. Tabs are fixed and lowercase: `products`, `nutrition`,
-`filters`, `navigation`, `site`.
+One tab set per tenant. Tabs are fixed and lowercase: `products`, `nutrition`,
+`filters`, `navigation`, `site`. In production the tab set arrives as values grids over the
+ingest API (§3.8) — the contract below (headers, columns, normalization, validation) is
+identical for every source; only the transport differs (§3.8.1).
 
 Common rules:
 
@@ -213,13 +228,78 @@ and the refresh still publishes with `stale: true`.
 Fixtures live in `crates/features/data/tests/fixtures/sheets/{good,bad,partial}/`; the
 `partial` fixture (good `products`, broken `filters`) must publish with stale filters.
 
+### 3.8 Ingest contract (DB-truth producer API)
+
+Production data flow (`SHEET_SOURCE=db`): the Google Sheet is a staging view only. A producer
+script (AppSheet/Apps Script) pushes each tab as values grids through a chunked staging
+protocol; Rust reuses the exact §3 normalize/validate path, so a pushed grid and a Sheet tab
+can never diverge. Validation lives in Rust only — the script never writes SQL.
+
+#### 3.8.1 Protocol
+
+| Step | Call | Body → Response |
+|---|---|---|
+| 1. Open | `POST /api/<slug>/v1/ingest/batches` | `{source_label?}` → `201 {batch_id, expires_at}` (1 h TTL; expired batches of the tenant are GC'd opportunistically) |
+| 2. Push | `PUT /api/<slug>/v1/ingest/batches/<id>/tabs/<tab>` | `{chunk: <int>, values: [[…], …]}` → `200 {tab, chunk, rows}`; `values[0]` is the header row and is repeated in **every** chunk |
+| 3. Validate | `POST /api/<slug>/v1/ingest/batches/<id>/validate` | → `200 {ok, counts, errors, stale}` — the §3.7 report shape; publishes nothing |
+| 4. Publish | `POST /api/<slug>/v1/ingest/batches/<id>/publish` | → `200 {data_version, version_id}`; `422` + report when critical rows reject |
+| 5. Abort | `DELETE /api/<slug>/v1/ingest/batches/<id>` | → `204` (idempotent) |
+
+- **Chunk rules:** the first chunk of a tab fixes its header; later chunks must repeat the
+  identical normalized header, else `400 header mismatch`. Chunk indexes are client-assigned
+  from `0`; re-pushing the same index with identical content is a no-op success (safe Apps
+  Script retry), different content → `409`. Single-request body cap 16 MB (nginx
+  `client_max_body_size` mirrors it; payload limit enforced in the handler too).
+- **Auth:** every call carries `X-Signature: sha256=<hex>` + `X-Timestamp: <unix>` over the raw
+  body (same scheme as the webhook, §4.5): `INGEST_SECRET_<SLUG>` (`_NEXT` rotation), falling
+  back to `REFRESH_SECRET_<SLUG>` when unset. Skew > 300 s or bad signature → `401`; no secret
+  configured → `503`. Body/secret are never logged. nginx adds the `ingest` rate zone
+  (30 r/m) in front (`docs/04`).
+- **Staging storage:** `sys_catalog_batch` + `sys_catalog_batch_row` hold the raw values grids
+  exactly as pushed (`docs/05 §3.16–3.17`); the published tab payloads land in
+  `sys_catalog_meta` (`docs/05 §3.18`). `validate` normalizes from staging; `publish`
+  re-normalizes (no cached verdict can go stale) and, on success, consumes the batch inside
+  the publish transaction — staging is never partially published.
+
+#### 3.8.2 Publish semantics
+
+Publish runs the identical gate as a Sheet refresh (`build_snapshot`, §4.5): critical sheets
+(`products`/`nutrition`) reject the whole publish (`422`, previous active version untouched);
+optional sheets with errors keep the previous values and publish with `stale: true`. On
+success, one transaction under `pg_advisory_xact_lock(tenant_id)`:
+
+```text
+INSERT sys_catalog_version (data_version = §4.3 content hash)   -- idempotent on conflict
+  └─ new:     INSERT sys_catalog_doc (payload = catalog::Product) + sys_catalog_meta (filters|navigation|site)
+UPDATE previous active → NULL;  UPDATE new version → active = 1
+DELETE staging batch (cascade)
+```
+
+The RAM snapshot swaps only **after** the DB commit (`save_snapshot` best-effort afterwards —
+the file is a boot fallback, never the truth), and `report.json` + `last_ingest_at` (§4.6)
+are updated. Publishing identical content resolves to the existing version row (same
+`version_id`) — retries are safe end to end. Rollback = flip `active` back to a previous
+version and restart/warm-start (no admin UI yet).
+
+#### 3.8.3 Store abstraction
+
+`data::CatalogStore` (`create_batch` / `append_chunk` / `load_batch` / `mark_validated` /
+`publish_batch` / `abort_batch` / `load_active` / `gc_expired`) has two implementations:
+`PgCatalogStore` (raw SQL over sea-orm; JSON bound as text + `::jsonb`/`::text` casts) and
+`MemoryCatalogStore` (identical semantics in RAM, for tests). The public listener never
+blocks on the DB: with no store configured the ingest surface is simply not mounted and the
+tenant runs snapshot.json-only. `avg_doc_len`/`index_format`/`search_text` stay `0`/empty
+until the search index lands (M1.5b, `docs/09`); `price_value` is likewise deferred.
+
+Smoke: `scripts/smoke-ingest.sh` (requires `DATABASE_URL` with §7.2 DDL applied).
+
 ## 4. Snapshot, persistence, warm start, refresh
 
 ### 4.1 `Snapshot` (immutable)
 
 ```rust
 pub struct Snapshot {
-    pub data_version: String,              // "<unix_ms>-<sha8>"
+    pub data_version: String,              // SHA-256 hex content hash (§4.3)
     pub generated_at: DateTime<Utc>,
     pub products: Vec<Product>,            // stable order, sorted by `id`
     pub by_id: HashMap<String, usize>,     // derived, rebuilt on load
@@ -231,9 +311,9 @@ pub struct Snapshot {
 ```
 
 `Snapshot` has no locks; it is swapped as one `Arc` (invariant below). `by_id` and `search`
-are derived and are rebuilt on load instead of persisted. The `search` index is persisted
-to Postgres by the `data` store (`docs/09-search-architecture.md §7`) and reconstructed at
-boot; `snapshot.json` (§4.4) stays the offline fallback when the DB is unavailable.
+are derived and are rebuilt on load instead of persisted. The published catalog itself lives
+in Postgres (§3.8.2) and is rebuilt at boot; `snapshot.json` (§4.4) stays the offline fallback
+when the DB is unavailable.
 
 ### 4.2 `TenantRuntime`
 
@@ -250,28 +330,34 @@ pub struct TenantRuntime {
 struct RuntimeState {
     snapshot: Option<Arc<Snapshot>>,
     last_refresh: Option<DateTime<Utc>>,
+    last_ingest_at: Option<DateTime<Utc>>,   // last ingest publish (§3.8); None until first
     last_error: Option<String>,
 }
 ```
 
 - `snapshot()` takes a read lock and clones the `Arc` (no data copy on the request path).
-- `status()` → `Ready { data_version, last_refresh }` iff a snapshot was ever published
-  (an empty catalog still counts as Ready); otherwise `NotReady`.
-- `publish(snapshot)` swaps `snapshot`, bumps nothing else, sets `last_refresh = now` under
-  one write lock. Readers see either the old or the new snapshot, never a mix.
+- `status()` → `Ready { data_version, last_refresh, last_ingest_at }` iff a snapshot was ever
+  published (an empty catalog still counts as Ready); otherwise `NotReady`.
+- `publish(snapshot)` swaps `snapshot`, sets `last_refresh = now` under one write lock.
+  Readers see either the old or the new snapshot, never a mix.
+- `publish_at(snapshot, refreshed_at, ingested_at)` is the explicit-timestamp variant used by
+  DB warm start and ingest publish (the DB row's `generated_at` becomes both timestamps).
 - `record_error(msg)` sets `last_error` only; it never drops the snapshot.
 
 ### 4.3 `data_version`
 
 ```text
-data_version = format!("{}-{}", now_millis, sha8)
-sha8 = hex(sha256(canonical_json({products, filters, navigation, site_info})))[0..8]
+data_version = hex(sha256(canonical_json({products, filters, navigation, site_info})))
 ```
 
-`canonical_json`: sorted keys, products sorted by `id`, stable number formatting.
+Full 64-char SHA-256 hex, **no timestamp prefix**. `canonical_json`: sorted keys, products
+sorted by `id`, stable number formatting.
 
-- **If `sha8` is unchanged, keep the previous `data_version`** (only `last_refresh` moves).
-  Unchanged data must not change `ETag`, or every 15-minute refresh busts the client cache.
+- **Pure content hash:** identical content always yields the identical `data_version`, so
+  unchanged data never changes `ETag`/`X-Data-Version` — and the publish constraint
+  `UNIQUE(tenant_id, data_version)` deduplicates re-publishes (§3.8.2). (The pre-DB-truth
+  format was `<unix_millis>-<sha8>`; old `snapshot.json` files still load, and the first
+  refresh/publish after upgrade mints a hash version.)
 - `data_version` is the single source for `X-Data-Version` and `ETag`
   (`docs/architecture.md §3.3`, §4).
 
@@ -282,7 +368,7 @@ sha8 = hex(sha256(canonical_json({products, filters, navigation, site_info})))[0
 ```json
 {
   "format": 1,
-  "data_version": "1765332000000-7f3a91c2",
+  "data_version": "7f3a91c2…(64 hex chars)",
   "generated_at": "2026-12-11T03:00:00Z",
   "products": [ ],
   "filters": [ ],
@@ -294,12 +380,13 @@ sha8 = hex(sha256(canonical_json({products, filters, navigation, site_info})))[0
 - `format` increments on shape change; an unknown format is discarded → `NotReady`.
 - **Atomic write:** `snapshot.json.tmp` → write → `fsync(file)` → `rename` → `fsync(dir)`.
 - **Retention 2:** before the rename, `snapshot.json` moves to `snapshot.prev.json`.
-- **Warm start order** (`docs/09-search-architecture.md §8.1`): **1. DB** — load the active
-  `sys_catalog_version` + docs + terms, verify invariants, build `Index` → `Ready`
-  (`source=db`). **2. `snapshot.json`** — parse + format match → tokenize → build index →
-  `Ready` (`source=file`). **3. Neither** — `NotReady`, background refresh replaces it.
-  A corrupt file (or a version failing invariants) logs a warning and falls through; no
-  panic, no delete. Log: `warm start slug=… source=db|file version=… docs=… terms=… ms=…`.
+- **Warm start order**: **1. DB** — load the active `sys_catalog_version` + docs + meta
+  (`load_active`), rebuild the Snapshot → `Ready` (`source=db`; `last_ingest_at` =
+  `generated_at`). **2. `snapshot.json`** — parse + format match → `Ready` (`source=file`).
+  **3. Neither** — `NotReady`; google/csv modes replace it via the boot refresh, `db` mode
+  stays `NotReady` until the first ingest publish. A corrupt file, a DB error, or a payload
+  failing to deserialize logs a warning and falls through to the next source; no panic, no
+  delete. Log: `warm start slug=… source=db|file version=… docs=…`.
 
 ### 4.4b UI document in the runtime
 
@@ -318,7 +405,11 @@ Snapshot and does not flow through this pipeline:
   An invalid document aborts the export; the previous bundle (and therefore
   the previous `ui`) stays active.
 
-### 4.5 Refresh loop
+### 4.5 Refresh loop (google/csv modes)
+
+The loop and the boot refresh exist only when a pull `Source` is configured. In `db` mode
+the Snapshot advances exclusively through ingest publish (§3.8.2), which shares the same
+gate (`build_snapshot`) and the same refresh mutex. The Sheet/CSV path:
 
 ```text
 tick every REFRESH_INTERVAL
@@ -326,23 +417,19 @@ tick every REFRESH_INTERVAL
   └─ refresh_once():
        ├─ source.fetch()                    # Google Sheets or CSV
        ├─ normalize + validate + report      # §3
-       ├─ build Snapshot (sorted products, by_id, search index)
-       ├─ content changed? (sha8 differs, §4.3)
-       │    ├─ NO  → publish is a no-op; no DB write, ETag unchanged
-       │    └─ YES → store.publish() ONE transaction (docs/09 §8.2):
-       │              INSERT version → bulk docs/terms → flip active → GC (keep 2)
-       ├─ publish(Arc<Snapshot>)             # after DB commit; readers never wait on IO
-       ├─ persist(snapshot.json)             # after publish; readers never wait on IO
-       └─ write report.json                  # adds "storage": "ok" | "degraded"
+       ├─ build_snapshot()                   # §3.7 gate: critical reject or stale fallback
+       ├─ persist(snapshot.json)             # atomic, retention 2 (§4.4)
+       ├─ publish(Arc<Snapshot>)             # readers never wait on IO
+       └─ write report.json
 ```
 
-- DB down at refresh: still publish RAM + write `snapshot.json`, set
-  `report.storage = "degraded"`, retry next tick. Content is never rolled back
-  (`docs/09-search-architecture.md §8.2, §10`).
-
+- Content-hash equality (§4.3) keeps `data_version`/`ETag` stable across unchanged ticks;
+  the RAM snapshot is republished either way (the DB publish path is ingest-only today —
+  `store.publish` from this loop returns with M1.5b, `docs/09 §8.2`).
 - First refresh (no snapshot) starts immediately at boot, not at the first tick.
 - The webhook (`POST /api/webhook/<slug>`, HMAC-SHA256 `X-Signature` + `X-Timestamp`,
   300 s skew, `_NEXT` rotation) shares the same mutex and returns `202` before refreshing.
+  It is **not registered in `db` mode** — ingest publish supersedes it there.
 - Any failure keeps the previous Snapshot, records `last_error`, and still writes
   `report.json` with `ok: false`. Source timeout 30 s; retry twice with 500 ms/2 s backoff
   on network/5xx only.
@@ -352,7 +439,7 @@ tick every REFRESH_INTERVAL
 | State | `GET /api/<slug>/v1/health` | Body |
 |---|---|---|
 | never published | `503` + `Retry-After: 5` | `{"error":"snapshot not ready"}` |
-| published | `200` | `{"status":"ok","data_version":"…","last_refresh":"…"}` |
+| published | `200` | `{"status":"ok","data_version":"…","last_refresh":"…","last_ingest_at":"…"}` (`last_ingest_at` is `null` until the first ingest publish) |
 
 `/healthz` (liveness) stays independent and always answers (see `docs/architecture.md §5`).
 REST/GraphQL while `NotReady` answer `503` + `Retry-After: 5`.
@@ -373,6 +460,11 @@ REST/GraphQL while `NotReady` answer `503` + `Retry-After: 5`.
 | DB version invariant fail | skipped → file fallback, no panic |
 | tick while a refresh runs | skipped (no overlap) |
 | read while publishing | old or new snapshot, never a mix |
+| ingest happy path (`store` memory + PG) | create → chunks → validate → publish → `/health` shows `last_ingest_at`, `/v1/products` serves pushed rows |
+| ingest chunk retry (same index+content) | `200`, no duplicate rows; different content → `409`; header drift → `400` |
+| ingest publish, critical rows | `422` + report; previous active version untouched |
+| ingest publish twice, same content | same `version_id`/`data_version` (content-hash idempotent) |
+| unsigned / stale-timestamp ingest | `401`; no secret configured → `503` |
 
 ## 5. Operations
 

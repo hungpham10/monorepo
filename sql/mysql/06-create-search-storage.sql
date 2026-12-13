@@ -7,7 +7,7 @@
 CREATE TABLE IF NOT EXISTS `sys_catalog_version` (
     `id`            BIGINT PRIMARY KEY AUTO_INCREMENT,
     `tenant_id`     BIGINT NOT NULL,
-    `data_version`  VARCHAR(64) NOT NULL,          -- "<unix_ms>-<sha8>" (docs/08 §4.3)
+    `data_version`  VARCHAR(64) NOT NULL,          -- SHA-256 hex content hash (docs/08 §4.3)
     `generated_at`  TIMESTAMP NOT NULL,
     `doc_count`     INT NOT NULL,
     `avg_doc_len`   DOUBLE NOT NULL,
@@ -49,3 +49,40 @@ CREATE TABLE IF NOT EXISTS `sys_search_term` (
 
 -- No updated_at trigger needed: rows are insert-once per version (never updated
 -- in place), except the active flag flip on sys_catalog_version.
+
+-- 3.16 sys_catalog_batch — chunked ingest staging header (docs/08 §3.8).
+CREATE TABLE IF NOT EXISTS `sys_catalog_batch` (
+    `id`           BIGINT PRIMARY KEY AUTO_INCREMENT,
+    `tenant_id`    BIGINT NOT NULL,
+    `batch_token`  VARCHAR(64) NOT NULL,
+    `status`       VARCHAR(16) NOT NULL DEFAULT 'staging',  -- staging|validated|published|aborted
+    `source_label` VARCHAR(64),
+    `expires_at`   TIMESTAMP NOT NULL,
+    `created_at`   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    UNIQUE KEY `uk_cat_batch_token` (`batch_token`)
+);
+
+-- 3.17 sys_catalog_batch_row — raw values-grid rows exactly as pushed.
+CREATE TABLE IF NOT EXISTS `sys_catalog_batch_row` (
+    `batch_id`  BIGINT NOT NULL,
+    `tab`       VARCHAR(16) NOT NULL,              -- products|nutrition|filters|navigation|site
+    `chunk_idx` INT NOT NULL,
+    `row_idx`   INT NOT NULL,
+    `cells`     JSON NOT NULL,                     -- ["cell", ...] in header order
+
+    PRIMARY KEY (`batch_id`, `tab`, `chunk_idx`, `row_idx`),
+    CONSTRAINT `fk_cat_batch_row_batch` FOREIGN KEY (`batch_id`)
+        REFERENCES `sys_catalog_batch`(`id`) ON DELETE CASCADE
+);
+
+-- 3.18 sys_catalog_meta — non-product tab payloads per published version.
+CREATE TABLE IF NOT EXISTS `sys_catalog_meta` (
+    `version_id` BIGINT NOT NULL,
+    `kind`       VARCHAR(16) NOT NULL,             -- filters|navigation|site
+    `payload`    JSON NOT NULL,
+
+    PRIMARY KEY (`version_id`, `kind`),
+    CONSTRAINT `fk_cat_meta_version` FOREIGN KEY (`version_id`)
+        REFERENCES `sys_catalog_version`(`id`) ON DELETE CASCADE
+);
