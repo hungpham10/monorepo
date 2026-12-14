@@ -282,15 +282,14 @@ pkgs/backend/crates/features/api/src/modules.rs
 ## M1.5 — REST read-only + search
 
 > **M1.5a DONE (2026-12-13):** `GET /v1/filters`, `GET /v1/products` (lọc theo param, **không** `q`; list summary không `description`), `GET /v1/compare` (1–4 ids, giữ thứ tự, bỏ id lạ/thiếu nutrition) — đều đọc Snapshot, 503 khi chưa Ready, kèm `X-Data-Version`/`ETag`/`Cache-Control: no-store`.
-> **M1.5b DEFERRED:** crate `search` (BM25/trie/trigram), `GET /v1/search`, Postgres storage (`06-create-search-storage.sql`) — cần plan thuật toán riêng (`docs/09`); tới lúc đó SearchBox live-refetch theo `q` chưa chạy (SSR/bundle resolver vẫn lọc được).
+> **M1.5b DONE (2026-12-14):** crate `libraries/search` (BM25/prefix/AND/facets; trigram/suggest **không làm** theo D2/D3 trong `docs/09`), `GET /v1/search`, storage backfill trong TX publish (`06-create-search-storage.sql`). SearchBox live-refetch theo `q` chạy được (route đã nối FE).
 >
-> **Trạng thái thật (2026-12-14, codegraph):** phần đã có sẵn —
+> **Lịch sử trước triển khai (codegraph 2026-12-14):** phần đã có sẵn —
 > DDL `sql/{postgres,mysql}/06-create-search-storage.sql`; `data::CatalogStore` +
 > `PgCatalogStore` (`store.rs`, gồm `load_active`/`publish`); FE đã gọi
 > `/v1/search` (`lib/api.ts:198`); nginx location + `limit_req zone=search` sẵn.
-> Phần còn thiếu — crate `features/search`, field `Snapshot::search` (hiện còn
-> comment “lands in M1.5” ở `snapshot.rs`), route `/v1/search`, và DB5 backfill
-> `price_value`/`search_text`/`sys_search_term` trong TX publish (`dot-3c` DB5).
+> Phần còn thiếu lúc đó — crate search, field `Snapshot::search` (comment “lands
+> in M1.5”), route `/v1/search`, DB5 backfill (`dot-3c` DB5) — **đã làm xong** (note dưới).
 >
 > **DONE (2026-12-14):** crate `libraries/search` (pure: normalize tiếng Việt →
 > tokenize → postings + facet bitsets → BM25 k1=1.2/b=0.75×field-boost → prefix
@@ -388,17 +387,15 @@ pkgs/backend/crates/cmds/src/api/{v1,modules}.rs   (routes search/filters/produc
 
 ## M1.8 — Frontend parity (đối chiếu Figma)
 
-> **P0/P1 DONE (`b353b3e`). P2 (product detail) DEFERRED theo quyết định 2026-12-13** — phụ thuộc kiến trúc dữ liệu detail; kèm theo `/v1/product` và cột `ingredients/highlights/warnings` cũng hoãn. **P3 (desktop) DEFERRED** sau Đợt 3 như ghi chú gốc.
+> **P0/P1 DONE (`b353b3e`). P2 DONE (2026-12-14)** — backend contract đã làm (detail fields + `/v1/product`, xem note dưới); FE `ProductDetail` chạy live được ngay. **P3 (desktop) DEFERRED** sau Đợt 3 như ghi chú gốc.
 >
-> **Trạng thái thật (2026-12-14, codegraph):** FE **đã viết xong** khung detail —
+> **Lịch sử trước triển khai (codegraph 2026-12-14):** FE **đã viết xong** khung detail —
 > `pages/product/[id].astro` + `ProductDetail.svelte` (tabs Nổi bật/Thành Phần/
 > Thông tin, đọc `highlights`/`warnings`/`ingredients`/`description`, bảng DMB),
-> `fetchProduct` gọi `GET /v1/product?id=`. Thiếu ở backend: `catalog::Product`
+> `fetchProduct` gọi `GET /v1/product?id=`. Lúc đó thiếu ở backend: `catalog::Product`
 > chỉ có `description` (không 3 field detail; TS `mocks/products.ts` đã khai),
 > `data/normalize.rs` cố ý bỏ qua cột detail, **route `/v1/product` chưa tồn tại**
-> (v1 hiện chỉ health/feedback/graphql/filters/products/compare) ⇒ live 404.
-> GraphQL `product(id)` cũng mới trả `description` — chỉ cần mở rộng nếu sau này
-> bỏ CSR detail.
+> ⇒ live 404 — **đã làm xong** (note dưới).
 >
 > **DONE (2026-12-14):** backend contract đã khớp FE — `catalog::Product` thêm
 > `ingredients`/`highlights`/`warnings` (serde-default, snapshot cũ vẫn đọc được);
@@ -501,13 +498,13 @@ M1.4/M1.5 (detail + `total` + server filters).
 
 **File:** `crates/cmds/src/api/modules.rs` (Configure), `restapi` output không đổi.
 
-> **PARTIAL (2026-12-13).** `X-Data-Version` + `ETag` + `Cache-Control: no-store` đã có trên REST/GraphQL qua hook mới `Output::extra_headers()` (`library-restapi` + `module.rs` chèn header lúc build response); test assert header + đổi version. **304/`If-None-Match` DEFERRED**: dispatcher chưa đưa header cho handler nên chưa đọc được `If-None-Match` — cần mở rộng `library-restapi` (đưa request headers vào handler context).
+> **DONE (2026-12-14).** `X-Data-Version` + `ETag` + `Cache-Control: no-store` có trên REST/GraphQL qua `Output::extra_headers()`; **304 làm ở tầng dispatcher** (`module.rs` so `If-None-Match` với `ETag`, GET/HEAD → 304 không body) — không cần đưa request headers vào handler context. Test: `etag_304_and_stale_200` + smoke-dot3.
 >
-> **Trạng thái thật (2026-12-14, codegraph):** `if-none-match`/`if_none_match` = **0 symbol**
+> **Lịch sử trước triển khai (codegraph 2026-12-14):** `if-none-match`/`if_none_match` = **0 symbol**
 > toàn workspace; `library-restapi` **không có** đường nào nhận request headers
-> (không `HeaderMap`, không `req.headers`) — đây là việc chính của M2.2. Phần
-> “thêm `X-Data-Version`” ở bước 1 đã xong; chỉ còn 304 + `X-Data-Version` trên
-> `/health` ready (bước 3) cần kiểm.
+> (không `HeaderMap`, không `req.headers`) — đó là việc chính của M2.2. Phần
+> “thêm `X-Data-Version`” ở bước 1 đã xong; 304 + `X-Data-Version` trên
+> `/health` ready **đã làm xong** (note dưới).
 >
 > **DONE (2026-12-14):** 304 làm ở tầng dispatcher (`library-restapi/src/module.rs`)
 > — so `If-None-Match` (kể cả `W/` yếu, danh sách, `*`) với `ETag` output vừa tạo,

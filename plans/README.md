@@ -25,7 +25,7 @@ hiện tại và các tài liệu trong `docs/`.
 >   bằng YAML + dọn gaps + benchmark + freeze contract), Đợt 4 Track B
 >   (exporter/warm start/secrets), RG3/RG4 (dot-3b), rồi Đợt 5 → Đợt 6.
 >   (M1.5b/DB5, FE-P2, M2.2 đã DONE 2026-12-14 — xem dot-3.)
-> - **Đợt 3b (Render GraphQL):** RG0–RG2 + phần còn lại của Đợt 3 (M1.2–M1.4/M1.5a/M1.6/M1.7/M2) đã code xong 2026-12-13 (workspace test/clippy sạch, FE 135 test, smoke-dot3 ALL OK). Còn deferred: RG3/RG4, M1.5b search, FE-P2 product detail, M2.2 304 — xem `dot-3`/`dot-3b`.
+> - **Đợt 3b (Render GraphQL):** RG0–RG2 + phần còn lại của Đợt 3 (M1.2–M1.4/M1.5a/M1.6/M1.7/M2) đã code xong 2026-12-13 (workspace test/clippy sạch, FE 135 test, smoke-dot3 ALL OK). Còn deferred: RG3/RG4 (chờ Đợt 5/4); M1.5b, P2, M2.2 đã DONE 2026-12-14 — xem `dot-3`/`dot-3b`.
 > - **Đợt 3c (API versioning + DB-truth ingest):** DONE 2026-12-13 — toàn bộ API sang `/api/<scope>/<version>/<feature>` (GraphQL gồm vào), DB là nguồn sự thật qua chunked ingest API (`SHEET_SOURCE=db`), đảo D1 trong `docs/09 §7.1`. Verify: workspace test/clippy sạch, FE 137 test + build OK, `smoke-dot3` + `smoke-ingest` ALL OK (PG thật qua docker). Còn treo: DB5 search index (M1.5b), xoá alias nginx graphql sau 1 release, push `main` (chưa có remote) — xem `dot-3c`.
 > - **Refactor cấu trúc (2026-12-14, `e7e139f`):** `features/api` → `crates/cmds`
 >   (bin `backend`, clap: `server --sock` / `token encrypt|decrypt`),
@@ -152,4 +152,4 @@ song song.
 - **1D:** hệ thống mẫu bằng YAML + dọn known gaps + benchmark + freeze contract.
 - **Đợt 4 Track B:** exporter + warm start + secrets (X1.3, X1.4, X1.6).
 - **3b RG3/RG4:** build-machine auth (`abt_`) + publish/rollback (chờ Đợt 5/4).
-- **Deferred:** M1.5b/DB5 search, FE-P2 product detail, M2.2 304; rồi Đợt 5 → Đợt 6.
+- **Deferred/còn verify:** P3 desktop; verify full-stack nginx (429/gate) khi deploy; rồi Đợt 5 → Đợt 6. (M1.5b/DB5, FE-P2, M2.2 DONE 2026-12-14.)
