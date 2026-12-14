@@ -38,7 +38,6 @@ actix-web-prom = "0.9"
 
 utoipa = { workspace = true }
 async-trait = { workspace = true }
-async-graphql = { workspace = true }
 
 sea-orm = { workspace = true }
 

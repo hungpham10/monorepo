@@ -1,4 +1,4 @@
-//! `backend` binary.
+//! `backend server` — boot the public listener (UDS + loopback TCP).
 //!
 //! Env (see `docs/08 §2` for the full table):
 //! - `DATA_DIR` (required; unusable → exit non-zero, fail fast)
@@ -10,9 +10,8 @@
 //! - `DATABASE_URL` (optional; unset or unreachable → snapshot.json-only
 //!   mode, ingest routes unmounted), `INGEST_SECRET_<SLUG_UPPER>`
 //! - `GRAPHQL_INTROSPECTION` (`true` → introspection on; default off)
-//! - `PUBLIC_SOCK` (default: argv[1], else `/var/run/backend.sock` —
-//!   supervisord passes the socket path positionally)
-//! - `PUBLIC_TCP` (default `127.0.0.1:8080`)
+//! - `PUBLIC_SOCK` (default `/var/run/backend.sock`; `--sock` overrides)
+//! - `PUBLIC_TCP` (default `127.0.0.1:8080`; `--public-tcp` overrides)
 //!
 //! Boot per tenant: warm start (DB active version → `snapshot.json` →
 //! NotReady, M1.3 + `docs/08 §4.4`) → one immediate background refresh
@@ -53,15 +52,26 @@ fn source_for(
     }
 }
 
-#[actix_web::main]
-async fn main() -> std::io::Result<()> {
-    let public_sock = std::env::var("PUBLIC_SOCK")
-        .ok()
-        .or_else(|| std::env::args().nth(1))
-        .unwrap_or_else(|| "/var/run/backend.sock".to_string());
-    let public_tcp: SocketAddr = env_or("PUBLIC_TCP", "127.0.0.1:8080")
-        .parse()
-        .expect("PUBLIC_TCP must be host:port");
+/// Run the public listener until killed. `public_sock` / `public_tcp`
+/// come from the CLI flags and fall back to `PUBLIC_SOCK` / `PUBLIC_TCP`
+/// env, then the container defaults.
+pub async fn run(
+    public_sock: Option<PathBuf>,
+    public_tcp: Option<SocketAddr>,
+) -> std::io::Result<()> {
+    let public_sock = public_sock
+        .or_else(|| {
+            std::env::var("PUBLIC_SOCK")
+                .ok()
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+        })
+        .unwrap_or_else(|| PathBuf::from("/var/run/backend.sock"));
+    let public_tcp = public_tcp.unwrap_or_else(|| {
+        env_or("PUBLIC_TCP", "127.0.0.1:8080")
+            .parse()
+            .expect("PUBLIC_TCP must be host:port")
+    });
 
     // Fail fast on unusable DATA_DIR / malformed interval (operator error).
     let cfg = match data::DataConfig::from_env() {
@@ -115,7 +125,7 @@ async fn main() -> std::io::Result<()> {
                         }
                     });
                     data::spawn_refresh_loop(runtime.clone(), source.clone(), cfg.refresh_interval);
-                    configures.push(api::webhook_configure(
+                    configures.push(crate::api::webhook_configure(
                         slug.clone(),
                         runtime.clone(),
                         source,
@@ -124,7 +134,7 @@ async fn main() -> std::io::Result<()> {
                 }
 
                 if let Some(store) = &store {
-                    configures.push(api::ingest_configure(
+                    configures.push(crate::api::ingest_configure(
                         slug.clone(),
                         runtime.clone(),
                         store.clone(),
@@ -133,7 +143,7 @@ async fn main() -> std::io::Result<()> {
                 }
 
                 configures.push(
-                    api::tenant_module(
+                    crate::api::tenant_module(
                         &slug,
                         runtime,
                         cfg.data_dir.clone(),
@@ -149,10 +159,7 @@ async fn main() -> std::io::Result<()> {
     }
 
     let listener = Listener::new(
-        vec![
-            Binding::Uds(PathBuf::from(public_sock)),
-            Binding::Tcp(public_tcp),
-        ],
+        vec![Binding::Uds(public_sock), Binding::Tcp(public_tcp)],
         configures,
     );
     serve_all(vec![listener], state).await

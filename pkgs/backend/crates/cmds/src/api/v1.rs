@@ -1,8 +1,8 @@
 //! API v1 tenant routes: health, feedback, GraphQL (data + render), and
 //! REST read-only (`filters`/`products`/`compare`; `search` deferred to
 //! M1.5b, product detail deferred). Paths are `/api/<slug>/v1/<feature>`
-//! (see [`crate::version`]); composed into the tenant module by
-//! [`crate::modules::tenant_module`].
+//! (see [`crate::api::version`]); composed into the tenant module by
+//! [`crate::api::modules::tenant_module`].
 //!
 //! Handlers are built per slug and capture the slug + `TenantRuntime`
 //! directly — the slug never comes from the request body or path params, so
@@ -16,13 +16,14 @@ use std::sync::Arc;
 use actix_web::http::Method;
 use actix_web::http::header::{HeaderName, HeaderValue};
 use library_restapi::{
-    ApiError, FieldError, HandlerRef, Input, Module, Output, Route, downcast, handler_fn,
+    ApiError, FieldError, GraphqlOutput, GraphqlRequest, HandlerRef, Input, Module, Output, Route,
+    downcast, handler_fn,
 };
 use serde::{Deserialize, Serialize};
 
 use data::{TenantRuntime, TenantStatus};
 
-use crate::version::{V1, tenant_path};
+use crate::api::version::{V1, tenant_path};
 
 fn version_headers(v: &str) -> Vec<(HeaderName, HeaderValue)> {
     vec![
@@ -348,21 +349,20 @@ pub fn module_v1(
         })
     });
 
-    // GraphQL (data + render) on the single endpoint.
-    let graphql_runtime = runtime.clone();
+    // Storefront GraphQL (data + render) on the single endpoint.
+    let storefront_runtime = runtime.clone();
     let graphql = handler_fn(move |_state, input| {
-        let input =
-            downcast::<graphql::GraphqlRequest>(input.as_ref()).expect("input is GraphqlRequest");
-        let runtime = graphql_runtime.clone();
+        let input = downcast::<GraphqlRequest>(input.as_ref()).expect("input is GraphqlRequest");
+        let runtime = storefront_runtime.clone();
         let query = input.query.clone();
         let variables = input.variables.clone();
         let operation_name = input.operation_name.clone();
         Box::pin(async move {
             let snap = snapshot_or_503(&runtime)?;
-            let schema = graphql::schema_for(runtime.clone(), introspection);
+            let schema = storefront::schema_for(runtime.clone(), introspection);
             let mut request = async_graphql::Request::new(query);
             if let Some(v) = &variables {
-                request = request.variables(graphql::schema::variables_from_json(v));
+                request = request.variables(storefront::schema::variables_from_json(v));
             }
             if let Some(op) = operation_name {
                 request = request.operation_name(op);
@@ -370,7 +370,7 @@ pub fn module_v1(
             let response = schema.execute(request).await;
             let value =
                 serde_json::to_value(&response).map_err(|e| ApiError::internal(e.to_string()))?;
-            Ok(Box::new(graphql::GraphqlOutput {
+            Ok(Box::new(GraphqlOutput {
                 value,
                 data_version: Some(snap.data_version.clone()),
                 api_version: Some(V1.to_string()),
@@ -407,7 +407,7 @@ pub fn module_v1(
         let runtime = products_runtime.clone();
         Box::pin(async move {
             let snap = snapshot_or_503(&runtime)?;
-            let filtered = graphql::resolve::filter_products(
+            let filtered = storefront::resolve::filter_products(
                 &snap.products,
                 None,
                 &types,

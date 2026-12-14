@@ -14,7 +14,7 @@ backend:
     WORKDIR /build
     COPY pkgs/backend/Cargo.toml pkgs/backend/Cargo.lock ./
     COPY pkgs/backend/crates ./crates
-    RUN cargo build --release --locked -p api
+    RUN cargo build --release --locked -p cmds
     SAVE ARTIFACT target/release/backend AS LOCAL build/backend
 
 # -----------------------------------------------------------------------------

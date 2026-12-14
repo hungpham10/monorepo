@@ -22,14 +22,14 @@ trap cleanup EXIT
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
-[ -x "$BIN" ] || fail "binary not found: $BIN (cargo build -p api)"
+[ -x "$BIN" ] || fail "binary not found: $BIN (cargo build -p cmds)"
 
 mkdir -p "$TMP/data"
 SHEETS_DIR="$ROOT/pkgs/backend/crates/features/data/tests/fixtures/sheets/good" \
 BUNDLE_FILE="$ROOT/pkgs/backend/crates/models/bundle/tests/fixtures/bundle.json" \
 DATA_DIR="$TMP/data" SHEET_SOURCE=csv REFRESH_SECRET_PETVERSE=smoke-secret \
 PUBLIC_SOCK="$SOCK" PUBLIC_TCP="127.0.0.1:$PORT" \
-  "$BIN" >"$TMP/api.log" 2>&1 &
+  "$BIN" server >"$TMP/api.log" 2>&1 &
 PID=$!
 
 check() { # name, expected_status, actual_status

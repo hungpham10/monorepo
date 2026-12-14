@@ -1,18 +1,25 @@
-//! `GraphqlRequest` input + JSON output for the dispatcher.
+//! GraphQL transport envelope for the dispatcher (`Input`/`Output` over
+//! a POST body carrying a GraphQL document).
+//!
+//! Only the serde-shaped envelope lives here: `variables` stays a raw
+//! `serde_json::Value` so this module needs no `async-graphql`
+//! dependency — converting variables is the schema owner's job (e.g.
+//! `storefront::schema::variables_from_json`). Any feature can expose a
+//! GraphQL surface by registering its schema against [`GraphqlRequest`]
+//! without depending on another feature crate. Errors still return HTTP
+//! 200 with `errors` (GraphQL convention); only a malformed envelope
+//! fails `check()`.
 
-use std::any::Any;
-
-use library_restapi::{FieldError, Input, Output};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
-/// GraphQL POST body. Errors still return HTTP 200 with `errors` (GraphQL
-/// convention); only a malformed envelope fails `check()`.
+use crate::{FieldError, Input, Output};
+
+/// GraphQL POST body.
 #[derive(Debug, Deserialize)]
 pub struct GraphqlRequest {
     pub query: String,
     #[serde(default)]
-    pub variables: Option<Value>,
+    pub variables: Option<serde_json::Value>,
     #[serde(default, rename = "operationName")]
     pub operation_name: Option<String>,
 }
@@ -29,18 +36,18 @@ impl Input for GraphqlRequest {
         Ok(())
     }
 
-    fn as_any(&self) -> &dyn Any {
+    fn as_any(&self) -> &dyn std::any::Any {
         self
     }
 }
 
 /// Serializes as the raw GraphQL response value; carries `X-Data-Version` /
-/// `ETag` headers when a snapshot version is known (M2.2), plus
-/// `X-Api-Version` when the caller supplies one (path versioning,
+/// `ETag` headers when a snapshot version is known, plus `X-Api-Version`
+/// when the caller supplies one (path versioning,
 /// `docs/architecture.md §4`).
 #[derive(Debug)]
 pub struct GraphqlOutput {
-    pub value: Value,
+    pub value: serde_json::Value,
     pub data_version: Option<String>,
     pub api_version: Option<String>,
 }

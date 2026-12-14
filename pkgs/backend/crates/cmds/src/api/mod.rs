@@ -1,7 +1,8 @@
-//! `backend` composition root.
+//! Public-surface route modules (formerly the `api` crate).
 //!
-//! The library holds the route modules and the admin guard; `src/main.rs`
-//! wires them into the public listener (UDS + loopback TCP) at boot.
+//! The library holds the route modules and the admin guard; the
+//! `server` subcommand wires them into the public listener (UDS +
+//! loopback TCP) at boot.
 
 pub mod admin;
 pub mod hmac;

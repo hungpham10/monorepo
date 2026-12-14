@@ -1,5 +1,5 @@
 [package]
-name = "api"
+name = "cmds"
 version = { workspace = true }
 edition = { workspace = true }
 rust-version = { workspace = true }
@@ -15,13 +15,15 @@ name = "backend"
 path = "src/main.rs"
 
 [dependencies]
-library-restapi = { path = "../../libraries/restapi" }
-library-typetag = { path = "../../libraries/typetag" }
-data = { path = "../data" }
-feedback = { path = "../feedback" }
-graphql = { path = "../graphql" }
+clap = { workspace = true }
+crypto = { path = "../libraries/crypto" }
+library-restapi = { path = "../libraries/restapi" }
+library-typetag = { path = "../libraries/typetag" }
+data = { path = "../features/data" }
+feedback = { path = "../features/feedback" }
+storefront = { path = "../features/storefront" }
 async-graphql = { workspace = true }
-catalog = { path = "../../models/catalog" }
+catalog = { path = "../models/catalog" }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 actix-web = { workspace = true }
@@ -33,5 +35,5 @@ chrono = { version = "0.4", features = ["serde"] }
 
 [dev-dependencies]
 tempfile = "3"
-catalog = { path = "../../models/catalog" }
+catalog = { path = "../models/catalog" }
 chrono = { version = "0.4", features = ["serde"] }

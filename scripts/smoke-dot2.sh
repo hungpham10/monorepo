@@ -22,12 +22,12 @@ trap cleanup EXIT
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
-[ -x "$BIN" ] || fail "binary not found: $BIN (cargo build -p api)"
+[ -x "$BIN" ] || fail "binary not found: $BIN (cargo build -p cmds)"
 
 mkdir -p "$TMP/data"
 BUNDLE_FILE="$ROOT/pkgs/backend/crates/models/bundle/tests/fixtures/bundle.json" \
 DATA_DIR="$TMP/data" PUBLIC_SOCK="$SOCK" PUBLIC_TCP="127.0.0.1:$PORT" \
-  "$BIN" >"$TMP/api.log" 2>&1 &
+  "$BIN" server >"$TMP/api.log" 2>&1 &
 PID=$!
 
 # Chờ listener lên (tối đa ~5s)

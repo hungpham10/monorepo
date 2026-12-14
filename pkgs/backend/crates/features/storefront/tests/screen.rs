@@ -63,9 +63,9 @@ fn runtime_with(ui: Option<bundle::UiDoc>, theme: BTreeMap<String, String>) -> A
 }
 
 async fn exec(rt: Arc<TenantRuntime>, q: &str, vars: serde_json::Value) -> serde_json::Value {
-    let schema = graphql::schema_for(rt, true);
+    let schema = storefront::schema_for(rt, true);
     let resp = schema
-        .execute(Request::new(q).variables(graphql::schema::variables_from_json(&vars)))
+        .execute(Request::new(q).variables(storefront::schema::variables_from_json(&vars)))
         .await;
     assert!(resp.errors.is_empty(), "graphql errors: {:?}", resp.errors);
     serde_json::to_value(&resp.data).unwrap()

@@ -10,10 +10,10 @@ members = [
 	"crates/features/auth",
 	"crates/features/token",
 	"crates/features/admin",
-	"crates/features/api",
+	"crates/cmds",
 	"crates/features/data",
 	"crates/features/feedback",
-	"crates/features/graphql",
+	"crates/features/storefront",
 	"crates/models/bundle",
 	"crates/models/catalog",
 	"crates/macros/typetag",
@@ -32,6 +32,7 @@ authors = ["Hung <hung0913208@gmail.com>"]
 [workspace.dependencies]
 actix-web = "4"
 actix-rt = "2"
+clap = { version = "4", features = ["derive"] }
 
 log = "0.4"
 url = "2"

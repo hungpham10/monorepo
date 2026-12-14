@@ -28,8 +28,8 @@ use data::report::{RefreshReport, SheetReport, write_report};
 use data::store::{CatalogStore, StoreError};
 use library_restapi::Configure;
 
-use crate::hmac::verify_signature;
-use crate::version::{V1, tenant_path};
+use crate::api::hmac::verify_signature;
+use crate::api::version::{V1, tenant_path};
 
 /// Staging batch lifetime (a full push must finish within the hour;
 /// expired batches are GC'd on the next create for that tenant).

@@ -15,7 +15,7 @@ use actix_web::{HttpRequest, HttpResponse, web};
 
 use library_restapi::Configure;
 
-use crate::hmac::verify_signature;
+use crate::api::hmac::verify_signature;
 
 #[derive(Clone)]
 struct HookState {

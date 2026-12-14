@@ -36,7 +36,7 @@ fn ready_snapshot(version: &str) -> Arc<data::Snapshot> {
 }
 
 fn configure_for(rt: Arc<TenantRuntime>, dir: &Path) -> Configure {
-    api::tenant_module("petverse", rt, dir.to_path_buf(), true).configure()
+    cmds::api::tenant_module("petverse", rt, dir.to_path_buf(), true).configure()
 }
 
 macro_rules! make_app {
@@ -252,7 +252,7 @@ async fn graphql_endpoint_and_not_ready_503() {
             .expect("x-api-version header")
             .to_str()
             .unwrap(),
-        api::version::V1
+        cmds::api::version::V1
     );
     let body: serde_json::Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["siteInfo"]["copyright"], "© test");
@@ -283,7 +283,7 @@ async fn webhook_signature_and_replay_guards() {
         .join("../data/tests/fixtures/sheets/good");
     let source: Arc<dyn data::Source> = Arc::new(data::CsvSource::new(goods));
     let cfg = data::DataConfig::with_data_dir(dir.path().to_path_buf());
-    let configure = api::webhook_configure("petverse".into(), rt, source, cfg);
+    let configure = cmds::api::webhook_configure("petverse".into(), rt, source, cfg);
     let app = test::init_service(
         App::new()
             .app_data(web::Data::new(AppState::stateless()))
@@ -353,7 +353,7 @@ async fn feedback_blank_message_is_422() {
 /// route registered outside the shape fails here instead of shipping.
 #[actix_web::test]
 async fn every_tenant_route_is_versioned() {
-    let module = api::tenant_module(
+    let module = cmds::api::tenant_module(
         "petverse",
         runtime(),
         std::path::PathBuf::from("/tmp/lazycat-test"),
@@ -361,7 +361,7 @@ async fn every_tenant_route_is_versioned() {
     );
     assert!(!module.routes.is_empty());
     for route in &module.routes {
-        let supported = api::version::SUPPORTED_VERSIONS
+        let supported = cmds::api::version::SUPPORTED_VERSIONS
             .iter()
             .any(|v| route.path.starts_with(&format!("/api/petverse/{v}/")));
         assert!(
@@ -374,7 +374,7 @@ async fn every_tenant_route_is_versioned() {
 
 #[actix_web::test]
 async fn unknown_version_has_no_route() {
-    let module = api::tenant_module(
+    let module = cmds::api::tenant_module(
         "petverse",
         runtime(),
         std::path::PathBuf::from("/tmp/lazycat-test"),
@@ -386,7 +386,7 @@ async fn unknown_version_has_no_route() {
             .iter()
             .all(|r| !r.path.starts_with("/api/petverse/v99/"))
     );
-    assert!(api::version::SUPPORTED_VERSIONS.contains(&api::version::V1));
+    assert!(cmds::api::version::SUPPORTED_VERSIONS.contains(&cmds::api::version::V1));
 }
 
 fn ingest_headers(secret: &str, body: &[u8]) -> (String, String) {
@@ -411,8 +411,9 @@ async fn ingest_happy_path_publishes_and_health_shows_ingest() {
     let rt = runtime();
     let store: Arc<dyn data::CatalogStore> = Arc::new(data::MemoryCatalogStore::new());
     let cfg = data::DataConfig::with_data_dir(dir.path().to_path_buf());
-    let ingest = api::ingest_configure("petverse".into(), rt.clone(), store, cfg);
-    let tenant = api::tenant_module("petverse", rt, dir.path().to_path_buf(), true).configure();
+    let ingest = cmds::api::ingest_configure("petverse".into(), rt.clone(), store, cfg);
+    let tenant =
+        cmds::api::tenant_module("petverse", rt, dir.path().to_path_buf(), true).configure();
     let app = test::init_service(
         App::new()
             .app_data(web::Data::new(AppState::stateless()))

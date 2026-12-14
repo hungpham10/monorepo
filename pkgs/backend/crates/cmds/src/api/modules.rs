@@ -2,7 +2,7 @@
 //! (`docs/architecture.md §4`).
 //!
 //! [`tenant_module`] is the composition root: it merges the route table of
-//! every supported version (see [`crate::version`]) into one `Module`.
+//! every supported version (see [`crate::api::version`]) into one `Module`.
 //! Handlers are built per slug and capture the slug + `TenantRuntime`
 //! directly — the slug never comes from the request body or path params, so
 //! a crafted request cannot cross tenants. No snapshot yet → 503 +
@@ -27,7 +27,8 @@ pub fn tenant_module(
     introspection: bool,
 ) -> Module {
     let mut composed = Module::new(format!("tenant-{slug}"));
-    for route in crate::v1::module_v1(slug, runtime.clone(), data_dir.clone(), introspection).routes
+    for route in
+        crate::api::v1::module_v1(slug, runtime.clone(), data_dir.clone(), introspection).routes
     {
         composed = composed.route(route);
     }

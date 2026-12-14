@@ -141,7 +141,7 @@ crates/features/data/
   src/warm_start.rs   # DB → snapshot.json → Sheet chain
   src/refresh.rs      # refresh + write-through (§8.2)
 
-crates/features/api/                # controllers call runtime.snapshot() only
+crates/cmds/src/api/              # controllers call runtime.snapshot() only
 ```
 
 Rules:

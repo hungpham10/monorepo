@@ -90,7 +90,8 @@ The full edge configuration — include order, Lua/OIDC, sessions, locations, an
 - **One internal listener** on `127.0.0.1:8081` serves `/healthz`, `/metrics`, and `/nginx_status` for the container healthcheck and Alloy. It is unreachable from the public block.
 - **Two upstreams** in the same image: `backend` = `unix:/var/run/backend.sock` and `astro_ssr` = `127.0.0.1:4321`.
 - **Public socket naming:** the public backend Unix socket is `/var/run/backend.sock`
-  (renamed from `lazycat.sock` on 2026-12-12; `PUBLIC_SOCK` overrides it in dev). The
+  (renamed from `lazycat.sock` on 2026-12-12; `PUBLIC_SOCK` env or the
+  `backend server --sock` flag overrides it in dev). The
   admin socket stays separate at `/var/run/lazycat-admin.sock`.
 
 | Surface | Location | Upstream | Cache |

@@ -1,5 +1,5 @@
 [package]
-name = "graphql"
+name = "storefront"
 version = { workspace = true }
 edition = { workspace = true }
 rust-version = { workspace = true }
@@ -11,9 +11,6 @@ authors = { workspace = true }
 warnings = "deny"
 
 [dependencies]
-library-restapi = { path = "../../libraries/restapi" }
-library-typetag = { path = "../../libraries/typetag" }
-async-trait = { workspace = true }
 tokio = { workspace = true, features = ["rt", "macros"] }
 data = { path = "../data" }
 bundle = { path = "../../models/bundle" }
@@ -21,5 +18,4 @@ catalog = { path = "../../models/catalog" }
 async-graphql = { workspace = true, features = ["dataloader"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
-actix-web = { workspace = true }
 chrono = { version = "0.4", features = ["serde"] }
