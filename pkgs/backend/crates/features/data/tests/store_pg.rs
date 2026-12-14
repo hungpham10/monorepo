@@ -27,6 +27,9 @@ fn sample_snapshot(version: &str) -> Snapshot {
             carb_pct: Some(20.0),
             nutrition: None,
             description: String::new(),
+            ingredients: String::new(),
+            highlights: Vec::new(),
+            warnings: Vec::new(),
         }],
         vec![],
         vec![catalog::NavigationItem {

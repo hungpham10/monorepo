@@ -105,6 +105,19 @@ impl Route {
     }
 }
 
+/// `If-None-Match` vs the response `ETag`: handles `*`, comma lists,
+/// weak validators (`W/"…"`) and quoted/unquoted forms.
+fn etag_matches(if_none_match: &str, etag: &str) -> bool {
+    fn clean(s: &str) -> &str {
+        s.trim().trim_start_matches("W/").trim().trim_matches('"')
+    }
+    let target = clean(etag);
+    if_none_match.split(',').any(|part| {
+        let p = part.trim();
+        p == "*" || clean(p) == target
+    })
+}
+
 fn de_method<'de, D>(deserializer: D) -> Result<Method, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -239,6 +252,13 @@ impl Module {
                         let state = state.as_ref().clone();
                         let query = req.query_string().as_bytes().to_vec();
                         let method = handler_method.clone();
+                        // Conditional requests (M2.2): read before the
+                        // request is dropped; matched against ETag below.
+                        let if_none_match = req
+                            .headers()
+                            .get(actix_web::http::header::IF_NONE_MATCH)
+                            .and_then(|v| v.to_str().ok())
+                            .map(str::to_string);
 
                         async move {
                             let input = if method == actix_web::http::Method::GET
@@ -271,10 +291,34 @@ impl Module {
                             let output =
                                 output.ok_or_else(|| ApiError::forbidden("no branch matched"))?;
 
-                            let mut builder = actix_web::HttpResponse::build(success_status);
+                            let headers = output.extra_headers();
+                            // 304 when If-None-Match matches the ETag the
+                            // output just produced (GET/HEAD only). The
+                            // comparison is against the opaque tag, so a
+                            // version bump invalidates it automatically.
+                            let is_safe = method == actix_web::http::Method::GET
+                                || method == actix_web::http::Method::HEAD;
+                            let not_modified = is_safe
+                                && if_none_match.as_deref().is_some_and(|inm| {
+                                    headers
+                                        .iter()
+                                        .find(|(name, _)| name.as_str() == "etag")
+                                        .and_then(|(_, v)| v.to_str().ok())
+                                        .is_some_and(|etag| etag_matches(inm, etag))
+                                });
+
+                            let status = if not_modified {
+                                actix_web::http::StatusCode::NOT_MODIFIED
+                            } else {
+                                success_status
+                            };
+                            let mut builder = actix_web::HttpResponse::build(status);
                             builder.content_type("application/json");
-                            for (name, value) in output.extra_headers() {
+                            for (name, value) in headers {
                                 builder.insert_header((name, value));
+                            }
+                            if not_modified {
+                                return Ok(builder.body(""));
                             }
                             Ok::<_, ApiError>(
                                 builder.body(

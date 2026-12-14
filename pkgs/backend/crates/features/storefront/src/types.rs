@@ -93,14 +93,18 @@ impl From<&Product> for ProductSummaryGql {
     }
 }
 
-/// Full shape for `product(id)` (detail is a separate, deferred surface —
-/// this only carries the current catalog fields).
+/// Full shape for `product(id)`: carries the detail-only fields
+/// (`description`, `ingredients`, `highlights`, `warnings` — `docs/08 §3.1`);
+/// list connections use [`ProductSummaryGql`] and omit them.
 #[derive(SimpleObject, Clone, Debug)]
 #[graphql(complex, rename_fields = "camelCase")]
 pub struct ProductGql {
     pub id: ID,
     pub name: String,
     pub description: String,
+    pub ingredients: String,
+    pub highlights: Vec<String>,
+    pub warnings: Vec<String>,
     pub image_url: String,
     pub price: String,
     pub brand: String,
@@ -130,6 +134,9 @@ impl ProductGql {
             id: ID(p.id.clone()),
             name: p.name.clone(),
             description: p.description.clone(),
+            ingredients: p.ingredients.clone(),
+            highlights: p.highlights.clone(),
+            warnings: p.warnings.clone(),
             image_url: p.image_url.clone(),
             price: p.price.clone(),
             brand: p.brand.clone(),

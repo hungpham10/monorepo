@@ -2,13 +2,53 @@
 //!
 //! A `Snapshot` has no locks; it is swapped as one `Arc` by
 //! [`crate::TenantRuntime::publish`], so readers always see one consistent
-//! version. `by_id` is derived and rebuilt on load (never persisted); the
-//! search index is derived too and lands with M1.5 (`docs/09`).
+//! version. `by_id` and `search` are derived and rebuilt on load (never
+//! persisted); the search index is built from the same products (`docs/09`).
 
 use std::collections::HashMap;
 
 use catalog::{FilterCategory, NavigationItem, Product, SiteInfo};
 use chrono::{DateTime, Utc};
+
+fn type_name(t: catalog::ProductType) -> &'static str {
+    match t {
+        catalog::ProductType::Dry => "dry",
+        catalog::ProductType::Wet => "wet",
+        catalog::ProductType::Treat => "treat",
+    }
+}
+
+fn stage_name(s: catalog::LifeStage) -> &'static str {
+    match s {
+        catalog::LifeStage::Kitten => "kitten",
+        catalog::LifeStage::Adult => "adult",
+        catalog::LifeStage::Senior => "senior",
+        catalog::LifeStage::All => "all",
+    }
+}
+
+fn species_name(s: catalog::Species) -> &'static str {
+    match s {
+        catalog::Species::Cat => "cat",
+        catalog::Species::Dog => "dog",
+        catalog::Species::All => "all",
+    }
+}
+
+/// Map a catalog product to its search document (price parsed here, once).
+fn to_document(p: &Product) -> search::Document {
+    search::Document {
+        key: p.id.clone(),
+        name: p.name.clone(),
+        brand: p.brand.clone(),
+        health_needs: p.health_needs.clone(),
+        description: p.description.clone(),
+        product_type: type_name(p.product_type).to_string(),
+        life_stage: stage_name(p.life_stage).to_string(),
+        species: Some(species_name(p.species).to_string()),
+        price_value: crate::validate::parse_price_value(&p.price),
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct Snapshot {
@@ -23,7 +63,8 @@ pub struct Snapshot {
     pub filters: Vec<FilterCategory>,
     pub navigation: Vec<NavigationItem>,
     pub site_info: SiteInfo,
-    // `search: search::Index` — derived, rebuilt on load; lands in M1.5.
+    /// Derived full-text index over `products` (same order). Rebuilt on load.
+    pub search: search::Index,
 }
 
 impl Snapshot {
@@ -41,6 +82,8 @@ impl Snapshot {
             .enumerate()
             .map(|(i, p)| (p.id.clone(), i))
             .collect();
+        let docs: Vec<search::Document> = products.iter().map(to_document).collect();
+        let search_index = search::Index::build(docs);
         Self {
             data_version,
             generated_at,
@@ -49,6 +92,7 @@ impl Snapshot {
             filters,
             navigation,
             site_info,
+            search: search_index,
         }
     }
 
@@ -117,6 +161,9 @@ mod tests {
             carb_pct: None,
             nutrition: None,
             description: String::new(),
+            ingredients: String::new(),
+            highlights: Vec::new(),
+            warnings: Vec::new(),
         }
     }
 

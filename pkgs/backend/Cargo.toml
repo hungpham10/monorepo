@@ -6,6 +6,7 @@ members = [
 	"crates/libraries/secret",
 	"crates/libraries/typetag",
 	"crates/libraries/crypto",
+	"crates/libraries/search",
 	"crates/features/tenant",
 	"crates/features/auth",
 	"crates/features/token",

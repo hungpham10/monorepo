@@ -445,13 +445,15 @@ impl CatalogStore for PgCatalogStore {
             &txn,
             "INSERT INTO sys_catalog_version \
                  (tenant_id, data_version, generated_at, doc_count, avg_doc_len, index_format, active) \
-             VALUES ($1, $2, $3, $4, 0, 0, NULL) \
+             VALUES ($1, $2, $3, $4, $5, $6, NULL) \
              ON CONFLICT (tenant_id, data_version) DO NOTHING RETURNING id",
             vec![
                 tenant_id.into(),
                 snapshot.data_version.clone().into(),
                 snapshot.generated_at.into(),
                 (snapshot.products.len() as i32).into(),
+                Value::Float(Some(snapshot.search.avg_dl())),
+                (search::INDEX_FORMAT as i32).into(),
             ],
         )
         .await?;
@@ -474,16 +476,52 @@ impl CatalogStore for PgCatalogStore {
             for (doc_idx, product) in snapshot.products.iter().enumerate() {
                 let payload = serde_json::to_string(product)
                     .map_err(|e| StoreError::Corrupt(e.to_string()))?;
+                // DB5 backfill (docs/09 §7.2/§8.2): parsed price + the same
+                // normalized text the RAM index was built from.
+                let price_value = crate::validate::parse_price_value(&product.price);
+                let search_text = search::normalize_text(&format!(
+                    "{} {} {} {}",
+                    product.name,
+                    product.brand,
+                    product.health_needs.join(" "),
+                    product.description
+                ));
                 pg_exec(
                     &txn,
                     "INSERT INTO sys_catalog_doc \
                          (version_id, doc_idx, product_id, price_value, payload, search_text) \
-                     VALUES ($1, $2, $3, NULL, $4::jsonb, '')",
+                     VALUES ($1, $2, $3, $4, $5::jsonb, $6)",
                     vec![
                         version_id.into(),
                         (doc_idx as i32).into(),
                         product.id.clone().into(),
+                        Value::Float(price_value.map(|v| v as f32)),
                         payload.into(),
+                        search_text.into(),
+                    ],
+                )
+                .await?;
+            }
+            // Vocabulary + postings for warm-start rebuild / inspection.
+            for (term, df, postings) in snapshot.search.terms_postings() {
+                let postings_json = serde_json::Value::Array(
+                    postings
+                        .into_iter()
+                        .map(|(doc, mask, tf)| serde_json::json!([doc, mask, tf]))
+                        .collect(),
+                )
+                .to_string();
+                pg_exec(
+                    &txn,
+                    "INSERT INTO sys_search_term \
+                         (version_id, term, df, postings) \
+                     VALUES ($1, $2, $3, $4::jsonb) \
+                     ON CONFLICT (version_id, term) DO NOTHING",
+                    vec![
+                        version_id.into(),
+                        term.into(),
+                        (df as i32).into(),
+                        postings_json.into(),
                     ],
                 )
                 .await?;
@@ -896,6 +934,9 @@ mod tests {
                 carb_pct: None,
                 nutrition: None,
                 description: String::new(),
+                ingredients: String::new(),
+                highlights: Vec::new(),
+                warnings: Vec::new(),
             }],
             vec![],
             vec![],

@@ -79,6 +79,16 @@ pub struct Product {
     pub nutrition: Option<NutritionProfile>,
     #[serde(default)]
     pub description: String,
+    /// Detail-only (`docs/08 §3.1`); list responses omit all four detail
+    /// fields (`description` + these three). `ingredients` ≤ 2000 chars.
+    #[serde(default)]
+    pub ingredients: String,
+    /// ≤ 5 items, each ≤ 200 chars (detail tab "Nổi bật", callout xanh).
+    #[serde(default)]
+    pub highlights: Vec<String>,
+    /// ≤ 3 items, each ≤ 500 chars (detail tab "Nổi bật", callout cam).
+    #[serde(default)]
+    pub warnings: Vec<String>,
 }
 
 /// One pair in a comparison response.

@@ -29,6 +29,9 @@ fn product(id: &str, treatment: &[&str]) -> Product {
             carb: 20.0,
         }),
         description: "mô tả".into(),
+        ingredients: "gạo, cá hồi".into(),
+        highlights: vec!["da lông bóng mượt".into()],
+        warnings: vec!["không dùng cho mèo con".into()],
     }
 }
 

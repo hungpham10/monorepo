@@ -146,6 +146,9 @@ fn product(id: &str, needs: &[&str]) -> catalog::Product {
             carb: 20.0,
         }),
         description: "mô tả chi tiết".into(),
+        ingredients: "thịt gà, gạo".into(),
+        highlights: vec!["tăng cân".into()],
+        warnings: vec!["bảo quản khô".into()],
     }
 }
 
@@ -230,6 +233,175 @@ async fn products_filters_compare_and_version_headers() {
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[actix_web::test]
+async fn product_detail_full_shape_and_404() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let app = make_app!(runtime_with_data(), dir.path());
+
+    // Detail carries description + the three detail-only fields.
+    let req = test::TestRequest::get()
+        .uri("/api/petverse/v1/product?id=prod_001")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(
+        resp.headers()
+            .get("x-data-version")
+            .expect("version header"),
+        "2026-12-10-v3"
+    );
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["id"], "prod_001");
+    assert_eq!(body["description"], "mô tả chi tiết");
+    assert_eq!(body["ingredients"], "thịt gà, gạo");
+    assert_eq!(body["highlights"][0], "tăng cân");
+    assert_eq!(body["warnings"][0], "bảo quản khô");
+
+    // Unknown id → 404 (not 500/empty).
+    let req = test::TestRequest::get()
+        .uri("/api/petverse/v1/product?id=nope")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+
+    // Missing id → 400 at parse; empty id → 422 from check().
+    let req = test::TestRequest::get()
+        .uri("/api/petverse/v1/product")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let req = test::TestRequest::get()
+        .uri("/api/petverse/v1/product?id=")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Compare also carries the detail fields (docs/08 §3.5).
+    let req = test::TestRequest::get()
+        .uri("/api/petverse/v1/compare?ids=prod_001")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body[0]["ingredients"], "thịt gà, gạo");
+    assert_eq!(body[0]["highlights"][0], "tăng cân");
+}
+
+#[actix_web::test]
+async fn search_ranked_filtered_and_validated() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let app = make_app!(runtime_with_data(), dir.path());
+
+    // Both fixture products are named "Food prod_00X" by the `product()`
+    // helper (brand royal-canin); q=prod matches both via name.
+    let req = test::TestRequest::get()
+        .uri("/api/petverse/v1/search?q=prod")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(
+        resp.headers()
+            .get("x-data-version")
+            .expect("version header"),
+        "2026-12-10-v3"
+    );
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["total"], 2);
+    assert!(body["items"][0]["score"].is_number());
+    assert!(
+        body["items"][0].get("description").is_none(),
+        "search list omits detail"
+    );
+
+    // health_need facet narrows to prod_001.
+    let req = test::TestRequest::get()
+        .uri("/api/petverse/v1/search?q=prod&health_need=kidney")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["total"], 1);
+    assert_eq!(body["items"][0]["id"], "prod_001");
+
+    // No match → 200 empty (never 404).
+    let req = test::TestRequest::get()
+        .uri("/api/petverse/v1/search?q=zzzznotfound")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["total"], 0);
+
+    // q validation: empty → 422; limit → 422.
+    let req = test::TestRequest::get()
+        .uri("/api/petverse/v1/search?q=")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let req = test::TestRequest::get()
+        .uri("/api/petverse/v1/search?q=prod&limit=99")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[actix_web::test]
+async fn etag_304_and_stale_200() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let app = make_app!(runtime_with_data(), dir.path());
+
+    let req = test::TestRequest::get()
+        .uri("/api/petverse/v1/products")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let etag = resp
+        .headers()
+        .get("etag")
+        .expect("etag header")
+        .to_str()
+        .unwrap()
+        .to_string();
+
+    // Matching If-None-Match → 304 with no body.
+    let req = test::TestRequest::get()
+        .uri("/api/petverse/v1/products")
+        .insert_header(("if-none-match", etag.as_str()))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::NOT_MODIFIED);
+    assert!(test::read_body(resp).await.is_empty());
+
+    // Weak validator form also matches.
+    let req = test::TestRequest::get()
+        .uri("/api/petverse/v1/products")
+        .insert_header(("if-none-match", format!("W/{etag}")))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::NOT_MODIFIED);
+
+    // Stale tag → full 200 again.
+    let req = test::TestRequest::get()
+        .uri("/api/petverse/v1/products")
+        .insert_header(("if-none-match", "\"stale-version\""))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert!(!test::read_body(resp).await.is_empty());
+
+    // Health ready carries X-Data-Version too (M2.2 step 3).
+    let req = test::TestRequest::get()
+        .uri("/api/petverse/v1/health")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(
+        resp.headers()
+            .get("x-data-version")
+            .expect("health version header"),
+        "2026-12-10-v3"
+    );
 }
 
 #[actix_web::test]

@@ -1,7 +1,7 @@
 //! Sheet → catalog normalization (`docs/08 §3`): aliasing, nutrition merge
-//! (inline canonical + `nutrition` tab override), filters/navigation/site.
-//! Detail-only columns (`ingredients`, `highlights`, `warnings`) are ignored
-//! until the product-detail architecture lands (deferred with FE-P2).
+//! (inline canonical + `nutrition` tab override), filters/navigation/site,
+//! and detail-only columns (`ingredients`, `highlights`, `warnings` —
+//! `docs/08 §3.1`: trim/split, over-length truncates with a warning).
 
 use std::collections::{HashMap, HashSet};
 
@@ -100,6 +100,44 @@ fn split_list(raw: &str) -> Vec<String> {
     raw.split([',', ';'])
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// Detail list fields (`docs/08 §3.1`): split + trim; over-length items/count
+/// truncate with a warning (row still publishes, §3.5).
+fn parse_detail_list(
+    raw: &str,
+    max_items: usize,
+    max_len: usize,
+    field: &str,
+    row_no: usize,
+    errors: &mut Vec<RowError>,
+) -> Vec<String> {
+    let mut items = split_list(raw);
+    if items.len() > max_items {
+        errors.push(RowError::warn(
+            "products",
+            row_no,
+            field,
+            format!("{field} truncated to {max_items} items"),
+        ));
+        items.truncate(max_items);
+    }
+    items
+        .into_iter()
+        .map(|s| {
+            if s.chars().count() > max_len {
+                errors.push(RowError::warn(
+                    "products",
+                    row_no,
+                    field,
+                    format!("{field} item truncated to {max_len} chars"),
+                ));
+                truncate(&s, max_len)
+            } else {
+                s
+            }
+        })
         .collect()
 }
 
@@ -352,6 +390,30 @@ fn normalize_products(
             raw_description.trim().to_string()
         };
 
+        // Detail-only fields (§3.1/§3.5): truncate + warn, never reject.
+        let raw_ingredients = cell(row, "ingredients");
+        let ingredients = if raw_ingredients.chars().count() > 2000 {
+            errors.push(RowError::warn(
+                "products",
+                row_no,
+                "ingredients",
+                "ingredients truncated to 2000 chars",
+            ));
+            truncate(&raw_ingredients, 2000)
+        } else {
+            raw_ingredients.trim().to_string()
+        };
+        let highlights = parse_detail_list(
+            &cell(row, "highlights"),
+            5,
+            200,
+            "highlights",
+            row_no,
+            errors,
+        );
+        let warnings =
+            parse_detail_list(&cell(row, "warnings"), 3, 500, "warnings", row_no, errors);
+
         let product = Product {
             id: id.clone(),
             name,
@@ -366,6 +428,9 @@ fn normalize_products(
             carb_pct,
             nutrition,
             description,
+            ingredients,
+            highlights,
+            warnings,
         };
         by_id.insert(id.clone(), product.clone());
         products.push(product);

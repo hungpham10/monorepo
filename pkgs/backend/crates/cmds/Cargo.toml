@@ -22,6 +22,7 @@ library-typetag = { path = "../libraries/typetag" }
 data = { path = "../features/data" }
 feedback = { path = "../features/feedback" }
 storefront = { path = "../features/storefront" }
+search = { path = "../libraries/search" }
 async-graphql = { workspace = true }
 catalog = { path = "../models/catalog" }
 serde = { workspace = true, features = ["derive"] }
