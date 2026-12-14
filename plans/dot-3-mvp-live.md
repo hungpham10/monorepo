@@ -48,7 +48,7 @@ M1.2 Sheet + normalize + validate                      DONE 2026-12-13 (CSV+Goog
 M1.3 Snapshot persist + warm start + refresh           DONE 2026-12-13 (file warm-start; DB chờ M1.5b)
 M1.4 GraphQL data read-only (render → dot-3b)          DONE 2026-12-13 (chung crate với RG1)
 M1.5a REST filters/products/compare                    DONE 2026-12-13
-M1.5b search (crate/BM25, /v1/search, storage)         DEFERRED — cần plan thuật toán riêng
+M1.5b search (crate/BM25, /v1/search, storage)         DEFERRED — DDL+store+FE sẵn; thiếu crate/route/Snapshot.index
 M1.6 live qua nginx + smoke                            DONE 2026-12-13 (scripts/smoke-dot3.sh, CSV mode)
 M1.7 webhook                                           DONE 2026-12-13
 M1.8 frontend parity (P0 → P1 → P2; P3 desktop để sau) P0/P1 DONE (b353b3e); P2 DEFERRED; P3 DEFERRED
@@ -183,7 +183,8 @@ publish.
 
 ## M1.3 — Snapshot, persist, warm start, refresh
 
-> **DONE (2026-12-13).** Persist `snapshot.json` (tmp→fsync→rename + `.prev`), warm start từ file (`source=file`), refresh loop + mutex dùng chung webhook, `data_version = <ms>-<sha8>` + write-through skip khi nội dung không đổi. Bước DB (warm-start primary) **hoãn theo M1.5b** (storage).
+> **DONE (2026-12-13).** Persist `snapshot.json` (tmp→fsync→rename + `.prev`), warm start từ file (`source=file`), refresh loop + mutex dùng chung webhook, `data_version = <ms>-<sha8>` + write-through skip khi nội dung không đổi.
+> **Cập nhật (2026-12-14): DB warm-start đã DONE ở Đợt 3c** — `data::refresh::warm_start` load `store.load_active` **trước** `snapshot.json` (log `source=db`), `cmds/src/serve.rs` nối `DATABASE_URL` → `PgCatalogStore`. Chỉ phần dựng `search::Index` từ DB active còn hoãn theo M1.5b/DB5 (xem `dot-3c`).
 
 **File**
 
@@ -282,6 +283,14 @@ pkgs/backend/crates/features/api/src/modules.rs
 
 > **M1.5a DONE (2026-12-13):** `GET /v1/filters`, `GET /v1/products` (lọc theo param, **không** `q`; list summary không `description`), `GET /v1/compare` (1–4 ids, giữ thứ tự, bỏ id lạ/thiếu nutrition) — đều đọc Snapshot, 503 khi chưa Ready, kèm `X-Data-Version`/`ETag`/`Cache-Control: no-store`.
 > **M1.5b DEFERRED:** crate `search` (BM25/trie/trigram), `GET /v1/search`, Postgres storage (`06-create-search-storage.sql`) — cần plan thuật toán riêng (`docs/09`); tới lúc đó SearchBox live-refetch theo `q` chưa chạy (SSR/bundle resolver vẫn lọc được).
+>
+> **Trạng thái thật (2026-12-14, codegraph):** phần đã có sẵn —
+> DDL `sql/{postgres,mysql}/06-create-search-storage.sql`; `data::CatalogStore` +
+> `PgCatalogStore` (`store.rs`, gồm `load_active`/`publish`); FE đã gọi
+> `/v1/search` (`lib/api.ts:198`); nginx location + `limit_req zone=search` sẵn.
+> Phần còn thiếu — crate `features/search`, field `Snapshot::search` (hiện còn
+> comment “lands in M1.5” ở `snapshot.rs`), route `/v1/search`, và DB5 backfill
+> `price_value`/`search_text`/`sys_search_term` trong TX publish (`dot-3c` DB5).
 
 **File**
 
@@ -326,6 +335,7 @@ pkgs/backend/crates/cmds/src/api/{v1,modules}.rs   (routes search/filters/produc
 ## M1.6 — Live qua nginx
 
 > **DONE (2026-12-13)** ở mức backend: `scripts/smoke-dot3.sh` boot CSV mode, chờ Ready, assert products/filters/compare/GraphQL data + `screen(home)`/webhook 401 — ALL OK. Chạy stack nginx+Astro đầy đủ vẫn làm thủ công khi deploy (compose); `PUBLIC_USE_MOCK=false` + GraphQL loopback đã nối qua `fetchScreen`.
+> **Chưa verify (2026-12-14):** script boot **thẳng** `$BIN server` trên `PUBLIC_TCP` (không qua nginx), nên các dòng dưới đây (Host thật, `graphql_gate` từ ngoài → 404, HTTP cache) mới chỉ đúng ở tầng backend. Search trong script chưa có vì M1.5b chưa làm.
 
 **Bước**
 
@@ -371,6 +381,16 @@ pkgs/backend/crates/cmds/src/api/{v1,modules}.rs   (routes search/filters/produc
 ## M1.8 — Frontend parity (đối chiếu Figma)
 
 > **P0/P1 DONE (`b353b3e`). P2 (product detail) DEFERRED theo quyết định 2026-12-13** — phụ thuộc kiến trúc dữ liệu detail; kèm theo `/v1/product` và cột `ingredients/highlights/warnings` cũng hoãn. **P3 (desktop) DEFERRED** sau Đợt 3 như ghi chú gốc.
+>
+> **Trạng thái thật (2026-12-14, codegraph):** FE **đã viết xong** khung detail —
+> `pages/product/[id].astro` + `ProductDetail.svelte` (tabs Nổi bật/Thành Phần/
+> Thông tin, đọc `highlights`/`warnings`/`ingredients`/`description`, bảng DMB),
+> `fetchProduct` gọi `GET /v1/product?id=`. Thiếu ở backend: `catalog::Product`
+> chỉ có `description` (không 3 field detail; TS `mocks/products.ts` đã khai),
+> `data/normalize.rs` cố ý bỏ qua cột detail, **route `/v1/product` chưa tồn tại**
+> (v1 hiện chỉ health/feedback/graphql/filters/products/compare) ⇒ live 404.
+> GraphQL `product(id)` cũng mới trả `description` — chỉ cần mở rộng nếu sau này
+> bỏ CSR detail.
 
 Nguồn: `docs/design.json` (Mobile `Home/Search/Search - Filter/Search -
 Compare` + product detail 3957:12251). Phụ thuộc: M1.2 (detail fields),
@@ -449,7 +469,7 @@ M1.4/M1.5 (detail + `total` + server filters).
 
 ### M2.1 — Cache policy
 
-> **DONE (2026-12-13)** trừ bước 4: Astro `middleware.ts` đặt `Cache-Control: public, max-age=60, SWR=300` + `X-Accel-Expires: 60` cho HTML (trừ `/search` → `no-store`, bỏ qua `_astro`); REST/GraphQL trả `no-store` từ backend. `/img/` header chờ S3.1 (chưa có route/proxy ảnh).
+> **DONE (2026-12-13)** trừ bước 4: Astro `middleware.ts` đặt `Cache-Control: public, max-age=60, SWR=300` + `X-Accel-Expires: 60` cho HTML (trừ `/search` → `no-store`, bỏ qua `_astro`); REST/GraphQL trả `no-store` từ backend. `/img/` header chờ S3.1 (chưa có route/proxy ảnh — backend lẫn nginx đều chưa có `/img/`; thuộc `dot-5`).
 
 **Bước**
 
@@ -466,6 +486,12 @@ M1.4/M1.5 (detail + `total` + server filters).
 **File:** `crates/cmds/src/api/modules.rs` (Configure), `restapi` output không đổi.
 
 > **PARTIAL (2026-12-13).** `X-Data-Version` + `ETag` + `Cache-Control: no-store` đã có trên REST/GraphQL qua hook mới `Output::extra_headers()` (`library-restapi` + `module.rs` chèn header lúc build response); test assert header + đổi version. **304/`If-None-Match` DEFERRED**: dispatcher chưa đưa header cho handler nên chưa đọc được `If-None-Match` — cần mở rộng `library-restapi` (đưa request headers vào handler context).
+>
+> **Trạng thái thật (2026-12-14, codegraph):** `if-none-match`/`if_none_match` = **0 symbol**
+> toàn workspace; `library-restapi` **không có** đường nào nhận request headers
+> (không `HeaderMap`, không `req.headers`) — đây là việc chính của M2.2. Phần
+> “thêm `X-Data-Version`” ở bước 1 đã xong; chỉ còn 304 + `X-Data-Version` trên
+> `/health` ready (bước 3) cần kiểm.
 
 **Bước**
 
@@ -478,7 +504,7 @@ M1.4/M1.5 (detail + `total` + server filters).
 
 ### M2.3 — Rate limit
 
-> **DONE (2026-12-13)** ở mức cấu hình: `limit_req_zone` feedback/search + `limit_req_status 429` trong `conf/nginx/http.conf`; locations đặt trước regex REST chung + `error_page 429 = @too_many` trả JSON trong `01-public.conf`. Chưa chạy `nginx -t`/curl lặp trong môi trường này (không có openresty local) — kiểm chứng khi chạy stack.
+> **DONE (2026-12-13)** ở mức cấu hình: `limit_req_zone` feedback/search + `limit_req_status 429` trong `conf/nginx/http.conf`; locations đặt trước regex REST chung + `error_page 429 = @too_many` trả JSON trong `01-public.conf`. Chưa chạy `nginx -t`/curl lặp trong môi trường này (không có openresty local) — kiểm chứng khi chạy stack. Zone `search` đã khai nhưng route backend còn chờ M1.5b.
 
 **File:** `conf/nginx/http.conf` (khai báo `limit_req_zone`, http context) +
 `conf/nginx/http.d/vhost/01-public.conf` (location `search`/`feedback` đặt **trước**
@@ -501,6 +527,11 @@ không, ghi nhận ở log. Không chặn MVP.
 ---
 
 ## Checkpoint C3
+
+> **Chưa đạt (2026-12-14):** 3 dòng dưới đây **không pass** với code hiện tại —
+> `REST search` (route chưa có, M1.5b), `REST product` (route chưa có, P2),
+> `ETag → 304` (M2.2 chưa đọc `If-None-Match`). `Rate limit` cần stack nginx thật
+> mới assert 429. Các dòng còn lại đã xanh (xem ghi chú từng mục ở trên).
 
 | Kiểm tra | Lệnh | Kỳ vọng |
 |---|---|---|
