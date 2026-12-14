@@ -48,11 +48,11 @@ M1.2 Sheet + normalize + validate                      DONE 2026-12-13 (CSV+Goog
 M1.3 Snapshot persist + warm start + refresh           DONE 2026-12-13 (file warm-start; DB chờ M1.5b)
 M1.4 GraphQL data read-only (render → dot-3b)          DONE 2026-12-13 (chung crate với RG1)
 M1.5a REST filters/products/compare                    DONE 2026-12-13
-M1.5b search (crate/BM25, /v1/search, storage)         DEFERRED — DDL+store+FE sẵn; thiếu crate/route/Snapshot.index
+M1.5b search (crate/BM25, /v1/search, storage)         DONE 2026-12-14 (crate `libraries/search` + route + DB5 backfill)
 M1.6 live qua nginx + smoke                            DONE 2026-12-13 (scripts/smoke-dot3.sh, CSV mode)
 M1.7 webhook                                           DONE 2026-12-13
-M1.8 frontend parity (P0 → P1 → P2; P3 desktop để sau) P0/P1 DONE (b353b3e); P2 DEFERRED; P3 DEFERRED
-M2.1 cache → M2.2 ETag/X-Data-Version → M2.3 rate limit M2.1/M2.3 DONE; M2.2 PARTIAL (304 deferred)
+M1.8 frontend parity (P0 → P1 → P2; P3 desktop để sau) P0/P1 DONE (b353b3e); P2 DONE 2026-12-14 (detail contract); P3 DEFERRED
+M2.1 cache → M2.2 ETag/X-Data-Version → M2.3 rate limit M2.1 DONE; M2.2 DONE 2026-12-14 (dispatcher 304); M2.3 config DONE (verify nginx ở stack thật)
 ```
 
 ---
@@ -291,12 +291,20 @@ pkgs/backend/crates/features/api/src/modules.rs
 > Phần còn thiếu — crate `features/search`, field `Snapshot::search` (hiện còn
 > comment “lands in M1.5” ở `snapshot.rs`), route `/v1/search`, và DB5 backfill
 > `price_value`/`search_text`/`sys_search_term` trong TX publish (`dot-3c` DB5).
+>
+> **DONE (2026-12-14):** crate `libraries/search` (pure: normalize tiếng Việt →
+> tokenize → postings + facet bitsets → BM25 k1=1.2/b=0.75×field-boost → prefix
+> range; trigram **không làm** theo D2 — prefix+AND đủ cho golden hiện tại);
+> `Snapshot.search` dựng lại mỗi lần load; `GET /v1/search` (summary+`score`,
+> `total` trước phân trang); DB5 backfill thật trong TX publish (`price_value`,
+> `search_text`, `sys_search_term`, `avg_doc_len`, `index_format`). Verify:
+> `cargo test -p search -p data -p cmds` + clippy workspace sạch, smoke-dot3 ALL OK.
 
 **File**
 
 ```text
-pkgs/backend/crates/features/search/Cargo.toml
-pkgs/backend/crates/features/search/src/{lib,normalize,tokenize,index,bm25,trie,trigram,range}.rs
+pkgs/backend/crates/libraries/search/Cargo.toml
+pkgs/backend/crates/libraries/search/src/{lib,normalize,bm25}.rs (+ tests/golden.rs)
 pkgs/backend/crates/features/data/src/{store,store_pg,warm_start,refresh}.rs
 sql/postgres/06-create-search-storage.sql + sql/mysql/06-create-search-storage.sql
 pkgs/backend/crates/cmds/src/api/{v1,modules}.rs   (routes search/filters/products/product/compare)
@@ -391,6 +399,14 @@ pkgs/backend/crates/cmds/src/api/{v1,modules}.rs   (routes search/filters/produc
 > (v1 hiện chỉ health/feedback/graphql/filters/products/compare) ⇒ live 404.
 > GraphQL `product(id)` cũng mới trả `description` — chỉ cần mở rộng nếu sau này
 > bỏ CSR detail.
+>
+> **DONE (2026-12-14):** backend contract đã khớp FE — `catalog::Product` thêm
+> `ingredients`/`highlights`/`warnings` (serde-default, snapshot cũ vẫn đọc được);
+> `normalize` split/trim + truncate kèm warning theo `docs/08 §3.1/§3.5`
+> (ingredients ≤2000, highlights ≤5×200, warnings ≤3×500); **route
+> `GET /v1/product?id=`** (200 full / 404 lạ / 422 rỗng); GraphQL `product(id)`
+> mở rộng 3 field; `compare` mang theo detail (`docs/08 §3.5`); list/search vẫn
+> omit cả 4 field. Verify: test modules + smoke-dot3 (fixture good đã thêm cột).
 
 Nguồn: `docs/design.json` (Mobile `Home/Search/Search - Filter/Search -
 Compare` + product detail 3957:12251). Phụ thuộc: M1.2 (detail fields),
@@ -492,6 +508,11 @@ M1.4/M1.5 (detail + `total` + server filters).
 > (không `HeaderMap`, không `req.headers`) — đây là việc chính của M2.2. Phần
 > “thêm `X-Data-Version`” ở bước 1 đã xong; chỉ còn 304 + `X-Data-Version` trên
 > `/health` ready (bước 3) cần kiểm.
+>
+> **DONE (2026-12-14):** 304 làm ở tầng dispatcher (`library-restapi/src/module.rs`)
+> — so `If-None-Match` (kể cả `W/` yếu, danh sách, `*`) với `ETag` output vừa tạo,
+> GET/HEAD khớp → `304` không body; không cần đổi `Handler` trait. `/health` ready
+> trả thêm `X-Data-Version`/`ETag`. Verify: `etag_304_and_stale_200` + smoke-dot3.
 
 **Bước**
 
@@ -528,10 +549,10 @@ không, ghi nhận ở log. Không chặn MVP.
 
 ## Checkpoint C3
 
-> **Chưa đạt (2026-12-14):** 3 dòng dưới đây **không pass** với code hiện tại —
-> `REST search` (route chưa có, M1.5b), `REST product` (route chưa có, P2),
-> `ETag → 304` (M2.2 chưa đọc `If-None-Match`). `Rate limit` cần stack nginx thật
-> mới assert 429. Các dòng còn lại đã xanh (xem ghi chú từng mục ở trên).
+> **Cập nhật (2026-12-14):** `REST search`, `REST product`, `ETag → 304` **đã pass**
+> ở tầng backend (unit test + `smoke-dot3.sh`). Chỉ còn `Rate limit` (+ kiểm tra
+> Host/`graphql_gate`) cần stack nginx thật mới assert 429 — thuộc verify khi
+> deploy, không chặn code Đợt 3.
 
 | Kiểm tra | Lệnh | Kỳ vọng |
 |---|---|---|

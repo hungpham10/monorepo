@@ -173,16 +173,16 @@ Postgres 16 docker).
 
 ---
 
-## DB5 — Search index trên nền DB-truth (deferred, thuộc M1.5b)
+## DB5 — Search index trên nền DB-truth (thuộc M1.5b)
 
-Chưa làm — chờ thuật toán search được chốt riêng (xem `docs/09`). Khi làm:
-
-1. Publish backfill `sys_catalog_doc.price_value`/`search_text` + `sys_search_term`
-   trong cùng TX publish (hiện đang `NULL`/`''` — payload JSON vẫn đủ để rebuild).
-2. `avg_doc_len`/`index_format` ở `sys_catalog_version` được điền thật.
-3. `GET /api/<slug>/v1/search` + facet counts generic (thay 8 tham số hardcode
-   trong `graphql::resolve::filter_products`) — vẫn thuộc `/v1` nếu additive.
-4. Warm-start dựng `search::Index` từ DB active (đã có khung `load_active`).
+> **DONE (2026-12-14).** `libraries/search` (pure) + `Snapshot::search` dựng lại
+> mỗi lần load (cả file lẫn DB); publish backfill thật `price_value` (parse từ
+> display string), `search_text` (cùng pipeline normalize), toàn bộ
+> `sys_search_term` (`[[doc_idx, field_mask, weighted_tf]]`), `avg_doc_len`,
+> `index_format = search::INDEX_FORMAT` trong cùng TX; `GET /v1/search`
+> (AND+prefix+facets+range, BM25, tie-break `key` asc). Trigram/suggest vẫn
+> không làm (D2/D3 trong `docs/09`). Verify: `cargo test -p search -p data -p cmds`,
+> clippy sạch, `smoke-dot3` ALL OK.
 
 **Doc:** `docs/09` (toàn bộ), `docs/08 §3.8.3` (ghi chú deferred).
 
