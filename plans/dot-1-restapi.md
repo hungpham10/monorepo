@@ -12,9 +12,9 @@ component + module bằng YAML, để các hệ thống sau này chỉ việc �
 |---|---|---|---|---|---|
 | 1A | [dot-1a-restapi-core.md](dot-1a-restapi-core.md) | Chốt hợp đồng HTTP: `ApiError` headers, query theo method, `check()` bắt buộc, `serve(state)` | — | 2–3 ngày | **DONE** (`cf761ef`) |
 | 1B | [dot-1b-component-model.md](dot-1b-component-model.md) | `Handler` trait + `HandlerEntry` registry, `Gate::Named`, `Route/Module` serde, macro-restapi, `AppState` extensions | 1A | 3–4 ngày | **DONE** (`ea05023`) |
-| 1C | [dot-1c-yaml-assembly.md](dot-1c-yaml-assembly.md) | Parse/validate YAML, ghép module, multi-system/instance, CLI `validate` | 1B | 3–4 ngày | **1C.0 done (`d23ee42`), 1C.1–1C.8 pending** |
-| 1D | [dot-1d-restapi-hardening.md](dot-1d-restapi-hardening.md) | Hệ thống mẫu chạy bằng YAML, dọn known gaps, benchmark, freeze contract | 1C.1+ | 2–3 ngày | **BLOCKED by 1C.1+** |
-| 1E | [dot-1e-bundle-va-sql.md](dot-1e-bundle-va-sql.md) | `bundle` (X1.1), loader FE (X1.2), F1, D1 SQL — chạy song song 1A–1D | — | 4–5 ngày | **pending** |
+| 1C | [dot-1c-yaml-assembly.md](dot-1c-yaml-assembly.md) | Parse/validate YAML, ghép module, multi-system/instance, CLI `validate` | 1B | 3–4 ngày | **DONE** (1C.0 `d23ee42` + 1C.1–1C.8 `c3e2190`) |
+| 1D | [dot-1d-restapi-hardening.md](dot-1d-restapi-hardening.md) | Hệ thống mẫu chạy bằng YAML, dọn known gaps, benchmark, freeze contract | 1C.1+ | 2–3 ngày | **UNBLOCKED** (next) |
+| 1E | [dot-1e-bundle-va-sql.md](dot-1e-bundle-va-sql.md) | `bundle` (X1.1), loader FE (X1.2), F1, D1 SQL — chạy song song 1A–1D | — | 4–5 ngày | **D1 + 1E.2 + 1E.3–1E.6 DONE** |
 
 Tổng Đợt 1: **~1.5–2 tuần** nếu 1E làm song song.
 
@@ -30,8 +30,9 @@ Tổng Đợt 1: **~1.5–2 tuần** nếu 1E làm song song.
   kế sai — đây là bài test của cả 1B + 1C.
 - **1E** độc lập (bundle/SQL/FE), không chờ restapi; chạy song song để không
   lãng phí thời gian.
-- **Ưu tiên hiện tại:** slice `admin/auth/token/tenant` (xem `dot-4-admin-va-exporter.md`
-  Track A) chạy song song được với 1C.1+, không cần `bundle`/`catalog`/Assembly.
+- **Ưu tiên hiện tại:** Track A (slice `admin/auth/token/tenant`, xem
+  `dot-4-admin-va-exporter.md`) đã **DONE** (`c96986e`); Track B chờ Đợt 2/3
+  (1C + 1E.2 đã có).
 
 ## Điểm chốt hợp đồng (contract freeze)
 
@@ -54,14 +55,14 @@ Tổng Đợt 1: **~1.5–2 tuần** nếu 1E làm song song.
 - `Module::try_configure()` resolve `input_name` + `handler()` + `gate.resolve_names()` lúc build.
 - **Chưa có:** `Assembly::from_file/validate/instantiate/configure`, CLI, fixtures, docs.
 
-### Sau **1C.1–1C.8** (chưa làm):
+### Sau **1C.1–1C.8** (đã xong — commit `c3e2190`):
 
 - `Assembly::from_file/validate/instantiate/configure`.
 - `examples/validate-assembly.rs` (hoặc CLI) chạy được trên fixture.
 - 6 lỗi validate: unknown input/handler/gate/component, duplicate route, path sai.
 - `docs/07-restapi-assembly.md` (hoặc §10 của `docs/03`) chứa schema YAML.
 
-### Sau **1D** (blocked):
+### Sau **1D** (UNBLOCKED — chưa làm):
 
 - `config/assembly.yaml` + `config/assembly.dev.yaml` lắp được ít nhất 2 system
   (global + petverse) và build ra route thật.
@@ -99,8 +100,8 @@ json!({"slug": slug}), &state)` → `Vec<Module>` → `serve`. Không còn hàm
 
 ## Bắt đầu
 
-- **Nhánh A (restapi):** làm **1C.1–1C.8** (Assembly parse/validate/instantiate + CLI +
-  fixtures + docs). Đây là blocker của 1D.
+- **Nhánh A (restapi):** 1C đã xong; làm tiếp **1D** (`config/assembly.yaml` hệ
+  thống mẫu + dọn known gaps + benchmark + freeze contract).
 - **Nhánh B (ưu tiên admin/auth/token/tenant):** xem
   [dot-4-admin-va-exporter.md](dot-4-admin-va-exporter.md) **Track A**:
   S1 SQL baseline (D1.2 + RBAC/host_slug/key_version + platform seed +

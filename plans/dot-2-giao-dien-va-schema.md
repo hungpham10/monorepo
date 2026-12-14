@@ -1,5 +1,10 @@
 # Đợt 2 — Giao diện & schema thật
 
+> **Lịch sử:** các đường dẫn `features/api`/`features/graphql` trong file này là
+> cấu trúc trước `e7e139f` (2026-12-14). Hiện tại: `features/api` → `crates/cmds`
+> (`api/` là module), `features/graphql` → `features/storefront`, envelope →
+> `libraries/restapi/src/graphql.rs`.
+
 **Mục tiêu:** `backend` chạy được với bundle trên UDS + loopback, có
 `/health` và `/feedback`; Postgres có schema đích (RBAC, host-slug, platform
 tenant); frontend render bằng dữ liệu bundle (brand/theme/files).

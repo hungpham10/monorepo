@@ -21,9 +21,18 @@ hiện tại và các tài liệu trong `docs/`.
 > - Đợt 4 Track A: **DONE** (`c96986e`: `tenant`/`auth`/`token`/`admin` + `crypto`,
 >   S1–S6 wiring, `cargo test` + clippy xanh). Lưu ý tên package thực tế là
 >   `crypto/tenant/token/auth/admin` (không phải `petverse-*` như plan ghi).
-> - **Ưu tiên tiếp theo:** Đợt 3 (Sheet → Snapshot → GraphQL/REST live) — điều kiện tiên quyết đã đủ (1E + Đợt 2); 1D chạy song song/tuỳ chọn.
+> - **Ưu tiên tiếp theo (2026-12-14):** Đợt 3/3c đã xong ⇒ còn lại: 1D (hệ thống mẫu
+>   bằng YAML + dọn gaps + benchmark + freeze contract), Đợt 4 Track B
+>   (exporter/warm start/secrets), RG3/RG4 (dot-3b), rồi Đợt 5 → Đợt 6. Mục
+>   deferred: M1.5b/DB5 search, FE-P2 product detail, M2.2 304.
 > - **Đợt 3b (Render GraphQL):** RG0–RG2 + phần còn lại của Đợt 3 (M1.2–M1.4/M1.5a/M1.6/M1.7/M2) đã code xong 2026-12-13 (workspace test/clippy sạch, FE 135 test, smoke-dot3 ALL OK). Còn deferred: RG3/RG4, M1.5b search, FE-P2 product detail, M2.2 304 — xem `dot-3`/`dot-3b`.
 > - **Đợt 3c (API versioning + DB-truth ingest):** DONE 2026-12-13 — toàn bộ API sang `/api/<scope>/<version>/<feature>` (GraphQL gồm vào), DB là nguồn sự thật qua chunked ingest API (`SHEET_SOURCE=db`), đảo D1 trong `docs/09 §7.1`. Verify: workspace test/clippy sạch, FE 137 test + build OK, `smoke-dot3` + `smoke-ingest` ALL OK (PG thật qua docker). Còn treo: DB5 search index (M1.5b), xoá alias nginx graphql sau 1 release, push `main` (chưa có remote) — xem `dot-3c`.
+> - **Refactor cấu trúc (2026-12-14, `e7e139f`):** `features/api` → `crates/cmds`
+>   (bin `backend`, clap: `server --sock` / `token encrypt|decrypt`),
+>   `features/graphql` → `features/storefront`, envelope
+>   `GraphqlRequest`/`GraphqlOutput` → `libraries/restapi`. Các plan DONE giữ
+>   đường dẫn lịch sử (có banner); plan PENDING dùng path mới (`crates/cmds/src/...`,
+>   `-p cmds`, `-p storefront`). URL `/api/<slug>/v1/graphql` và headers không đổi.
 > - **Quy ước socket (2026-12-12):** public backend socket đổi tên
 >   `lazycat.sock` → `backend.sock` (`/var/run/backend.sock` trong container,
 >   `PUBLIC_SOCK` cho dev). Admin socket giữ nguyên `lazycat-admin.sock`.
@@ -108,7 +117,7 @@ song song.
   `Authorization`, body token, `abt_*`.
 - **Fail closed:** host lạ → `404`; bundle thiếu/hỏng → `503` + `Retry-After`;
   thiếu role → `403`; thiếu OIDC config → `503`.
-- **Một nguồn schema:** bundle Rust (`core`) và TS (`sites/bundle.ts`) phải
+- **Một nguồn schema:** bundle Rust (`bundle`/`catalog`) và TS (`sites/bundle.ts`) phải
   khớp `docs/06`; test round-trip bằng cùng một file fixture.
 - **Schema nguồn:** `sql/postgres/*.sql` + `sql/mysql/*.sql` (không tạo schema
   thứ hai trong feature crate).
@@ -119,7 +128,7 @@ song song.
 |---|---|---|
 | `library-restapi` | `Handler`/`FnHandler`/`handler_fn`, `HandlerEntry` registry, `Gate::Named/resolve_names`, `Route/Branch/Module` serde, `ComponentEntry`, `input_names/input_contains/input_name`, `serve(path,state,configures)`, `AppState` extensions, **`Assembly` YAML loader** (`from_file/validate/instantiate/instantiate_static/configure/describe`), CLI example, 9 fixtures | Hệ thống mẫu bằng YAML (1D.1), benchmark/freeze (1D) |
 | `macro-restapi` | `#[handler(name=...)]` (struct/fn), `#[gate]`, `#[component]` | Không còn là stub |
-| Backend crates | `restapi`, `typetag`, `resolver`, `secret`, macros (`typetag`, `restapi`), **`crypto`, `tenant`, `auth`, `token`, `admin`** (Track A, `c96986e`), **`bundle`, `catalog`** (1E.2) | `data`, `api`, `search`, `graphql`, `feedback` |
+| Backend crates | `restapi`, `typetag`, `resolver`, `secret`, macros (`typetag`, `restapi`), **`crypto`, `tenant`, `auth`, `token`, `admin`** (Track A, `c96986e`), **`bundle`, `catalog`** (1E.2), `data`, `feedback`, `storefront` (read model), `cmds` (bin `backend`) | `search` (M1.5b/DB5) |
 | Frontend | 61 file, pages/components/stores/mocks, `package-lock.json`, bundle loader (`BUNDLE_FILE`, 1E.3–1E.6) | `www` redirect (edge, Đợt 5), F2/F3 (Đợt 2) |
 | SQL | `00/03/04/99` + seed; `DOUBLE PRECISION`; `sys_token_map.tenant_id NOT NULL`; `sys_host_slug/sys_role/sys_role_map/sys_key_version` (trong `03`); `sys_user.token_id` nullable | D2 schema đầy đủ (Đợt 2) |
 | nginx | Lua OIDC đầy đủ | `/img/`, rule engine, reload bundle, internal metrics |
@@ -138,7 +147,9 @@ song song.
 
 ## Việc đầu tiên
 
-1C và Track A đã xong. Việc tiếp theo:
+1C, 1E, Đợt 2, Đợt 3/3c và Track A đã xong. Còn lại (2026-12-14):
 
-- **main:** 1D (hệ thống mẫu bằng YAML + dọn known gaps + benchmark + freeze contract).
-- **song song được:** 1E.3 (FE bundle loader) rồi Đợt 2 (1E.2 đã xong).
+- **1D:** hệ thống mẫu bằng YAML + dọn known gaps + benchmark + freeze contract.
+- **Đợt 4 Track B:** exporter + warm start + secrets (X1.3, X1.4, X1.6).
+- **3b RG3/RG4:** build-machine auth (`abt_`) + publish/rollback (chờ Đợt 5/4).
+- **Deferred:** M1.5b/DB5 search, FE-P2 product detail, M2.2 304; rồi Đợt 5 → Đợt 6.

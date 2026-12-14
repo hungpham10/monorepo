@@ -29,7 +29,7 @@ E3 (staff — chỉ khi có thiết kế)
 **File**
 
 ```text
-pkgs/backend/crates/features/api/src/internal.rs
+pkgs/backend/crates/cmds/src/api/internal.rs
 pkgs/backend/crates/features/data/src/tenant.rs
 ```
 
@@ -154,7 +154,7 @@ pkgs/backend/crates/features/data/src/tenant.rs
 
 ### Backend
 
-**File:** `features/data/src/reload.rs`, `features/api/src/main.rs`
+**File:** `features/data/src/reload.rs`, `crates/cmds/src/serve.rs`
 
 **Bước**
 
@@ -290,8 +290,8 @@ dùng cấu hình mới, không restart.
 **File**
 
 ```text
-pkgs/backend/crates/features/api/src/images.rs
-pkgs/backend/crates/features/api/src/s3.rs
+pkgs/backend/crates/cmds/src/api/images.rs
+pkgs/backend/crates/cmds/src/api/s3.rs
 ```
 
 **Bước**
@@ -327,7 +327,7 @@ pkgs/backend/crates/features/api/src/s3.rs
 
 **Done:** `/img/products/a.webp` trả ảnh từ S3; mapping sai → default; traversal
 không thể đọc ngoài prefix.
-**Verify:** `cargo test -p api images` + `curl -I /img/...`.
+**Verify:** `cargo test -p cmds images` + `curl -I /img/...`.
 
 ---
 

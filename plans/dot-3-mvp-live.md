@@ -1,5 +1,11 @@
 # Đợt 3 — MVP live (Sheet → Snapshot → API)
 
+> **Lịch sử:** các đường dẫn `features/api`/`features/graphql` trong file này là
+> cấu trúc trước `e7e139f` (2026-12-14). Hiện tại: `features/api` → `crates/cmds`
+> (`api/` là module), `features/graphql` → `features/storefront`, envelope →
+> `libraries/restapi/src/graphql.rs`. Riêng các block deferred (M1.5b, M2.2,
+> FE-P2) đã viết lại path mới.
+
 **Mục tiêu:** dữ liệu thật từ Google Sheet đi vào Snapshot trong RAM; Astro SSR
 render home/category/product bằng GraphQL; islands dùng REST; site chạy live qua
 nginx với cache/ETag đúng.
@@ -280,11 +286,11 @@ pkgs/backend/crates/features/api/src/modules.rs
 **File**
 
 ```text
-pkgs/backend/crates/libraries/search/Cargo.toml
-pkgs/backend/crates/libraries/search/src/{lib,normalize,tokenize,index,bm25,trie,trigram,range}.rs
+pkgs/backend/crates/features/search/Cargo.toml
+pkgs/backend/crates/features/search/src/{lib,normalize,tokenize,index,bm25,trie,trigram,range}.rs
 pkgs/backend/crates/features/data/src/{store,store_pg,warm_start,refresh}.rs
 sql/postgres/06-create-search-storage.sql + sql/mysql/06-create-search-storage.sql
-pkgs/backend/crates/features/api/src/routes/{search,filters,products,product,compare}.rs
+pkgs/backend/crates/cmds/src/api/{v1,modules}.rs   (routes search/filters/products/product/compare)
 ```
 
 **Bước**
@@ -313,7 +319,7 @@ pkgs/backend/crates/features/api/src/routes/{search,filters,products,product,com
 6. Test từng route: 200, 422 (limit/quá 4), 404 (product), encoding tiếng Việt.
 
 **Done:** REST trả dữ liệu Snapshot, không I/O ngoài RAM trên request path.
-**Verify:** `cargo test -p search -p data -p api`.
+**Verify:** `cargo test -p search -p data -p cmds`.
 
 ---
 
@@ -457,7 +463,7 @@ M1.4/M1.5 (detail + `total` + server filters).
 
 ### M2.2 — `X-Data-Version` + `ETag`/304
 
-**File:** `features/api/src/middleware.rs` (Configure), `restapi` output không đổi.
+**File:** `crates/cmds/src/api/modules.rs` (Configure), `restapi` output không đổi.
 
 > **PARTIAL (2026-12-13).** `X-Data-Version` + `ETag` + `Cache-Control: no-store` đã có trên REST/GraphQL qua hook mới `Output::extra_headers()` (`library-restapi` + `module.rs` chèn header lúc build response); test assert header + đổi version. **304/`If-None-Match` DEFERRED**: dispatcher chưa đưa header cho handler nên chưa đọc được `If-None-Match` — cần mở rộng `library-restapi` (đưa request headers vào handler context).
 
@@ -498,7 +504,7 @@ không, ghi nhận ở log. Không chặn MVP.
 
 | Kiểm tra | Lệnh | Kỳ vọng |
 |---|---|---|
-| Unit backend | `cargo test -p data -p search -p graphql -p api` | xanh |
+| Unit backend | `cargo test -p data -p search -p storefront -p cmds` | xanh |
 | Warm start | chạy binary với DB down + snapshot có sẵn | `/` 200 (fallback file, `source=file`) |
 | GraphQL | query product | đúng dữ liệu |
 | REST | search/filter/product/compare | 200 |

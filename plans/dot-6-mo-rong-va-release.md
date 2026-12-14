@@ -130,7 +130,7 @@ M4.4 observability → M4.5 smoke/e2e → M4.6 release/runbook
 **Bước**
 
 1. Sửa backend target:
-   - `cargo build --release --locked -p api` (crate `api` đã tồn tại từ Đợt 2).
+   - `cargo build --release --locked -p cmds` (crate `cmds`, bin `backend`, từ refactor `e7e139f`).
    - Nếu workspace có nhiều binary, chỉ định `--bin backend`.
 2. Sửa frontend target:
    - `ARG INTERNAL_GRAPHQL_URL=http://127.0.0.1:80` (bỏ `:3000`).

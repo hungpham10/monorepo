@@ -1,5 +1,10 @@
 # Đợt 3c — API versioning + DB làm nguồn sự thật (ingest)
 
+> **Lịch sử:** các đường dẫn `features/api`/`features/graphql` trong file này là
+> cấu trúc trước `e7e139f` (2026-12-14). Hiện tại: `features/api` → `crates/cmds`
+> (`api/` là module), `features/graphql` → `features/storefront`, envelope →
+> `libraries/restapi/src/graphql.rs`.
+
 Hai thay đổi kiến trúc, một đợt:
 
 1. **Versioning:** mọi API đổi sang dạng `/api/<scope>/<version>/<feature>…`

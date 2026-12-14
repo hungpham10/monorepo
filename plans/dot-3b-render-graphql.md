@@ -1,5 +1,10 @@
 # Đợt 3b — Render GraphQL (screen trees qua GraphQL)
 
+> **Lịch sử:** các đường dẫn `features/api`/`features/graphql` trong file này là
+> cấu trúc trước `e7e139f` (2026-12-14). Hiện tại: `features/api` → `crates/cmds`
+> (`api/` là module), `features/graphql` → `features/storefront`, envelope →
+> `libraries/restapi/src/graphql.rs`.
+
 CR: biến GraphQL từ "data cho SSR" thành **một bề mặt duy nhất cho mọi thông tin render** — màn hình nào, component cụ thể nào, props cuối cùng (nội dung + style + layout). Contract đầy đủ ở `docs/10-render-graphql.md`; task ID khớp heading của doc đó.
 
 > **Quan hệ với các đợt:** RG0–RG2 thuộc Đợt 3 (không cần exporter, chạy trên bundle hand-authored). RG3 phụ thuộc Đợt 5 (edge). RG4 phụ thuộc Đợt 4 Track B (exporter/admin). M1.4 trong `dot-3` vẫn là **data GraphQL** (`products`/`product`/`filters`/`siteInfo`); đợt này thêm **render GraphQL** (`screen`/`screenByPath`/`section`) trên cùng endpoint `/api/<slug>/v1/graphql`.
@@ -77,7 +82,7 @@ pkgs/backend/crates/features/graphql/src/query.rs
 pkgs/backend/crates/features/graphql/src/types.rs
 pkgs/backend/crates/features/graphql/src/resolve.rs
 pkgs/backend/crates/features/graphql/src/loader.rs     # DataLoader (giữ từ M1.4)
-pkgs/backend/crates/features/graphql/src/input.rs      # GraphqlRequest
+pkgs/backend/crates/features/graphql/src/input.rs      # GraphqlRequest (nay ở libraries/restapi/src/graphql.rs)
 pkgs/backend/crates/features/graphql/tests/screen.rs
 pkgs/backend/Cargo.toml                                # workspace member
 pkgs/backend/crates/features/data/src/tenant.rs        # TenantRuntime::new(cfg, ui) + ui()
