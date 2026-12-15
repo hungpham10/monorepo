@@ -249,8 +249,9 @@ All error bodies are JSON `{ "error": string }`, except `302` redirects.
 ### 6.7 Public GraphQL for build machines (RG3)
 
 One location (`~ ^/api/[a-z0-9-]+/v[0-9]+/graphql`, §5), two branches decided in an
-`access_by_lua_block` ported from the opsense pattern (`04-api.conf` +
-`map/01-jwt.conf` + `map/05-cors.conf`):
+`access_by_lua_block` ported from the opsense pattern (`04-api.conf`, extended
+`map/01-auth.conf` §6.1 — the existing scope/oidc_name maps, **not** a new
+`map/01-jwt.conf` — + new `map/05-cors.conf`):
 
 | Branch | Condition | Behaviour |
 |---|---|---|

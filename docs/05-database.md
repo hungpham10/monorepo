@@ -299,9 +299,13 @@ CREATE TABLE sys_search_term (
 
 ### 3.15 `sys_ui_screen`
 
-One row per published screen. The exporter copies the active rows into
-`Tenant.ui` (`docs/06-tenant-bundle.md §2.4`); the GraphQL render surface and
-the Astro fallback read **only** the bundle copy, never this table.
+One row **per publish** of a screen (history, like `sys_catalog_version`
+§3.12 — decided 2026-12-15, plan `dot-3b` RG4 decision B: UI publish uses
+the same versioning discipline as the catalog DB-truth pipeline in
+`docs/08 §3.8`, not a separate `published_at`/`version`-row model). The
+exporter copies the `active = 1` rows into `Tenant.ui`
+(`docs/06-tenant-bundle.md §2.4`); the GraphQL render surface and the
+Astro fallback read **only** the bundle copy, never this table.
 
 ```sql
 CREATE TABLE sys_ui_screen (
@@ -310,24 +314,33 @@ CREATE TABLE sys_ui_screen (
   screen_key   VARCHAR(64)  NOT NULL,
   route        VARCHAR(255) NOT NULL,
   doc          JSONB        NOT NULL,   -- one Screen (docs/10 §2)
-  version      INTEGER      NOT NULL DEFAULT 1,
-  published_at TIMESTAMPTZ,
-  created_at   TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at   TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT uk_sys_ui_screen UNIQUE (tenant_id, screen_key)
+  data_version VARCHAR(64)  NOT NULL,   -- SHA-256 hex of canonical doc JSON
+  active       SMALLINT     DEFAULT NULL,  -- 1 = active publish; NULL = superseded
+  created_at   TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uk_sys_ui_screen_ver    UNIQUE (tenant_id, screen_key, data_version),
+  CONSTRAINT uk_sys_ui_screen_active UNIQUE (tenant_id, screen_key, active),
+  CONSTRAINT ck_sys_ui_screen_active CHECK (active IS NULL OR active = 1)
 );
 CREATE INDEX IF NOT EXISTS idx_sys_ui_screen_route ON sys_ui_screen(tenant_id, route);
 ```
 
 - `screen_key` equals `doc.id`; `route` equals `doc.route` (exporter verifies
   they agree — a mismatch fails the export).
-- `version` mirrors the tenant's `ui.version` increments: publishing any
-  screen bumps `version` for that row; the exporter writes the max as
-  `ui.version`.
-- `published_at IS NULL` means draft: drafts are **not** exported.
-- Rollback (RG4) keeps the previous `doc` in `sys_ui_screen_version`
-  (`screen_id, version, doc, published_at`) so a publish can be reverted
-  without rebuilding the bundle from scratch.
+- `data_version` is the SHA-256 hex content hash of the canonical Screen
+  JSON (same rule as §3.12). Publishing an identical doc is a no-op
+  (`ON CONFLICT DO NOTHING`); the row **is** the undo history — there is
+  no separate `sys_ui_screen_version` table.
+- Only `active = 1` rows are exported; superseded rows stay for rollback.
+- Publish and rollback run in one transaction under
+  `pg_advisory_xact_lock(tenant_id)` (same discipline as catalog publish,
+  `docs/08 §3.8`): flip old `active` → `NULL`, set the target row
+  `active = 1`, and bump the per-tenant `ui_version` counter in
+  `sys_catalog_meta` (key `ui_version`) — the exporter writes that as
+  `Tenant.ui.version` (`docs/10 §9`), monotonic across publishes **and**
+  rollbacks. Rollback flips `active` back to a previous row; no new row.
+- Writes go through the admin API (RG4), **not** `/v1/ingest` — ingest is
+  the sheet values-grid path; a UI doc is JSON validated by `validate_ui`
+  (publish gate). Same staging discipline, different payload.
 
 ### 3.16 `sys_catalog_batch`
 
@@ -494,7 +507,7 @@ WHERE tenant_id = $1;
 - `sys_sitemap.hidden = TRUE` implies `required_role_id IS NOT NULL`.
 - One host does not share its `id` with another host; `www` is a redirect at the edge/middleware, not a row.
 - Deleting a tenant cascades to its slugs, roles, role maps, and OIDC rows; `sys_sitemap`/`sys_filemap`/`sys_token_map`/`sys_user` use `ON DELETE CASCADE` in the target schema too.
-- `sys_ui_screen`: `(tenant_id, screen_key)` unique; `screen_key` and `route` must agree with `doc.id` / `doc.route`; only rows with `published_at IS NOT NULL` are exported; `doc` must pass `validate_ui` before publish (`docs/10 §2`, `§6`).
+- `sys_ui_screen`: `(tenant_id, screen_key, data_version)` and `(tenant_id, screen_key, active)` unique; `screen_key` and `route` must agree with `doc.id` / `doc.route`; only `active = 1` rows are exported; `doc` must pass `validate_ui` before publish (`docs/10 §2`, `§6`).
 
 ## 9. Security
 
@@ -519,7 +532,7 @@ WHERE tenant_id = $1;
 11. **D2.8** Add FK constraints for `jwt_secret`, `oidc_client_secret`, `session_secret` → `sys_token_map(id)`.
 12. **D2.9** `sys_user.token_id`: change from `NOT NULL` to nullable (migration). Do not store plaintext `abt_*`.
 13. **D2.10** Update `docs/01`, `docs/02`, `docs/04`, and `architecture.md` (no `tenants.toml`).
-14. **D2.11** Add `sys_ui_screen` (+ `sys_ui_screen_version` for RG4 rollback) per §3.15; pg + mysql.
+14. **D2.11** Add `sys_ui_screen` per §3.15 (rows are the publish history — no separate version table); pg + mysql.
 
 `99-create-indexes.sql` gains:
 
