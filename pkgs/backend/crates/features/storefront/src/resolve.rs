@@ -12,9 +12,11 @@ use serde_json::{Value, json};
 
 use crate::types::{ProductFilterInput, ScreenParams};
 
-/// Shared product filter (GraphQL `products` + render `products` source).
-/// Mirrors `filterDemoProducts` (TS): AND across categories, OR within one;
-/// `q` tokens must all appear in name/brand/health/description (lowercase).
+/// Shared facet filter (GraphQL `products` query + render `products`
+/// source without `q`). Mirrors `filterDemoProducts` (TS): AND across
+/// categories, OR within one; `q` tokens must all appear in
+/// name/brand/health/description (lowercase). With a `q` the render
+/// source goes through the search index instead — see [`sources_for`].
 #[allow(clippy::too_many_arguments)] // one filter dimension per param, by design
 pub fn filter_products<'a>(
     products: &'a [Product],
@@ -202,21 +204,49 @@ fn sources_for(
         let value = match ds {
             bundle::DataSource::Products => {
                 let empty: Vec<Product> = Vec::new();
-                let all: &[Product] = snapshot
-                    .as_ref()
-                    .map(|s| s.products.as_slice())
-                    .unwrap_or(&empty);
-                let mut filtered = filter_products(
-                    all,
-                    params.q.as_deref(),
-                    params.r#type.as_deref().unwrap_or(&[]),
-                    params.life_stage.as_deref().unwrap_or(&[]),
-                    params.health_need.as_deref().unwrap_or(&[]),
-                    params.species.as_deref().unwrap_or(&[]),
-                    params.brand.as_deref().unwrap_or(&[]),
-                    params.price_min,
-                    params.price_max,
-                );
+                // With `q`, resolve through the Snapshot search index (BM25,
+                // accent folding, prefix recall — `docs/09 §8.3`, `docs/10 §5`)
+                // so SSR screen results match `GET /v1/search`; without `q`
+                // it is the plain facet filter.
+                let has_q = params.q.as_deref().is_some_and(|q| !q.trim().is_empty());
+                let mut filtered: Vec<&Product> = match (has_q, snapshot.as_ref()) {
+                    (true, Some(snap)) => {
+                        let result = snap.search.search(&search::SearchRequest {
+                            query: params.q.clone().unwrap_or_default(),
+                            types: params.r#type.clone().unwrap_or_default(),
+                            life_stages: params.life_stage.clone().unwrap_or_default(),
+                            health_needs: params.health_need.clone().unwrap_or_default(),
+                            species: params.species.clone().unwrap_or_default(),
+                            brands: params.brand.clone().unwrap_or_default(),
+                            price_min: params.price_min,
+                            price_max: params.price_max,
+                            limit: usize::MAX,
+                            offset: 0,
+                        });
+                        result
+                            .hits
+                            .iter()
+                            .filter_map(|h| snap.get(&h.key))
+                            .collect()
+                    }
+                    _ => {
+                        let all: &[Product] = snapshot
+                            .as_ref()
+                            .map(|s| s.products.as_slice())
+                            .unwrap_or(&empty);
+                        filter_products(
+                            all,
+                            params.q.as_deref(),
+                            params.r#type.as_deref().unwrap_or(&[]),
+                            params.life_stage.as_deref().unwrap_or(&[]),
+                            params.health_need.as_deref().unwrap_or(&[]),
+                            params.species.as_deref().unwrap_or(&[]),
+                            params.brand.as_deref().unwrap_or(&[]),
+                            params.price_min,
+                            params.price_max,
+                        )
+                    }
+                };
                 if params.limit.is_some() || params.offset.is_some() {
                     let offset = params.offset.unwrap_or(0).max(0) as usize;
                     let limit = params.limit.map(|l| l.max(0) as usize);

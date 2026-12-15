@@ -4883,6 +4883,7 @@ dependencies = [
  "catalog",
  "chrono",
  "data",
+ "search",
  "serde",
  "serde_json",
  "tokio",

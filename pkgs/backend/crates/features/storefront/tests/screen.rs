@@ -151,6 +151,23 @@ async fn render_surface_resolves_home_and_search() {
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["id"], "prod_001");
 
+    // With `q`, the products source resolves through the search index
+    // (docs/10 §5): accent-less query matches accented description text.
+    let by_q = exec(
+        rt.clone(),
+        "query($id: ID!, $p: ScreenParams) { screen(id: $id, params: $p) { sections { component props } } }",
+        serde_json::json!({"id": "search", "p": {"q": "mo ta"}}),
+    )
+    .await;
+    let grid = by_q["screen"]["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["component"] == "ProductGrid")
+        .expect("grid");
+    let items = grid["props"]["content"]["items"].as_array().expect("items");
+    assert_eq!(items.len(), 2);
+
     let unknown = exec(
         rt.clone(),
         "query($id: ID!) { screen(id: $id) { id } }",

@@ -326,6 +326,12 @@ Order of operations for `screen(id, params)`:
 2. For each name in `screen.data`, load that source from the Snapshot,
    applying `params` where the source accepts them (`products`, `filters`).
    Sources are a closed set (§2); unknown names are rejected at export.
+   The `products` source accepts `params.q`: when `q` is present, it
+   resolves through the Snapshot's search index (`docs/09 §8.3` — BM25,
+   accent folding, prefix recall), the same semantics as
+   `GET /v1/search`; without `q` it is the plain facet filter. Ordering
+   and result shape follow the `q` path, so an SSR `search` screen and
+   the REST island search never diverge.
 3. For each section (recursively through slots): start from
    `section.props`, apply each `bindings` entry (`content[key] = source[path]`),
    then merge style tokens (below). A section whose bound source is missing
