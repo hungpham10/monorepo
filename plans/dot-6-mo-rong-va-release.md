@@ -125,6 +125,24 @@ M4.4 observability → M4.5 smoke/e2e → M4.6 release/runbook
 
 ### M4.2 — Earthfile
 
+> **ĐÃ LÀM PHẦN LỚN (2026-12-15).** `Earthfile` ở repo root đã có đủ:
+> `+backend` (`cargo build --release --locked -p cmds`), `+frontend`
+> (`INTERNAL_GRAPHQL_URL=http://127.0.0.1:80`, `PUBLIC_USE_MOCK=false`,
+> `npm ci`), **`+lualib`** (clone tag-pinned `lua-resty-openidc/session/
+> jwt/http/openssl/ffi-zlib` + `luarocks install lua-cjson` → `/out/resty`,
+> bắt chước `../opsense-rs/Earthfile` — phần này trước đây không có trong
+> plan/doc nào), `+image` (supervisor + alloy qua apt Grafana,
+> `EXPOSE 80`, `HEALTHCHECK :8081/healthz`) kèm **build guard**:
+> `nginx -t` + `luajit require(lc.edge, lc.tenant, lc.session,
+> resty.openidc)` + `luajit -bl lc/edge.lua`.
+> `conf/nginx/map/` được cài vào image thành `conf/map.d/` (đổi tên có
+> chủ đích — sửa `http.conf` phải nhớ chi tiết này).
+>
+> **Chưa làm (giữ dưới dạng bước):** bỏ `COPY fixtures/bundle.json`
+> (hiện vẫn bake fixture dev vào image — xoá khi exporter X1.3 ở Đợt 4
+> xong, xem bước 2); `USER` non-root (bước 3). Kiểm chứng build thực tế
+> (`earthly +image`) chưa chạy trong môi trường này.
+
 **File:** `Earthfile`
 
 **Bước**
@@ -136,11 +154,19 @@ M4.4 observability → M4.5 smoke/e2e → M4.6 release/runbook
    - `ARG INTERNAL_GRAPHQL_URL=http://127.0.0.1:80` (bỏ `:3000`).
    - `PUBLIC_USE_MOCK=false`.
    - **Không** copy `bundle.json` vào image; bundle do exporter/volume tạo lúc
-     runtime.
+     runtime. *(TẠM thời: Earthfile hiện COPY `models/bundle/tests/fixtures/
+     bundle.json` vào `/var/lib/lazycat/bundle.json` tới khi X1.3 có; khi đó
+     phải là volume, nếu không redeploy đè mất bundle runtime.)*
    - `npm ci` dùng lockfile; cache layer.
 3. Runtime image:
    - Copy `build/backend`, `build/astro-dist`, `build/astro-node-modules`,
      `build/node`, `conf/nginx`, Lua libs.
+   - Lua libs từ stage `+lualib` (plain-Lua vendored + `cjson.so`); repo
+     `conf/nginx/lua/` → `/usr/local/openresty/nginx/lua/`.
+   - `conf/nginx/map/` → image `conf/map.d/`; `http.d/` giữ nguyên tên;
+     `http.conf` → `nginx.conf`.
+   - Build guard trước khi đóng image: `nginx -t`, `luajit` require các
+     module `lc.*` + `resty.openidc`, `luajit -bl lc/edge.lua`.
    - `USER` non-root cho app? nginx cần root cho :80 — dùng `nginx` master root,
      worker `nobody`; api chạy user riêng, socket `0666`/group.
    - `VOLUME /var/lib/lazycat`.
@@ -150,6 +176,18 @@ M4.4 observability → M4.5 smoke/e2e → M4.6 release/runbook
    (`docker history`, `grep`).
 
 ### M4.3 — Supervisor + env + boot order
+
+> **ĐÃ LÀM PHẦN LỚN (2026-12-15).** `conf/supervisord.conf` đã có 4 program
+> (`backend` priority 10, `astro` 20, `nginx` 30, `alloy` 40), foreground,
+> log ra `/var/log/lazycat/*.log`, env backend set trong file:
+> `BUNDLE_FILE`, `DATA_DIR`, `INTERNAL_EDGE_TOKEN` (passthrough từ env
+> container); astro: `HOST`/`PORT`/`BUNDLE_FILE`/`INTERNAL_GRAPHQL_URL`.
+>
+> **Chưa làm:** program `bundle-init` (chạy `backend export-bundle` trước
+> backend — phụ thuộc exporter X1.3 Đợt 4); env `RUST_LOG` cho backend;
+> `.env.example`; test boot order (bước 5). Các env khác trong bước 2
+> (`DATABASE_URL`, `MASTER_KEY`, …) truyền qua container env chứ không
+> khai báo trong supervisord.
 
 **File:** `conf/supervisord.conf` (hoặc `supervisord/*.ini`), `.env.example`
 
