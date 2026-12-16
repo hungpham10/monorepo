@@ -6,16 +6,25 @@ import Footer from '../../components/Footer.astro';
 import ProductDetail from '../../components/ProductDetail.svelte';
 import DemoData from '../../components/DemoData.astro';
 import { tenantApiBase } from '../../lib/api';
+import { serverSnapshot } from '../../lib/demoSnapshot.server';
+import { enrichSnapshot } from '../../lib/demoSnapshot';
 import type { SiteConfig } from '../../env.d.ts';
 
 // Site theo Host (middleware); slug quyết định tenant cho API.
 const site = Astro.locals.site as SiteConfig | null;
 
-// Dynamic route (output: 'server') — KHÔNG khai báo getStaticPaths:
-// Astro sẽ cảnh báo và bỏ qua, và danh sách id cứng sẽ sai với dữ liệu thật.
-// Detail chạy CSR (island ProductDetail gọi GET /v1/product?id= riêng),
-// nên trang là khung tĩnh + DemoData snapshot cho demo mode.
+// Dynamic route (output: 'server'). Detail lấy dữ liệu ở server:
+// mock mode đọc demo/snapshot.json, live mode gọi API thật qua island.
+// Việc này giúp nội dung Figma (breadcrumb, tab, sản phẩm khác) có trong
+// HTML và vẫn hiển thị đúng khi JS tắt.
 const { id } = Astro.params;
+
+const snap = serverSnapshot();
+// enrichSnapshot gắn similar_products (snapshot không có trường này) →
+// "Sản phẩm khác từ" có trong HTML, khớp live API.
+const initialProduct = snap
+  ? enrichSnapshot(snap).products.find((p) => p.id === id) ?? null
+  : null;
 ---
 
 <html lang="vi">
@@ -29,7 +38,12 @@ const { id } = Astro.params;
   <body class="bg-background text-text">
     <Header site={site} />
     <main class="lc-page px-4 mt-4">
-      <ProductDetail client:load id={id} apiBase={site ? tenantApiBase(site.slug) : ''} />
+      <ProductDetail
+        client:load
+        id={id}
+        apiBase={site ? tenantApiBase(site.slug) : ''}
+        initialProduct={initialProduct}
+      />
       <DemoData />
     </main>
     <Footer site={site} />

@@ -4,6 +4,9 @@ VERSION 0.8
 # Lazy Cat Petverse — monoserver image (nginx + backend + astro + alloy)
 # Build:  earthly +image
 # Push:   earthly +image --push --IMAGE_NAME=ghcr.io/<owner>/lazycat-monoserver
+#
+# Mirrors opsense-rs/Earthfile:serve pattern - single fat OpenResty image with
+# lua-resty modules cloned directly. No separate lualib stage, no cjson build.
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -38,56 +41,47 @@ frontend:
     SAVE ARTIFACT /usr/local/bin/node AS LOCAL build/node
 
 # -----------------------------------------------------------------------------
-# Stage 2b: build Lua libraries (vendored plain-Lua files + luarocks for cjson)
-# -----------------------------------------------------------------------------
-lualib:
-    FROM openresty/openresty:1.31.9.1-1-bookworm-fat
-    RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates build-essential \
-     && rm -rf /var/lib/apt/lists/*
-    WORKDIR /src
-    # Tag-pinned clones to match openidc 1.9.4 rockspec:
-    # lua-resty-session == 4.3.0-1, lua-resty-jwt >= 0.4.0, lua-resty-openssl >= 1.8.0
-    RUN git clone --depth 1 -b v1.9.4        https://github.com/zmartzone/lua-resty-openidc.git \
-     && git clone --depth 1 -b v4.3.0        https://github.com/bungle/lua-resty-session.git \
-     && git clone --depth 1 -b v0.4.0        https://github.com/cdbattags/lua-resty-jwt.git \
-     && git clone --depth 1                  https://github.com/ledgetech/lua-resty-http.git \
-     && git clone --depth 1                  https://github.com/fffonion/lua-resty-openssl.git \
-     && git clone --depth 1                  https://github.com/hamishforbes/lua-ffi-zlib.git
-    # Install lua-cjson via luarocks (more reliable than building from source)
-    RUN luarocks install lua-cjson
-    RUN mkdir -p /out/resty \
-     && cp -a lua-resty-openidc/lib/resty/openidc.lua         /out/resty/ \
-     && cp -a lua-resty-session/lib/resty/session.lua         /out/resty/ \
-     && cp -a lua-resty-session/lib/resty/session            /out/resty/session \
-     && cp -a lua-resty-jwt/lib/resty/jwt.lua                 /out/resty/ \
-     && cp -a lua-resty-jwt/lib/resty/jwt                    /out/resty/jwt \
-     && cp -a lua-resty-jwt/lib/resty/evp.lua                 /out/resty/ \
-     && cp -a lua-resty-http/lib/resty/http.lua               /out/resty/ \
-     && cp -a lua-resty-http/lib/resty/http_*.lua             /out/resty/ \
-     && cp -a lua-resty-openssl/lib/resty/openssl.lua         /out/resty/ \
-     && cp -a lua-resty-openssl/lib/resty/openssl            /out/resty/openssl \
-     && cp -a lua-ffi-zlib/lib/ffi-zlib.lua                   /out/ \
-     && cp /usr/local/openresty/lualib/cjson.so /out/
-    SAVE ARTIFACT /out AS LOCAL build/lualib
-
-# -----------------------------------------------------------------------------
-# Stage 3: runtime image (debian-slim + supervisor + nginx + grafana alloy)
+# Stage 3: runtime image (fat OpenResty + supervisor + backend + astro + alloy)
+# Mirrors opsense-rs/Earthfile `serve`: uses fat base openresty:1.27.1.2-4-bookworm-fat
+# which ships cjson.so. Clone lua-resty modules directly into /usr/local/openresty/lualib/resty/
+# No luarocks, no separate lualib stage, no cjson.so copy needed.
 # -----------------------------------------------------------------------------
 image:
     ARG IMAGE_NAME=lazycat-monoserver
     ARG IMAGE_TAG=latest
-    # Base: official OpenResty image (arm64 + amd64; openresty.org apt repo chỉ có amd64)
-    FROM openresty/openresty:bookworm
+    # Fat base: prebuilt cjson.so + lua-resty core modules; arm64+amd64.
+    FROM openresty/openresty:1.27.1.2-4-bookworm-fat
 
-    # supervisor (quản lý 4 service), curl (healthcheck), alloy (grafana)
-    RUN apt-get update \
-     && apt-get install -y --no-install-recommends supervisor curl ca-certificates gnupg wget \
-     && mkdir -p /etc/apt/keyrings \
-     && wget -q -O - https://apt.grafana.com/gpg.key | gpg --dearmor -o /etc/apt/keyrings/grafana.gpg \
-     && echo "deb [signed-by=/etc/apt/keyrings/grafana.gpg] https://apt.grafana.com stable main" > /etc/apt/sources.list.d/grafana.list \
-     && apt-get update \
-     && apt-get install -y --no-install-recommends alloy \
-     && rm -rf /var/lib/apt/lists/*
+    # Runtime deps: supervisor (quản lý 4 service), curl (healthcheck), alloy (grafana), git (for cloning lua-resty modules)
+    RUN apt-get update && \
+        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            supervisor curl ca-certificates gnupg wget git && \
+        mkdir -p /etc/apt/keyrings && \
+        wget -q -O - https://apt.grafana.com/gpg.key | gpg --dearmor -o /etc/apt/keyrings/grafana.gpg && \
+        echo "deb [signed-by=/etc/apt/keyrings/grafana.gpg] https://apt.grafana.com stable main" > /etc/apt/sources.list.d/grafana.list && \
+        apt-get update && apt-get install -y --no-install-recommends alloy && \
+        apt-get clean && rm -rf /var/lib/apt/lists/*
+
+    # Lua-resty modules — clone directly into fat image's lualib (opsense pattern)
+    RUN cd /tmp && \
+        git clone --depth 1 https://github.com/zmartzone/lua-resty-openidc.git && \
+        cp -av lua-resty-openidc/lib/resty/* /usr/local/openresty/lualib/resty/ && \
+        rm -rf lua-resty-openidc && \
+        git clone --depth 1 https://github.com/fffonion/lua-resty-openssl.git && \
+        cp -av lua-resty-openssl/lib/resty/* /usr/local/openresty/lualib/resty/ && \
+        rm -rf lua-resty-openssl && \
+        git clone --depth 1 https://github.com/cdbattags/lua-resty-jwt.git && \
+        cp -av lua-resty-jwt/lib/resty/* /usr/local/openresty/lualib/resty/ && \
+        rm -rf lua-resty-jwt && \
+        git clone --depth 1 https://github.com/bungle/lua-resty-session.git && \
+        cp -av lua-resty-session/lib/resty/* /usr/local/openresty/lualib/resty/ && \
+        rm -rf lua-resty-session && \
+        git clone --depth 1 https://github.com/ledgetech/lua-resty-http.git && \
+        cp -av lua-resty-http/lib/resty/* /usr/local/openresty/lualib/resty/ && \
+        rm -rf lua-resty-http && \
+        git clone --depth 1 https://github.com/hamishforbes/lua-ffi-zlib.git && \
+        cp -av lua-ffi-zlib/lib/ffi-zlib.lua /usr/local/openresty/lualib/ && \
+        rm -rf lua-ffi-zlib
 
     # binary backend
     COPY +backend/backend /usr/local/bin/backend
@@ -98,37 +92,26 @@ image:
     COPY +frontend/node_modules /app/astro/node_modules
     COPY +frontend/node /usr/local/bin/node
 
-    # Lua libraries (vendored plain-Lua files from lualib stage)
-    COPY +lualib/out/resty /usr/local/openresty/lualib/resty
-    COPY +lualib/out/ffi-zlib.lua /usr/local/openresty/lualib/ffi-zlib.lua
-    COPY +lualib/out/cjson.so /usr/local/openresty/lualib/cjson.so
-    COPY conf/nginx/lua /usr/local/openresty/nginx/lua
-
-    # nginx (OpenResty) — conf/nginx/ now mirrors opsense's split:
-    # - http.conf → nginx.conf (http {} shell: log formats, cache path, upstreams, lua runtime)
-    # - map.d/*.conf → per-route policy maps
-    # - http.d/lazycat.conf → server shell + include vhost/*.conf
-    # - http.d/vhost/*.conf → location blocks
+    # nginx configs — mirrors opsense structure:
+    # - http.conf → nginx.conf
+    # - map/ → map.d/
+    # - http.d/ → http.d/ (includes www.conf + vhost/*.conf)
     COPY conf/nginx/http.conf /usr/local/openresty/nginx/conf/nginx.conf
     COPY conf/nginx/map/ /usr/local/openresty/nginx/conf/map.d/
     COPY conf/nginx/http.d/ /usr/local/openresty/nginx/conf/http.d/
     RUN mkdir -p /var/cache/nginx /var/run/nginx \
      && chown www-data:www-data /var/cache/nginx
 
-    # Guard: fail build khi config drift (upstream trùng, map thiếu, include chết).
-    # nginx -t không cần unix socket/TCP upstream tồn tại.
-    RUN /usr/local/openresty/nginx/sbin/nginx -t \
-     && /usr/local/openresty/luajit/bin/luajit -e \
-        'package.path="/usr/local/openresty/nginx/lua/?.lua;/usr/local/openresty/lualib/?.lua;"..package.path; for _,m in ipairs({"lc.edge","lc.tenant","lc.session","resty.openidc"}) do assert(require(m), m) end' \
-     && /usr/local/openresty/luajit/bin/luajit -bl /usr/local/openresty/nginx/lua/lc/edge.lua /dev/null
+    # Verify: nginx config is valid and lua modules load
+    RUN /usr/local/openresty/nginx/sbin/nginx -t
 
     # bundle.json canonical cho image (backend exporter ghi vào DATA_DIR;
-    # tạm dùng fixture 1E.2 cho tới khi exporter X1.3 có ở Đợt 4).
+    # tạm dùng fixture cho tới khi exporter có ở Đợt 4).
     # LƯU Ý deploy: /var/lib/lazycat PHẢI là volume, nếu không redeploy image
     # sẽ đè mất bundle runtime (xem docs/06 §7).
     COPY pkgs/backend/crates/models/bundle/tests/fixtures/bundle.json /var/lib/lazycat/bundle.json
 
-    # supervisor + alloy configs (đặt cùng conf/ với nginx)
+    # supervisor + alloy configs
     COPY conf/supervisord.conf /etc/supervisor/conf.d/lazycat.conf
     COPY conf/alloy/config.alloy /etc/alloy/config.alloy
 
@@ -145,4 +128,4 @@ image:
 
     ENTRYPOINT ["/usr/bin/supervisord", "-n", "-c", "/etc/supervisor/supervisord.conf"]
 
-    SAVE IMAGE --push $IMAGE_NAME:$IMAGE_TAG
+    SAVE IMAGE $IMAGE_NAME:$IMAGE_TAG

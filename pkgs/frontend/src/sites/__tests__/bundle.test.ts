@@ -78,9 +78,16 @@ describe('bundle.BundleCache (TTL reload + fail safe)', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     fs.writeFileSync(file, '{ hỏng');
-
-    expect(cache.get()?.version).toBe(3);
-    expect(errSpy).toHaveBeenCalled();
+    // Ép mtime khác hẳn để không phụ thuộc độ phân giải timestamp của FS:
+    // reload chỉ chạy khi mtime/size đổi (xem `get()`).
+    const future = new Date(Date.now() + 5000);
+    fs.utimesSync(file, future, future);
+    // TTL 0 → stat ngay trong `get()`, nhưng cần ≥1ms để `lastCheck` lùi.
+    return new Promise<void>((resolve) => setTimeout(() => {
+      expect(cache.get()?.version).toBe(3);
+      expect(errSpy).toHaveBeenCalled();
+      resolve();
+    }, 5));
   });
 
   it('returns null (fail closed) when file is missing at first load', () => {

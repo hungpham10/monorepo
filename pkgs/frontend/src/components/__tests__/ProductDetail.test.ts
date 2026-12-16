@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { render, fireEvent } from '@testing-library/svelte';
+import { render, fireEvent, screen } from '@testing-library/svelte';
 import ProductDetail from '../ProductDetail.svelte';
 
 describe('ProductDetail (CSR)', () => {
@@ -42,5 +42,68 @@ describe('ProductDetail (CSR)', () => {
   it('id không tồn tại → trạng thái không tìm thấy', async () => {
     const { findByText } = render(ProductDetail, { props: { id: 'khong-ton-tai' } });
     expect(await findByText('Không tìm thấy sản phẩm')).toBeInTheDocument();
+  });
+});
+
+describe('ProductDetail (SSR initialProduct)', () => {
+  const product = {
+    id: 'prod_003',
+    name: 'Whiskas Adult Tuna',
+    image_url: '/images/prod_003.svg',
+    price: '150.000đ',
+    brand: 'Whiskas',
+    species: 'cat',
+    product_type: 'dry',
+    life_stage: 'adult',
+    health_needs: ['urinary'],
+    description: 'Hạt cá ngừ, hỗ trợ sức khỏe đường tiết niệu.',
+    nutrition: {
+      protein: 30, fat: 12, fiber: 3, moisture: 10, calcium: 1.2, phosphorus: 1, carb: 38,
+    },
+    protein_pct: 33.3,
+    carb_pct: 42.2,
+    highlights: ['Hỗ trợ tiết niệu'],
+    warnings: ['Nên cho uống đủ nước mỗi ngày để giảm nguy cơ đọng sỏi.'],
+    similar_products: [
+      {
+        id: 'prod_020',
+        name: 'Kitten Whiskas Junior Milk',
+        image_url: '/images/prod_020.svg',
+        price: '28.000đ',
+        brand: 'Whiskas',
+        species: 'cat',
+        product_type: 'wet',
+        life_stage: 'kitten',
+        health_needs: ['immunity', 'appetite'],
+        description: 'Pate sữa cho mèo con.',
+        nutrition: { protein: 10, fat: 6, fiber: 0.8, moisture: 82, calcium: 0.9, phosphorus: 0.9 },
+      },
+    ],
+  };
+
+  it('render nội dung SSR khi có initialProduct (không chờ fetch)', () => {
+    const { getByText, queryByText } = render(ProductDetail, {
+      props: { id: 'prod_003', initialProduct: product as any },
+    });
+    expect(getByText('Trang Chủ')).toBeInTheDocument();
+    // Tên xuất hiện ở breadcrumb và h1 → dùng getAllByText.
+    expect(screen.getAllByText('Whiskas Adult Tuna').length).toBeGreaterThanOrEqual(2);
+    expect(getByText('150.000đ')).toBeInTheDocument();
+    expect(getByText(/ĐẠM \(DMB\) 33\.3%/)).toBeInTheDocument();
+    expect(getByText(/CARB \(DMB\) 42\.2%/)).toBeInTheDocument();
+    expect(getByText('⭐️ Nổi bật')).toBeInTheDocument();
+    expect(getByText('Thành Phần')).toBeInTheDocument();
+    expect(getByText('Thông tin sản phẩm')).toBeInTheDocument();
+    // Không còn trạng thái "Đang tải..." khi đã có dữ liệu server.
+    expect(queryByText('Đang tải...')).toBeNull();
+  });
+
+  it('render "Sản phẩm khác từ" từ similar_products', () => {
+    const { getByText } = render(ProductDetail, {
+      props: { id: 'prod_003', initialProduct: product as any },
+    });
+    expect(getByText('Sản phẩm khác từ Whiskas')).toBeInTheDocument();
+    expect(getByText('Kitten Whiskas Junior Milk')).toBeInTheDocument();
+    expect(getByText('28.000đ')).toBeInTheDocument();
   });
 });

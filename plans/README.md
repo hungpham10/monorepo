@@ -1,9 +1,10 @@
-# Kế hoạch triển khai — Lazy Cat Petverse (Plan v7)
+# Kế hoạch — Lazy Cat Petverse
 
-Thư mục này chia việc triển khai Plan v7 thành 6 đợt. Riêng **Đợt 1 được tách
-nhỏ thành 1A–1E** để hoàn thiện và tối ưu `library-restapi` (component + lắp ghép
-bằng YAML) trước. Mỗi file là một kế hoạch step-by-step, bám theo trạng thái repo
-hiện tại và các tài liệu trong `docs/`.
+**Làm MVP:** chỉ [mvp-3h.md](mvp-3h.md) (3 giờ). File `dot-*` và
+`restapi-component-model.md` là lịch sử Plan v7, không thực thi trong MVP.
+
+Thư mục này từng chia Plan v7 thành 6 đợt. Đợt 1 tách 1A–1E cho
+`library-restapi`. Giữ lại để tra cứu, không phải việc tiếp theo.
 
 > **Trạng thái cập nhật (2026-12-11):**
 > - 1A: **DONE** (`cf761ef`).
@@ -147,9 +148,4 @@ song song.
 
 ## Việc đầu tiên
 
-1C, 1E, Đợt 2, Đợt 3/3c và Track A đã xong. Còn lại (2026-12-14):
-
-- **1D:** hệ thống mẫu bằng YAML + dọn known gaps + benchmark + freeze contract.
-- **Đợt 4 Track B:** exporter + warm start + secrets (X1.3, X1.4, X1.6).
-- **3b RG3/RG4:** build-machine auth (`abt_`) + publish/rollback (chờ Đợt 5/4).
-- **Deferred/còn verify:** P3 desktop; verify full-stack nginx (429/gate) khi deploy; rồi Đợt 5 → Đợt 6. (M1.5b/DB5, FE-P2, M2.2 DONE 2026-12-14.)
+Mở [mvp-3h.md](mvp-3h.md) và làm bước 0 → 3. 1D, Track B, RG3/RG4, Đợt 5, Đợt 6 nằm ngoài 3 giờ.

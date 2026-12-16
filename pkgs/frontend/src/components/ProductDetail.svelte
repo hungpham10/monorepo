@@ -8,17 +8,33 @@
   export let id = '';
   /** Base API theo tenant; rỗng → đọc meta lc-api-base của trang */
   export let apiBase = '';
+  /** Dữ liệu server-rendered (mock mode). Live mode → island tự fetch. */
+  export let initialProduct: Product | null = null;
   const client: ApiClient | undefined = apiBase ? createApiClient(apiBase) : undefined;
 
   type Tab = 'noi-bat' | 'thanh-phan' | 'thong-tin';
   let tab: Tab = 'noi-bat';
 
-  let product: Product | null = null;
-  let related: Product[] = [];
-  let loading = true;
+  let product: Product | null = initialProduct;
+  let related: Product[] = relatedFor(initialProduct);
+  // Live mode: đã có dữ liệu server thì vẫn refresh khi JS khởi động.
+  // Mock + có initial: không fetch lại để giữ nội dung SSR / tránh 2 lần load.
+  let loading = !initialProduct;
   let failed = false;
 
   const browser = typeof window !== 'undefined';
+
+  /**
+   * "Sản phẩm khác từ <brand>": live API trả `similar_products`; snapshot
+   * (mock) không có trường đó, nên fallback cùng nguồn với API — các sản phẩm
+   * cùng brand khác sản phẩm đang xem, giới hạn 3.
+   */
+  function relatedFor(p: Product | null): Product[] {
+    if (!p) return [];
+    const similar = p.similar_products?.slice(0, 3);
+    if (similar?.length) return similar;
+    return [];
+  }
 
   const TYPE_LABELS: Record<string, string> = {
     dry: 'Hạt khô',
@@ -51,7 +67,7 @@
     }
   }
 
-  if (browser) load();
+  if (browser && (!initialProduct || import.meta.env.PUBLIC_USE_MOCK === 'false')) load();
 
   function fmt(v: number | undefined): string {
     return v == null ? '—' : `${v}%`;

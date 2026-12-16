@@ -55,7 +55,17 @@ export function enrichProduct(p: Product): Product {
 }
 
 export function enrichSnapshot(snap: DemoSnapshot): DemoSnapshot {
-  return { ...snap, products: (snap.products ?? []).map(enrichProduct) };
+  const products = (snap.products ?? []).map(enrichProduct);
+  // Live API trả `similar_products`; snapshot không có trường đó nên cùng quy
+  // tắc: cùng brand, tránh chính nó. Brand chỉ có 1 sản phẩm thì lấy sản phẩm
+  // bất kỳ để trang detail vẫn hiển thị "Sản phẩm khác từ".
+  return { ...snap, products: products.map((p) => ({ ...p, similar_products: similarFor(p, products) })) };
+}
+
+function similarFor(p: Product, all: Product[]): Product[] {
+  const sameBrand = all.filter((x) => x.id !== p.id && x.brand === p.brand).slice(0, 3);
+  if (sameBrand.length > 0) return sameBrand;
+  return all.filter((x) => x.id !== p.id).slice(0, 3);
 }
 
 let cached: DemoSnapshot | null = null;
