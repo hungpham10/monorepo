@@ -30,13 +30,12 @@ loki.write "grafana_cloud" {
 
 // ------------------------------------------------------------------
 // Metrics 1: backend /metrics (actix-web-prom)
-// Backend bind unix socket → scrape qua block nội bộ nginx 127.0.0.1:8081
-// (location /metrics, chỉ cho phép loopback). Scrape qua :80 sẽ bị block
-// public xử lý (không có /metrics) → target down.
+// Backend bind unix socket → scrape qua nginx :80 (location /metrics,
+// chỉ cho phép loopback).
 // ------------------------------------------------------------------
 prometheus.scrape "lazycat_api" {
     targets = [
-        { "__address__" = "127.0.0.1:8081", "job" = "backend" },
+        { "__address__" = "127.0.0.1:80", "job" = "backend" },
     ]
     metrics_path = "/metrics"
     forward_to   = [prometheus.remote_write.grafana_cloud.receiver]
@@ -47,7 +46,7 @@ prometheus.scrape "lazycat_api" {
 // ------------------------------------------------------------------
 prometheus.scrape "nginx" {
     targets = [
-        { "__address__" = "127.0.0.1:8081", "job" = "nginx" },
+        { "__address__" = "127.0.0.1:80", "job" = "nginx" },
     ]
     metrics_path = "/nginx_status"
     forward_to   = [prometheus.remote_write.grafana_cloud.receiver]

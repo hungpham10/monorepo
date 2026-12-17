@@ -45,6 +45,20 @@ enum Commands {
         public_tcp: Option<SocketAddr>,
     },
 
+    /// Write the tenant bundle (`BUNDLE_FILE`, default
+    /// `/var/lib/lazycat/bundle.json`) from Postgres.
+    ///
+    /// On-demand helper: `backend server` already generates the bundle on
+    /// first start before binding its socket, so Astro/nginx never serve a
+    /// host → tenant map that is missing or stale. Requires `DATABASE_URL`
+    /// (or `DB_DSN`) and a reachable Postgres; exits non-zero and writes
+    /// nothing when the database is unreachable.
+    Bundle {
+        /// Write the bundle from Postgres (`generate`).
+        #[command(subcommand)]
+        action: BundleAction,
+    },
+
     /// Encrypt/decrypt helpers cho `sys_token_map`.
     ///
     /// Encrypt 1 lần với master key hiện tại → in ra hex blob định dạng
@@ -65,6 +79,20 @@ enum Commands {
     Token {
         #[command(subcommand)]
         action: TokenAction,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum BundleAction {
+    /// Read every active tenant from Postgres (`sys_tenant`) and write the
+    /// bundle (`BUNDLE_FILE`, default `/var/lib/lazycat/bundle.json`).
+    ///
+    /// Exits non-zero and writes nothing when the database is unreachable, so
+    /// the supervisor retries instead of starting nginx/Astro on a stale map.
+    Generate {
+        /// Override the output path (default `$BUNDLE_FILE`).
+        #[arg(long, value_name = "PATH")]
+        out: Option<PathBuf>,
     },
 }
 
@@ -100,6 +128,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
         Commands::Server { sock, public_tcp } => {
             if let Err(e) = cmds::serve::run(sock, public_tcp).await {
                 eprintln!("server error: {e}");
+                std::process::exit(1);
+            }
+        }
+        Commands::Bundle {
+            action: BundleAction::Generate { out },
+        } => {
+            if let Err(e) = cmds::bundle_generate::run(out.as_ref()).await {
+                eprintln!("bundle generate error: {e}");
                 std::process::exit(1);
             }
         }
@@ -143,6 +179,8 @@ mod tests {
             vec!["backend", "server"],
             vec!["backend", "server", "--sock", "/var/run/backend.sock"],
             vec!["backend", "server", "--public-tcp", "127.0.0.1:8081"],
+            vec!["backend", "bundle", "generate"],
+            vec!["backend", "bundle", "generate", "--out", "/tmp/bundle.json"],
             vec![
                 "backend",
                 "token",

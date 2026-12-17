@@ -5,6 +5,7 @@
 //! (persisted to `snapshot.json` + Postgres search store) → RAM. This crate
 //! owns all I/O; `api` handlers only read `runtime.snapshot()`.
 
+pub mod bundle_generate;
 pub mod config;
 pub mod csv;
 pub mod google;

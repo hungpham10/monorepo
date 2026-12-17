@@ -2,8 +2,10 @@
 //!
 //! Env (see `docs/08 §2` for the full table):
 //! - `DATA_DIR` (required; unusable → exit non-zero, fail fast)
-//! - `BUNDLE_FILE` (default `/var/lib/lazycat/bundle.json`; missing/invalid →
-//!   degraded: listener up, `/healthz` 200, no tenant routes)
+//! - `BUNDLE_FILE` (default `/var/lib/lazycat/bundle.json`; on first start a
+//!   missing/invalid file is generated from Postgres before the listener
+//!   binds, then loaded; if generation is unavailable it degrades: listener
+//!   up, `/healthz` 200, no tenant routes)
 //! - `SHEET_SOURCE` (`google` default | `csv` | `db`), `SHEET_ID_<SLUG_UPPER>`,
 //!   `GOOGLE_SA_JSON_PATH`, `REFRESH_INTERVAL` (default `15m`),
 //!   `SHEETS_DIR` (CSV mode)
@@ -82,6 +84,35 @@ pub async fn run(
         }
     };
 
+    // First start: generate the tenant bundle from Postgres before loading it
+    // and before binding the listener, so Astro/nginx never start on a stale or
+    // missing host → tenant map. An existing valid bundle is reused as-is.
+    match data::bundle_generate::ensure_bundle(std::path::Path::new(&cfg.bundle_file)).await {
+        Ok(data::bundle_generate::BundleState::Existing) => {
+            eprintln!("backend: bundle reused ({})", cfg.bundle_file);
+        }
+        Ok(data::bundle_generate::BundleState::Generated) => {
+            eprintln!("backend: bundle generated from database ({})", cfg.bundle_file);
+        }
+        Err(e) => {
+            // Fail closed when a database is configured: the tenant map comes
+            // from Postgres, and serving a stale/absent bundle would let nginx
+            // and Astro answer with host → tenant mappings that are not true.
+            // Without DATABASE_URL there is nothing to generate from, so keep
+            // the image fixture / degraded boot documented in docs/06 §8.
+            let db_configured = std::env::var("DATABASE_URL")
+                .ok()
+                .filter(|v| !v.trim().is_empty())
+                .or_else(|| std::env::var("DB_DSN").ok().filter(|v| !v.trim().is_empty()))
+                .is_some();
+            if db_configured {
+                eprintln!("backend: cannot generate bundle from database ({e}); exiting so the supervisor retries");
+                std::process::exit(1);
+            }
+            eprintln!("backend: bundle not generated ({e}); DATABASE_URL unset, continuing without tenant routes");
+        }
+    }
+
     let state = AppState::stateless();
 
     // DB-truth catalog store (optional): `DATABASE_URL` unset or Postgres
@@ -105,6 +136,12 @@ pub async fn run(
     };
 
     let mut configures: Vec<Configure> = Vec::new();
+
+    // Admin tenant lookup endpoints (/api/admin/v1/tenant/{host}/id and
+    // /auth-config) used by nginx to resolve hosts. Registered globally so
+    // they exist regardless of which tenants are in the bundle.
+    configures.push(std::sync::Arc::new(admin::admin::configure()));
+
     match data::load_bundle(&cfg.bundle_file) {
         Ok(bundle) => {
             for runtime in data::runtimes_from_bundle(&bundle, &cfg) {

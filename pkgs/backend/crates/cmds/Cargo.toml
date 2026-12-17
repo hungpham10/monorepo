@@ -20,6 +20,7 @@ crypto = { path = "../libraries/crypto" }
 library-restapi = { path = "../libraries/restapi" }
 library-typetag = { path = "../libraries/typetag" }
 data = { path = "../features/data" }
+admin = { path = "../features/admin" }
 feedback = { path = "../features/feedback" }
 storefront = { path = "../features/storefront" }
 search = { path = "../libraries/search" }
@@ -38,3 +39,4 @@ chrono = { version = "0.4", features = ["serde"] }
 tempfile = "3"
 catalog = { path = "../models/catalog" }
 chrono = { version = "0.4", features = ["serde"] }
+regex = "1"

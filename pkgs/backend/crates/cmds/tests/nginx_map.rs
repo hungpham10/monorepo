@@ -1,0 +1,182 @@
+//! Regression tests for the edge auth map (`conf/nginx/map/01-jwt.conf`).
+//!
+//! `$jwt_required` decides whether nginx resolves a Bearer/OIDC token before
+//! proxying. Getting it wrong silently breaks whole namespaces: a missing rule
+//! made every public catalog read return 401, and a rule without the method
+//! prefix never matched because the map key is `$request_method$uri`.
+//!
+//! This parses the real config file (first matching regex wins, like nginx)
+//! so `cargo test` fails when the routing table drifts from the API surface.
+
+use std::fs;
+use std::path::PathBuf;
+
+use regex::Regex;
+
+/// Parsed `map $request_method$uri $jwt_required` block.
+struct JwtMap {
+    default: String,
+    /// `(regex, value)` in file order; nginx picks the first match.
+    rules: Vec<(Regex, String)>,
+}
+
+impl JwtMap {
+    fn load() -> Self {
+        // crates/cmds -> crates -> backend -> pkgs -> repo root
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../../conf/nginx/map/01-jwt.conf");
+        let text = fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+        Self::parse(&text)
+    }
+
+    fn parse(text: &str) -> Self {
+        let mut lines = text.lines();
+        let header = lines
+            .find(|l| l.trim_start().starts_with("map $request_method$uri $jwt_required"))
+            .expect("config must declare map $request_method$uri $jwt_required");
+
+        let mut default = None;
+        let mut rules = Vec::new();
+
+        for raw in lines.by_ref() {
+            let line = raw.split('#').next().unwrap_or("").trim();
+            if line.is_empty() {
+                continue;
+            }
+            if line == "}" {
+                break;
+            }
+            let stmt = line.trim_end_matches(';').trim();
+            if let Some(rest) = stmt.strip_prefix("default") {
+                default = Some(rest.trim().to_string());
+                continue;
+            }
+            if let Some(rest) = stmt.strip_prefix('~') {
+                let mut parts = rest.split_whitespace();
+                let pattern = parts.next().expect("regex rule needs a pattern");
+                let value = parts.next().expect("regex rule needs a value");
+                let re = Regex::new(pattern)
+                    .unwrap_or_else(|e| panic!("bad regex {pattern:?}: {e}"));
+                rules.push((re, value.to_string()));
+                continue;
+            }
+            panic!("unexpected line in $jwt_required map: {raw:?}");
+        }
+
+        assert!(
+            header.contains("$request_method$uri"),
+            "map key must stay $request_method$uri; patterns depend on the method prefix"
+        );
+
+        Self {
+            default: default.expect("map needs a default"),
+            rules,
+        }
+    }
+
+    /// nginx semantics: first matching regex wins, otherwise the default.
+    fn classify(&self, method: &str, uri: &str) -> &str {
+        let key = format!("{method}{uri}");
+        for (re, value) in &self.rules {
+            if re.is_match(&key) {
+                return value;
+            }
+        }
+        &self.default
+    }
+}
+
+const PUBLIC: &str = "0";
+const PROTECTED: &str = "2";
+
+#[test]
+fn catalog_reads_are_public() {
+    let map = JwtMap::load();
+    for uri in [
+        "/api/petverse/v1/health",
+        "/api/petverse/v1/filters",
+        "/api/petverse/v1/products",
+        "/api/petverse/v1/product",
+        "/api/petverse/v1/search",
+        "/api/petverse/v1/compare",
+        "/api/localhost/v1/products",
+    ] {
+        assert_eq!(map.classify("GET", uri), PUBLIC, "GET {uri} must be public");
+    }
+}
+
+#[test]
+fn catalog_writes_are_public() {
+    let map = JwtMap::load();
+    for (method, uri) in [
+        ("POST", "/api/petverse/v1/feedback"),
+        ("POST", "/api/petverse/v1/graphql"),
+        ("PUT", "/api/petverse/v1/ingest/batches/abc/tabs/products"),
+        ("POST", "/api/petverse/v1/ingest/batches/abc/publish"),
+        ("DELETE", "/api/petverse/v1/ingest/batches/abc"),
+    ] {
+        assert_eq!(
+            map.classify(method, uri),
+            PUBLIC,
+            "{method} {uri} must be public (HMAC or unauthenticated)"
+        );
+    }
+}
+
+#[test]
+fn webhook_is_public_at_the_edge() {
+    let map = JwtMap::load();
+    assert_eq!(
+        map.classify("POST", "/api/webhook/petverse"),
+        PUBLIC,
+        "webhook authenticates with x-signature, so nginx must not demand a Bearer"
+    );
+}
+
+#[test]
+fn admin_namespace_is_protected() {
+    let map = JwtMap::load();
+    for (method, uri) in [
+        ("GET", "/api/admin/v1/tenant/petverse.vn/id"),
+        ("GET", "/api/admin/v1/tenant/petverse.vn/auth-config"),
+        ("POST", "/api/admin/v1/token/introspect"),
+        ("POST", "/api/admin/v1/token/issue"),
+        ("DELETE", "/api/admin/v1/tokens/users/7"),
+    ] {
+        assert_eq!(
+            map.classify(method, uri),
+            PROTECTED,
+            "{method} {uri} must require auth"
+        );
+    }
+}
+
+#[test]
+fn oauth_device_flow_split() {
+    let map = JwtMap::load();
+    // RFC 8628 device endpoints are public so a CLI can start the flow.
+    for (method, uri) in [
+        ("POST", "/api/oauth/v1/device/code"),
+        ("GET", "/api/oauth/v1/device"),
+        ("POST", "/api/oauth/v1/device/token"),
+    ] {
+        assert_eq!(map.classify(method, uri), PUBLIC, "{method} {uri}");
+    }
+    // Everything else under oauth stays protected.
+    for (method, uri) in [
+        ("GET", "/api/oauth/v1/device/verify"),
+        ("POST", "/api/oauth/v1/token/revoke"),
+        ("GET", "/api/oauth/v1/session"),
+    ] {
+        assert_eq!(map.classify(method, uri), PROTECTED, "{method} {uri}");
+    }
+}
+
+#[test]
+fn unknown_paths_fall_back_to_protected() {
+    let map = JwtMap::load();
+    assert_eq!(map.classify("GET", "/api/unknown/v2/health"), PROTECTED);
+    assert_eq!(map.classify("GET", "/admin"), PROTECTED);
+    assert_eq!(map.classify("GET", "/"), PROTECTED);
+}

@@ -12,4 +12,8 @@ tenant = { path = "../tenant" }
 token = { path = "../token" }
 auth = { path = "../auth" }
 crypto = { path = "../../libraries/crypto", package = "crypto" }
+actix-web = { workspace = true }
+sea-orm = { workspace = true, features = ["sqlx-postgres", "runtime-tokio-rustls", "with-chrono"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
 thiserror = { workspace = true }

@@ -7,6 +7,7 @@ VERSION 0.8
 #
 # Mirrors opsense-rs/Earthfile:serve pattern - single fat OpenResty image with
 # lua-resty modules cloned directly. No separate lualib stage, no cjson build.
+# Uses entrypoint.sh + supervisord like opsense.
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -45,6 +46,7 @@ frontend:
 # Mirrors opsense-rs/Earthfile `serve`: uses fat base openresty:1.27.1.2-4-bookworm-fat
 # which ships cjson.so. Clone lua-resty modules directly into /usr/local/openresty/lualib/resty/
 # No luarocks, no separate lualib stage, no cjson.so copy needed.
+# Uses entrypoint.sh + supervisord like opsense.
 # -----------------------------------------------------------------------------
 image:
     ARG IMAGE_NAME=lazycat-monoserver
@@ -52,10 +54,10 @@ image:
     # Fat base: prebuilt cjson.so + lua-resty core modules; arm64+amd64.
     FROM openresty/openresty:1.27.1.2-4-bookworm-fat
 
-    # Runtime deps: supervisor (quản lý 4 service), curl (healthcheck), alloy (grafana), git (for cloning lua-resty modules)
+    # Runtime deps: supervisor, curl, alloy (grafana), git (for cloning lua-resty modules), gettext-base (for envsubst)
     RUN apt-get update && \
         DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            supervisor curl ca-certificates gnupg wget git && \
+            supervisor curl ca-certificates gnupg wget git gettext-base && \
         mkdir -p /etc/apt/keyrings && \
         wget -q -O - https://apt.grafana.com/gpg.key | gpg --dearmor -o /etc/apt/keyrings/grafana.gpg && \
         echo "deb [signed-by=/etc/apt/keyrings/grafana.gpg] https://apt.grafana.com stable main" > /etc/apt/sources.list.d/grafana.list && \
@@ -70,6 +72,12 @@ image:
         git clone --depth 1 https://github.com/fffonion/lua-resty-openssl.git && \
         cp -av lua-resty-openssl/lib/resty/* /usr/local/openresty/lualib/resty/ && \
         rm -rf lua-resty-openssl && \
+        git clone --depth 1 https://github.com/anvouk/lua-resty-jwt-verification.git && \
+        cp -av lua-resty-jwt-verification/lib/resty/* /usr/local/openresty/lualib/resty/ && \
+        rm -rf lua-resty-jwt-verification && \
+        git clone --depth 1 https://github.com/jkeys089/lua-resty-hmac.git && \
+        cp -av lua-resty-hmac/lib/resty/* /usr/local/openresty/lualib/resty/ && \
+        rm -rf lua-resty-hmac && \
         git clone --depth 1 https://github.com/cdbattags/lua-resty-jwt.git && \
         cp -av lua-resty-jwt/lib/resty/* /usr/local/openresty/lualib/resty/ && \
         rm -rf lua-resty-jwt && \
@@ -81,7 +89,16 @@ image:
         rm -rf lua-resty-http && \
         git clone --depth 1 https://github.com/hamishforbes/lua-ffi-zlib.git && \
         cp -av lua-ffi-zlib/lib/ffi-zlib.lua /usr/local/openresty/lualib/ && \
-        rm -rf lua-ffi-zlib
+        rm -rf lua-ffi-zlib && \
+        git clone --depth 1 https://github.com/openresty/lua-resty-redis.git && \
+        cp -av lua-resty-redis/lib/resty/* /usr/local/openresty/lualib/resty/ && \
+        rm -rf lua-resty-redis
+
+    # Create nginx user and directories (opsense pattern)
+    RUN useradd nginx && \
+        mkdir -p /var/log/nginx /var/run/backend /app/secrets && \
+        chown -R nginx:nginx /var/log/nginx && \
+        chmod 755 /var/run/backend
 
     # binary backend
     COPY +backend/backend /usr/local/bin/backend
@@ -94,24 +111,43 @@ image:
 
     # nginx configs — mirrors opsense structure:
     # - http.conf → nginx.conf
+    # - http.d/www.conf → http.d/default.conf (server blocks, public :80 (health/metrics/status cùng port))
     # - map/ → map.d/
-    # - http.d/ → http.d/ (includes www.conf + vhost/*.conf)
+    # - vhost/ → http.d/vhost/
     COPY conf/nginx/http.conf /usr/local/openresty/nginx/conf/nginx.conf
+    # Server blocks live in http.d/www.conf (single source): public :80
+    # wildcard block + health/metrics/status trên cùng :80.
+    # Copied to default.conf so http.conf's `include http.d/*.conf` picks it
+    # up under the opsense-style filename without duplicating the file.
+    COPY conf/nginx/http.d/www.conf /usr/local/openresty/nginx/conf/http.d/default.conf
     COPY conf/nginx/map/ /usr/local/openresty/nginx/conf/map.d/
-    COPY conf/nginx/http.d/ /usr/local/openresty/nginx/conf/http.d/
+    COPY conf/nginx/vhost/ /usr/local/openresty/nginx/conf/http.d/vhost/
     RUN mkdir -p /var/cache/nginx /var/run/nginx \
      && chown www-data:www-data /var/cache/nginx
+
+    # nginx workers must connect to /var/run/backend.sock, which the backend
+    # chowns to nginx:nginx 0660. Run workers as nginx (uid 1000) so the
+    # socket owner and the connecting user are the same account.
+    RUN sed -i 's/^user  www-data;/user  nginx;/' \
+          /usr/local/openresty/nginx/conf/nginx.conf \
+     && grep -n '^user' /usr/local/openresty/nginx/conf/nginx.conf
 
     # Verify: nginx config is valid and lua modules load
     RUN /usr/local/openresty/nginx/sbin/nginx -t
 
-    # bundle.json canonical cho image (backend exporter ghi vào DATA_DIR;
-    # tạm dùng fixture cho tới khi exporter có ở Đợt 4).
-    # LƯU Ý deploy: /var/lib/lazycat PHẢI là volume, nếu không redeploy image
-    # sẽ đè mất bundle runtime (xem docs/06 §7).
-    COPY pkgs/backend/crates/models/bundle/tests/fixtures/bundle.json /var/lib/lazycat/bundle.json
+    # bundle.json KHÔNG copy từ fixture vào image: backend tự sinh nó từ
+    # Postgres ở lần start đầu (trước khi bind socket), astro chỉ chạy sau khi
+    # backend ready. /var/lib/lazycat là volume ở deploy, nên file này
+    # tồn tại bền across restart khi đã có DATABASE_URL.
 
-    # supervisor + alloy configs
+    # Helper scripts + entrypoint (opsense pattern)
+    COPY scripts/nginx.sh /app/nginx.sh
+    COPY scripts/alloy.sh /app/alloy.sh
+    COPY scripts/astro.sh /app/astro.sh
+    COPY scripts/release.sh /app/entrypoint.sh
+    RUN chmod +x /app/*.sh
+
+    # supervisor + alloy configs (opsense uses supervisord.conf with app/nginx/alloy)
     COPY conf/supervisord.conf /etc/supervisor/conf.d/lazycat.conf
     COPY conf/alloy/config.alloy /etc/alloy/config.alloy
 
@@ -122,10 +158,10 @@ image:
 
     EXPOSE 80
 
-    # Liveness: block nội bộ 127.0.0.1:8081 → backend /healthz (không phụ thuộc tenant/astro)
+    # Liveness: nginx :80 → backend /healthz (không phụ thuộc tenant/astro)
     HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
-        CMD curl -fsS http://127.0.0.1:8081/healthz || exit 1
+        CMD curl -fsS http://127.0.0.1:80/healthz || exit 1
 
-    ENTRYPOINT ["/usr/bin/supervisord", "-n", "-c", "/etc/supervisor/supervisord.conf"]
+    ENTRYPOINT ["/app/entrypoint.sh", "/usr/bin/supervisord", "-n"]
 
     SAVE IMAGE $IMAGE_NAME:$IMAGE_TAG

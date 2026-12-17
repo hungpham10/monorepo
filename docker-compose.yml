@@ -7,13 +7,16 @@
 # Postgres chỉ thêm khi backend fail vì thiếu DATABASE_URL (backend boot bundle-first).
 #
 # http:80      -> nginx (public, proxy Astro SSR + backend qua unix socket)
-# http:8081    -> nginx internal (healthz, metrics, nginx_status)
+# /healthz, /metrics, /nginx_status cùng trên :80 (không port riêng)
 name: lazycat-petverse
 
 services:
   web:
-    image: ghcr.io/hungpham10/lazycat-monoserver:v0.1.2
-    pull_policy: if_not_present
+    # Dùng image đã build local (có chỗ chứa socket fix). Earthly thường
+    # build tag khác; đổi IMAGE_TAG khi cần và chạy:
+    #   docker build -t lazycat-monoserver:local .
+    image: lazycat-monoserver:local
+    pull_policy: never
     ports:
       - "80:80"
     volumes:
@@ -21,32 +24,42 @@ services:
     environment:
       BUNDLE_FILE: /var/lib/lazycat/bundle.json
       DATA_DIR: /var/lib/lazycat
+      NGINX_DIR: /usr/local/openresty/nginx/conf
+      SUPERVISOR_DIR: /etc/supervisor/conf.d
+      # Dev only: key khoá token trong sys_token_map (xem sql/postgres/dev/50-init-tenant.sql).
+      # Production: đặt từ secret manager, không hardcode.
+      MASTER_KEY: "0123456789abcdef0123456789abcdef"
+      # PostgreSQL nội bộ của compose (service db). Trong container phải là tên service,
+      # không phải localhost.
+      DATABASE_URL: postgres://postgres:postgres@db:5432/lazycat
       # Giá trị dev; không dùng cho production (secret thật ở docs/06 §6)
       INTERNAL_EDGE_TOKEN: "dev-internal-edge-token"
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/healthz"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:80/healthz"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 20s
 
-  # ---------- Postgres: thêm lại khi cần DB truth (đợt 4 Track B) ----------
-  # db:
-  #   image: postgres:16-bookworm
-  #   environment:
-  #     POSTGRES_DB: petverse
-  #     POSTGRES_USER: petverse
-  #     POSTGRES_PASSWORD: dev
-  #   volumes:
-  #     - pg-data:/var/lib/postgresql/data
-  #     - ./sql/postgres:/docker-entrypoint-initdb.d:ro
-  #   healthcheck:
-  #     test: ["CMD-SHELL", "pg_isready -U petverse -d petverse"]
-  #     interval: 5s
-  #     retries: 10
-  #   ports:
-  #     - "5432:5432"
-#
-# volumes:
-#   pg-data:
+  # ---------- Postgres: nguồn sự thật cho tenants.toml/bundle.json ----------
+  # Backend đọc sys_tenant + sys_host_slug để sinh bundle.json lần start đầu.
+  # Chỉ cần DB có schema + seed; xem sql/postgres/*.sql.
+  db:
+    image: postgres:16-bookworm
+    environment:
+      POSTGRES_DB: lazycat
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./sql/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d lazycat"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  pg-data:

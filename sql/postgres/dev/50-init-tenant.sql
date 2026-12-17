@@ -75,10 +75,10 @@ VALUES ('localhost', 'petverse')
 ON CONFLICT (host, slug) DO NOTHING;
 
 -- Dev site OIDC (Dex integration test)
-INSERT INTO sys_oidc (id, tenant_id, name, jwt_mode, oidc_issuer, oidc_jwks_url, oidc_client_id, oidc_client_secret, oidc_expected_alg)
+INSERT INTO sys_oidc (id, tenant_id, name, jwt_mode, oidc_issuer, oidc_jwks_url, oidc_client_id, oidc_expected_alg)
 VALUES (2, 2, 'default', 'jwks', 'http://localhost:5556/dex',
         'http://opsense-dex:5556/dex/keys',
-        'opsense-test', 3, 'RS256')
+        'opsense-test', 'RS256')
 ON CONFLICT (tenant_id, name) DO NOTHING;
 
 -- Token 1: dev-service (placeholder, tenant=2)

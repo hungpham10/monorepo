@@ -35,27 +35,44 @@ pub fn seal(master: &MasterKey, aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>>
 
 /// Decrypt a vault blob with AES-256-GCM using the master key and AAD.
 /// Returns the plaintext.
+///
+/// Accepts both our v1 format (`0x01 || nonce(12) || ciphertext`) and the
+/// opsense CLI format (`nonce(12) || ciphertext`, no version byte), so tokens
+/// seeded by `opsense token encrypt` remain readable. When the leading byte
+/// is ambiguous (0x01) we try v1 first and fall back to the raw layout if the
+/// GCM tag does not verify.
 pub fn open(master: &MasterKey, aad: &[u8], blob: &[u8]) -> Result<Vec<u8>> {
-    if blob.len() < 1 + 12 + 16 {
-        return Err(CryptoError::CiphertextTooShort);
-    }
-
-    let version = blob[0];
-    if version != VAULT_VERSION {
-        return Err(CryptoError::UnsupportedVersion(version));
-    }
-
-    let nonce = Nonce::from_slice(&blob[1..13]);
-    let ciphertext = &blob[13..];
-
     let cipher = Aes256Gcm::new_from_slice(master.as_bytes())
         .map_err(|e| CryptoError::Decrypt(e.to_string()))?;
 
-    let plaintext = cipher
-        .decrypt(nonce, aes_gcm::aead::Payload { msg: ciphertext, aad })
-        .map_err(|_| CryptoError::InvalidTag)?;
+    let try_decrypt = |nonce: &[u8], ciphertext: &[u8]| -> Option<Vec<u8>> {
+        cipher
+            .decrypt(
+                Nonce::from_slice(nonce),
+                aes_gcm::aead::Payload { msg: ciphertext, aad },
+            )
+            .ok()
+    };
 
-    Ok(plaintext)
+    if blob.len() >= 1 + 12 + 16 && blob[0] == VAULT_VERSION {
+        let nonce = &blob[1..13];
+        let ciphertext = &blob[13..];
+        if let Some(plaintext) = try_decrypt(nonce, ciphertext) {
+            return Ok(plaintext);
+        }
+        // Leading byte was 0x01 but the tag failed: fall through to raw layout
+        // in case this blob was written by the opsense CLI (no version byte).
+    }
+
+    if blob.len() >= 12 + 16 {
+        let nonce = &blob[..12];
+        let ciphertext = &blob[12..];
+        if let Some(plaintext) = try_decrypt(nonce, ciphertext) {
+            return Ok(plaintext);
+        }
+    }
+
+    Err(CryptoError::InvalidTag)
 }
 
 /// Encrypt plaintext for bundle secret format (JSON/base64).
@@ -136,6 +153,29 @@ mod tests {
         assert_eq!(blob.len(), 1 + 12 + plaintext.len() + 16); // version + nonce + ct+tag
 
         let decrypted = open(&master, aad, &blob).unwrap();
+        assert_eq!(decrypted, plaintext);
+    }
+
+    #[test]
+    fn test_open_accepts_opsense_raw_format_without_version_byte() {
+        let master = test_master_key();
+        let aad = b"test-tenant:test-service";
+        let plaintext = b"opsense-seed-secret";
+
+        // Reproduce the opsense CLI blob: nonce(12) || ciphertext||tag, no version.
+        let cipher = Aes256Gcm::new_from_slice(master.as_bytes()).unwrap();
+        let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
+        let ciphertext = cipher
+            .encrypt(
+                &nonce,
+                aes_gcm::aead::Payload { msg: plaintext, aad },
+            )
+            .unwrap();
+        let mut raw = Vec::new();
+        raw.extend_from_slice(&nonce);
+        raw.extend_from_slice(&ciphertext);
+
+        let decrypted = open(&master, aad, &raw).unwrap();
         assert_eq!(decrypted, plaintext);
     }
 

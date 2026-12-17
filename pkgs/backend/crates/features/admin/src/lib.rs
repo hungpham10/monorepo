@@ -4,6 +4,7 @@
 //! `TokenServices` and `AuthServices` together so the HTTP layer (added in
 //! Track B once `serve_all` exists) has a single handle to hold.
 
+pub mod admin;
 pub mod config;
 
 use crypto::MasterKey;

@@ -60,10 +60,35 @@ fn prometheus() -> Result<actix_web_prom::PrometheusMetrics, Error> {
         })
 }
 
-fn build_server(
-    listener: Listener,
-    data: AppState,
-) -> Result<actix_web::dev::Server, Error> {
+/// `uid`/`gid` of the `nginx` system user, or `None` when the user does not
+/// exist (e.g. on a host without nginx). Read from passwd/group so the ids
+/// match the image instead of assuming 1000.
+fn nginx_ids() -> Option<(u32, u32)> {
+    let passwd = std::fs::read_to_string("/etc/passwd").ok()?;
+    let group = std::fs::read_to_string("/etc/group").ok()?;
+    let mut uid = None;
+    let mut gid = None;
+
+    for line in passwd.lines() {
+        let parts: Vec<&str> = line.split(':').collect();
+        if parts.len() >= 4 && parts[0] == "nginx" {
+            uid = parts[2].parse().ok();
+            break;
+        }
+    }
+    let uid = uid?;
+
+    for line in group.lines() {
+        let parts: Vec<&str> = line.split(':').collect();
+        if parts.len() >= 4 && parts[0] == "nginx" {
+            gid = parts[2].parse().ok();
+            break;
+        }
+    }
+    gid.map(|gid| (uid, gid))
+}
+
+fn build_server(listener: Listener, data: AppState) -> Result<actix_web::dev::Server, Error> {
     let prometheus = prometheus()?;
     let configures = listener.configures.clone();
 
@@ -88,7 +113,23 @@ fn build_server(
 
     for binding in &listener.bindings {
         server = match binding {
-            Binding::Uds(path) => server.bind_uds(path)?,
+            Binding::Uds(path) => {
+                let bound = server.bind_uds(path)?;
+                // axum creates unix sockets as 0755 owned by the backend's uid,
+                // so the nginx worker cannot connect when the backend runs as
+                // root. Hand the socket to nginx:nginx with group write access
+                // so the unprivileged nginx worker can connect without making
+                // the socket world-writable. The image runs nginx workers as
+                // the same nginx user (see Earthfile).
+                if let Some((uid, gid)) = nginx_ids() {
+                    let _ = std::os::unix::fs::chown(path, Some(uid), Some(gid));
+                }
+                let _ = std::fs::set_permissions(
+                    path,
+                    std::os::unix::fs::PermissionsExt::from_mode(0o660),
+                );
+                bound
+            }
             Binding::Tcp(addr) => server.bind(*addr)?,
         };
     }

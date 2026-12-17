@@ -218,8 +218,12 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 name = "admin"
 version = "1.0.41"
 dependencies = [
+ "actix-web",
  "auth",
  "crypto",
+ "sea-orm",
+ "serde",
+ "serde_json",
  "tenant",
  "thiserror 1.0.69",
  "token",
@@ -1354,6 +1358,7 @@ version = "1.0.41"
 dependencies = [
  "actix-rt",
  "actix-web",
+ "admin",
  "async-graphql",
  "catalog",
  "chrono",
@@ -1365,6 +1370,7 @@ dependencies = [
  "hmac 0.12.1",
  "library-restapi",
  "library-typetag",
+ "regex",
  "search",
  "serde",
  "serde_json",
@@ -1721,6 +1727,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tenant",
  "thiserror 1.0.69",
  "tokio",
 ]

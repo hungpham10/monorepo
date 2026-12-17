@@ -107,6 +107,14 @@ impl TenantStore {
     // Health check
     // ============================================================
 
+    pub async fn slug_by_host(&self, host: &str) -> Result<Option<String>> {
+        Ok(host_slug::Entity::find()
+            .filter(host_slug::Column::Host.eq(normalize_host(host)))
+            .one(&self.db)
+            .await?
+            .map(|row| row.slug))
+    }
+
     pub async fn ping(&self) -> Result<()> {
         self.db.query_all(sea_orm::Statement::from_string(
             sea_orm::DatabaseBackend::Postgres,

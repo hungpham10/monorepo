@@ -1,0 +1,230 @@
+//! Admin tenant lookup endpoints.
+//!
+//! Served on the public unix socket (`/var/run/backend.sock`) under
+//! `/api/admin/v1/tenant/...`. nginx (`conf/nginx/vhost/04-api.conf`) calls
+//! these to resolve a host to its tenant id and OIDC/JWT auth config before
+//! proxying the request, mirroring `opsense-rs/crates/opsense/src/api/admin/v1.rs`.
+//!
+//! - `/tenant/{host}/id` returns a bare tenant id string.
+//! - `/tenant/{host}/auth-config?name=...` returns
+//!   `{ "auth": { ... } }` with decrypted secrets.
+//!
+//! Both are sensitive: they must stay on the internal unix socket and never
+//! be exposed on the public TCP listener.
+
+use actix_web::{web, HttpResponse};
+use auth::entity::oidc::{Column as OidcColumn, Entity as Oidc};
+use crypto::{open, MasterKey};
+use sea_orm::{ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter};
+use tenant::{connect, TenantStore};
+use token::entity::token_map;
+
+/// `auth-config` response shape, matching what the nginx Lua expects:
+/// it reads `tenant_config.auth.id` and the `*_secret` / `oidc_*` fields.
+#[derive(serde::Serialize, Debug, Default)]
+pub struct AuthConfig {
+    pub id: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jwt_mode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jwt_secret: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_secret: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub oidc_issuer: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub oidc_client_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub oidc_client_secret: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub oidc_jwks_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub oidc_expected_alg: Option<String>,
+}
+
+#[derive(serde::Serialize, Debug, Default)]
+pub struct AdminResponse {
+    pub auth: Option<AuthConfig>,
+}
+
+fn database_url() -> Option<String> {
+    std::env::var("DATABASE_URL")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| {
+            std::env::var("DB_DSN")
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+        })
+}
+
+fn internal_error(message: &str) -> HttpResponse {
+    HttpResponse::InternalServerError().json(serde_json::json!({ "error": message }))
+}
+
+fn not_found(message: &str) -> HttpResponse {
+    HttpResponse::NotFound().json(serde_json::json!({ "error": message }))
+}
+
+/// Resolve a host to its tenant id (bare id string, as the Lua stores it).
+pub async fn tenant_id(path: web::Path<String>) -> HttpResponse {
+    let host = path.into_inner();
+    let Some(database_url) = database_url() else {
+        return internal_error("DATABASE_URL is not set");
+    };
+    let db = match connect(&database_url).await {
+        Ok(db) => db,
+        Err(error) => return internal_error(&format!("connect database: {error}")),
+    };
+
+    match TenantStore::new(db).tenant_id_by_host(&host).await {
+        Ok(Some(id)) => HttpResponse::Ok().body(id.to_string()),
+        Ok(None) => not_found(&format!("not found host {host}")),
+        Err(error) => internal_error(&format!("get tenant id: {error}")),
+    }
+}
+
+#[derive(serde::Deserialize)]
+pub struct HostPath {
+    pub host: String,
+}
+
+/// Querystring for `auth-config`: `?name=<oidc_name>`.
+#[derive(serde::Deserialize)]
+pub struct AuthConfigQuery {
+    pub name: String,
+}
+
+/// Return the decrypted OIDC/JWT auth config for one host + oidc name.
+pub async fn tenant_auth_config(
+    path: web::Path<HostPath>,
+    query: web::Query<AuthConfigQuery>,
+) -> HttpResponse {
+    let host = path.into_inner().host;
+    let name = query.name.clone();
+    let Some(database_url) = database_url() else {
+        return internal_error("DATABASE_URL is not set");
+    };
+    let master_key = match MasterKey::from_env() {
+        Ok(key) => key,
+        Err(error) => return internal_error(&format!("MASTER_KEY unavailable: {error}")),
+    };
+    let db = match connect(&database_url).await {
+        Ok(db) => db,
+        Err(error) => return internal_error(&format!("connect database: {error}")),
+    };
+    let store = TenantStore::new(db);
+
+    let tenant_id = match store.tenant_id_by_host(&host).await {
+        Ok(Some(id)) => id,
+        Ok(None) => return not_found(&format!("not found host {host}")),
+        Err(error) => return internal_error(&format!("get tenant id: {error}")),
+    };
+
+    let row = match Oidc::find()
+        .filter(OidcColumn::TenantId.eq(tenant_id))
+        .filter(OidcColumn::Name.eq(&name))
+        .one(store.db())
+        .await
+    {
+        Ok(row) => row,
+        Err(error) => return internal_error(&format!("query sys_oidc: {error}")),
+    };
+
+    let Some(row) = row else {
+        return not_found(&format!("not found host {host} for oidc {name}"));
+    };
+
+    let auth = AuthConfig {
+        id: row.id,
+        jwt_mode: row.jwt_mode.clone(),
+        jwt_secret: decrypt_optional(store.db(), &master_key, tenant_id, row.jwt_secret).await,
+        session_secret: decrypt_optional(
+            store.db(),
+            &master_key,
+            tenant_id,
+            row.session_secret,
+        )
+        .await,
+        oidc_issuer: row.oidc_issuer.clone(),
+        oidc_client_id: row.oidc_client_id.clone(),
+        oidc_client_secret: decrypt_optional(
+            store.db(),
+            &master_key,
+            tenant_id,
+            row.oidc_client_secret,
+        )
+        .await,
+        oidc_jwks_url: row.oidc_jwks_url.clone(),
+        oidc_expected_alg: row.oidc_expected_alg.clone(),
+    };
+
+    HttpResponse::Ok().json(AdminResponse {
+        auth: Some(auth),
+    })
+}
+
+/// Decrypt a `sys_token_map` row (referenced by id) for `tenant_id`.
+///
+/// The vault AAD is `{tenant_id}:{service}`; we read the stored `service` to
+/// rebuild it, matching how `TokenStore::put_service_token` seals.
+async fn decrypt_optional(
+    db: &DatabaseConnection,
+    master_key: &MasterKey,
+    tenant_id: i64,
+    token_id: Option<i64>,
+) -> Option<String> {
+    let token_id = token_id?;
+    let record = token_map::Entity::find_by_id(token_id)
+        .one(db)
+        .await
+        .ok()
+        .flatten()?;
+    if record.tenant_id != tenant_id {
+        return None;
+    }
+
+    // Try the layouts in use by the two producers: our `TokenStore` seals with
+    // AAD `{tenant_id}:{service}` and a version byte; the opsense CLI (and the
+    // dev seed) seals with an empty AAD and no version byte. Try both AADs
+    // against both layouts; the GCM tag decides.
+    let aads: [Vec<u8>; 2] = [
+        format!("{}:{}", tenant_id, record.service).into_bytes(),
+        Vec::new(),
+    ];
+    for aad in aads {
+        if let Ok(bytes) = open(master_key, &aad, &record.token) {
+            return Some(String::from_utf8_lossy(&bytes).into_owned());
+        }
+    }
+    None
+}
+
+/// Register the admin tenant routes on the app.
+pub fn configure() -> impl Fn(&mut web::ServiceConfig) + Send + Sync + 'static {
+    move |cfg: &mut web::ServiceConfig| {
+        cfg.service(
+            web::scope("/api/admin/v1/tenant")
+                .route("/{host}/id", web::get().to(tenant_id))
+                .route("/{host}/auth-config", web::get().to(tenant_auth_config)),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auth_config_omits_none_secrets() {
+        let config = AuthConfig {
+            id: 7,
+            jwt_mode: Some("jwt".to_string()),
+            ..Default::default()
+        };
+        let json = serde_json::to_value(&config).expect("serialize");
+        assert_eq!(json["id"], 7);
+        assert_eq!(json["jwt_mode"], "jwt");
+        assert!(json.get("jwt_secret").is_none(), "None secrets must be omitted");
+    }
+}
