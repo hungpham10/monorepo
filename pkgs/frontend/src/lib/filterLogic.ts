@@ -124,6 +124,35 @@ export function mergeUrlFilters(
   return byCat;
 }
 
+/**
+ * Danh sách giá trị nên hiển thị ở chip active: giá trị đã chọn từ catalog
+ * trước, sau đó các param URL còn lại (kể cả giá trị chưa có trong từ vựng,
+ * vd health_need=appetite khi catalog chỉ có kidney). Giá trị URL chưa có
+ * vẫn hiện chip (nhãn = raw value) để người dùng thấy VÌ SAO kết quả rỗng
+ * thay vì trông như "không có lọc nào".
+ * Giá trị đã có trong `selected` không bị lặp; không ưu tiên URL hơn catalog.
+ */
+export function activeSelectionForDisplay(
+  selected: string[],
+  urlParams: UrlFilterParams,
+): string[] {
+  const out: string[] = [...selected];
+  const seen = new Set(out);
+  // Gom value từ URL (nhiều giá trị nối ","), thêm vào nếu chưa có trong
+  // selected — kể cả value chưa có trong từ vựng catalog (vd appetite).
+  for (const value of Object.values(urlParams)) {
+    if (!value) continue;
+    for (const raw of value.split(',')) {
+      const t = raw.trim();
+      if (t && !seen.has(t)) {
+        out.push(t);
+        seen.add(t);
+      }
+    }
+  }
+  return out;
+}
+
 /** URL trang tìm kiếm từ ô search + filter đã chọn (`/search?type=wet,treat`). */
 export function searchPageUrl(
   path: string,

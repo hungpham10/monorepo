@@ -8,6 +8,7 @@ import {
   paramsFromSelection,
   searchPageUrl,
   mergeUrlFilters,
+  activeSelectionForDisplay,
 } from '../filterLogic';
 import type { Product } from '../mocks/products';
 import { filters } from '../mocks/filters';
@@ -54,6 +55,25 @@ describe('mergeUrlFilters', () => {
     const byCat = selectedByCategory([], filters);
     const out = mergeUrlFilters(byCat, { health_need: '' });
     expect(out.health_need).toBeUndefined();
+  });
+});
+
+describe('activeSelectionForDisplay', () => {
+  it('hiện value URL lạ (appetite) như chip active', () => {
+    // Catalog không có appetite nhưng URL có → phải vẫn hiện chip để giải thích
+    // vì sao kết quả rỗng, thay vì trông như "không lọc".
+    const out = activeSelectionForDisplay([], { health_need: 'appetite', type: 'wet' });
+    expect(out).toEqual(['appetite', 'wet']);
+  });
+
+  it('giữ catalog trước, không lặp value', () => {
+    const out = activeSelectionForDisplay(['dry', 'kidney'], { health_need: 'kidney' });
+    expect(out).toEqual(['dry', 'kidney']);
+  });
+
+  it('bỏ qua param rỗng', () => {
+    const out = activeSelectionForDisplay([], { health_need: '', type: '' });
+    expect(out).toEqual([]);
   });
 });
 

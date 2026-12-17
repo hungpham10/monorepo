@@ -11,7 +11,7 @@
     selectedFromQuery,
   } from '../stores/filterStore';
   import { filterCatalog, loadFilters } from '../stores/filterCatalogStore';
-  import { labelFor, priceRangeFor, searchPageUrl, selectedByCategory, mergeUrlFilters } from '../lib/filterLogic';
+  import { labelFor, priceRangeFor, searchPageUrl, selectedByCategory, mergeUrlFilters, activeSelectionForDisplay } from '../lib/filterLogic';
   import FilterPanel from './FilterPanel.svelte';
 
   /** Chỉ trang /search mới hiện nút Lọc + panel lọc */
@@ -42,6 +42,15 @@
   let lastSelectedKey = '';
   // Chống race: chỉ response mới nhất được ghi vào store.
   let requestId = 0;
+
+  // Chip active hiển thị gồm cả giá trị URL chưa có trong catalog vocabulary
+  // (vd health_need=appetite): người dùng thấy VÌ SAO kết quả rỗng thay vì
+  // trông như "không lọc nào". Giá trị catalog ưu tiên, URL bổ sung phần lạ.
+  // SSR không có window → dùng '' (chip render sau hydrate, client-side).
+  $: activeChips = activeSelectionForDisplay(
+    $filterStore.selected,
+    browser ? parseFilterQuery(window.location.search) : {},
+  );
 
   let unsubFilter: (() => void) | undefined;
   if (showFilter && browser) {
@@ -168,6 +177,16 @@
 
   function clearAll() {
     clearAllFilters();
+    if (browser) {
+      // Xoá lọc phải xoá cả param trong URL, nếu không activeChips (đọc URL)
+      // vẫn còn value lạ và chip không mất.
+      const url = new URL(window.location.href);
+      for (const key of ['type', 'life_stage', 'health_need', 'species', 'brand', 'price']) {
+        url.searchParams.delete(key);
+      }
+      window.history.replaceState(null, '', url.toString());
+      lastSelectedKey = '';
+    }
   }
 </script>
 
@@ -215,9 +234,9 @@
   </div>
 
   <!-- Chip active row + Xoá lọc (Figma rel(24,209)) — chỉ trang search -->
-  {#if showFilter && $filterStore.selected.length > 0}
+  {#if showFilter && activeChips.length > 0}
     <div class="lc-chip-row">
-      {#each $filterStore.selected as value}
+      {#each activeChips as value}
         <span class="lc-chip-active">
           {labelFor(value, $filterCatalog.categories)}
           <button class="lc-chip-remove" on:click={() => toggleFilter(value)} aria-label="Bỏ lọc">×</button>
@@ -241,7 +260,7 @@
   {#if browser && $searchStore.searched}
     <div class="mt-4">
       {#if $searchStore.results.length === 0}
-        {#if query.trim() || $filterStore.selected.length > 0}
+        {#if query.trim() || activeChips.length > 0}
           <p class="lc-text-subtle">Chưa tìm thấy loại hạt/pâté bạn cần?</p>
         {:else}
           <p class="lc-text-subtle">Chưa có sản phẩm nào.</p>

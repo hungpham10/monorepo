@@ -56,6 +56,17 @@ describe('SearchBox giữ param lọc URL khi catalog thiếu giá trị', () =>
     expect(state().results).toEqual([]);
   });
 
+  it('hiện chip active cho value URL lạ (appetite) dù catalog thiếu', async () => {
+    window.history.replaceState({}, '', '/search?health_need=appetite');
+    const { container } = render(SearchBox, { props: { showFilter: true } });
+
+    await vi.waitFor(() => expect(filtersSpy).toHaveBeenCalled(), { timeout: 3000 });
+    // Chip active phải hiện "appetite" (label fallback = raw value) để người
+    // dùng thấy vì sao kết quả rỗng, thay vì trông như "không lọc".
+    await vi.waitFor(() => expect(container.textContent).toContain('appetite'), { timeout: 3000 });
+    expect(container.textContent).toContain('Xoá lọc');
+  });
+
   it('giữ giá trị đã chọn từ catalog hơn URL', async () => {
     filterStore.set({ open: false, selected: ['kidney'] });
     window.history.replaceState({}, '', '/search?health_need=appetite');
