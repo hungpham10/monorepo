@@ -16,6 +16,12 @@ const USE_MOCK = import.meta.env.PUBLIC_USE_MOCK !== 'false';
 
 export interface GraphQLContext {
   slug: string;
+  /**
+   * Host công khai của request (vd `localhost`, `petverse.vn`). nginx resolve
+   * tenant từ `Host`, nên SSR phải gọi đúng host tenant; thiếu thì dùng base
+   * nội bộ `127.0.0.1` và nginx trả "Tenant resolution failed" (502).
+   */
+  host?: string;
 }
 
 export async function graphqlFetch(
@@ -149,7 +155,10 @@ export async function graphqlFetch(
     throw new Error('graphqlFetch: thiếu ctx.slug (Astro.locals.site chưa được truyền)');
   }
   const slug = ctx.slug;
-  const res = await fetch(`${GRAPHQL_BASE}${graphqlUrl(slug)}`, {
+  const base = ctx.host
+    ? GRAPHQL_BASE.replace(/^https?:\/\/[^/]+/, `http://${ctx.host}`)
+    : GRAPHQL_BASE;
+  const res = await fetch(`${base}${graphqlUrl(slug)}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

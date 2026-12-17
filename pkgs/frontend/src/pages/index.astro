@@ -19,7 +19,10 @@ const apiBase = site ? tenantApiBase(site.slug) : '';
 // Layer 0 (docs/10): screen `home` qua GraphQL → bundle.ui → static (fallback dưới).
 // Figma Home: chỉ ô tìm kiếm (submit → /search), chips, feedback, footer.
 // KHÔNG có lưới sản phẩm / thanh so sánh ở home.
-const screen = site ? await fetchScreen({ slug: site.slug }, 'home', {}) : null;
+const ssrHost = Astro.request.headers.host ?? site?.hosts?.[0] ?? 'localhost';
+const screen = site
+  ? await fetchScreen({ slug: site.slug, host: ssrHost }, 'home', {})
+  : null;
 ---
 
 <html lang="vi">

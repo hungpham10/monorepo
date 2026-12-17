@@ -9,6 +9,10 @@ interface Props {
 }
 const { site = null } = Astro.props;
 
+// SSR sau reverse-proxy có thể không lộ Host header → fallback host tenant
+// đã khai báo trong bundle để nginx resolve đúng tenant.
+const ssrHost = Astro.request.headers.host ?? site?.hosts?.[0] ?? 'localhost';
+
 // Logo 2 dòng suy từ brand trong bundle ("Lazy Cat Petverse" → "LAZY CAT" /
 // "Petverse"); thiếu brand → giữ fallback Figma.
 const brandWords = (site?.brand ?? '').trim().split(/\s+/).filter(Boolean);
@@ -36,7 +40,11 @@ try {
       }
     }
   `;
-  const res = await graphqlFetch(query, undefined, site ? { slug: site.slug } : undefined);
+  const res = await graphqlFetch(
+    query,
+    undefined,
+    site ? { slug: site.slug, host: ssrHost } : undefined,
+  );
   // Navigation rỗng (tenant chưa có tab `site` / bundle trống) → giữ fallback,
   // tránh header mất hết link.
   if (Array.isArray(res?.data?.navigation) && res.data.navigation.length > 0) {

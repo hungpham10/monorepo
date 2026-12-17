@@ -9,6 +9,10 @@ interface Props {
 }
 const { site = null } = Astro.props;
 
+// SSR sau reverse-proxy có thể không lộ Host header → fallback host tenant
+// đã khai báo trong bundle để nginx resolve đúng tenant.
+const ssrHost = Astro.request.headers.host ?? site?.hosts?.[0] ?? 'localhost';
+
 const defaultSiteInfo = {
   copyright: '© 2026 LazyCatPetverse. All rights reserved.',
   announcement:
@@ -26,7 +30,11 @@ try {
       }
     }
   `;
-  const res = await graphqlFetch(query, undefined, site ? { slug: site.slug } : undefined);
+  const res = await graphqlFetch(
+    query,
+    undefined,
+    site ? { slug: site.slug, host: ssrHost } : undefined,
+  );
   if (res?.data?.siteInfo) {
     siteInfo = res.data.siteInfo;
   }

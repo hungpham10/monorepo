@@ -38,7 +38,14 @@ const params: ScreenParams = {
   price_min: priceRange?.min,
   price_max: priceRange?.max,
 };
-const screen = site ? await fetchScreen({ slug: site.slug }, 'search', params) : null;
+// SSR gọi API nội bộ qua nginx :80; nginx resolve tenant từ Host. Khi
+// chạy sau reverse-proxy, `Astro.request.headers.host` có thể rỗng (adapter
+// không lộ header) → fallback host đã khai báo của tenant (bundle) để vẫn
+// resolve đúng tenant và render grid thật thay vì rơi về bundle rỗng.
+const ssrHost = Astro.request.headers.host ?? site?.hosts?.[0] ?? 'localhost';
+const screen = site
+  ? await fetchScreen({ slug: site.slug, host: ssrHost }, 'search', params)
+  : null;
 
 // Static fallback (screen null): demo SSR lọc snapshot theo mọi param.
 const q = (sp.get('q') ?? '').trim();

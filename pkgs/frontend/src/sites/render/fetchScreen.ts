@@ -18,6 +18,13 @@ const USE_MOCK = import.meta.env.PUBLIC_USE_MOCK !== 'false';
 
 export interface FetchScreenCtx {
   slug: string;
+  /**
+   * Public host của request (vd `localhost`, `petverse.vn`). SSR gọi API
+   * nội bộ qua `127.0.0.1:80`; nginx resolve tenant từ header `Host`, nên
+   * phải gửi host công khai — nếu không nginx trả "Tenant resolution failed"
+   * và SSR rơi về bundle rỗng (grid trống).
+   */
+  host?: string;
 }
 
 const SCREEN_QUERY = `
@@ -63,7 +70,13 @@ export async function fetchScreen(
       typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
         ? (AbortSignal as { timeout: (ms: number) => AbortSignal }).timeout(1500)
         : undefined;
-    const res = await fetch(`${GRAPHQL_BASE}${graphqlUrl(slug)}`, {
+    // SSR gọi API qua base nội bộ. Nếu có host công khai, dùng nó làm host
+    // URL (không override header `Host` — undici coi đây là header cấm và
+    // bỏ qua). nginx resolve tenant từ Host, nên phải trỏ đúng host tenant.
+    const base = ctx.host
+      ? GRAPHQL_BASE.replace(/^https?:\/\/[^/]+/, `http://${ctx.host}`)
+      : GRAPHQL_BASE;
+    const res = await fetch(`${base}${graphqlUrl(slug)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
