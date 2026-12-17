@@ -7,6 +7,7 @@ import {
   matchesPrice,
   paramsFromSelection,
   searchPageUrl,
+  mergeUrlFilters,
 } from '../filterLogic';
 import type { Product } from '../mocks/products';
 import { filters } from '../mocks/filters';
@@ -29,6 +30,32 @@ const products: Product[] = [
   mk({ id: 'wet-adult-kidney', product_type: 'wet', life_stage: 'adult', health_needs: ['kidney'], brand: 'whiskas' }),
   mk({ id: 'dry-senior-hairball', product_type: 'dry', life_stage: 'senior', health_needs: ['hairball'], brand: 'orijen' }),
 ];
+
+describe('mergeUrlFilters', () => {
+  it('mergeUrlFilters đổ giá trị URL không có trong catalog vào byCat', () => {
+    const byCat = selectedByCategory([], filters);
+    // catalog thiếu `appetite` nhưng URL có → vẫn phải gửi lên server.
+    const out = mergeUrlFilters(byCat, {
+      health_need: 'appetite',
+      type: 'wet',
+    });
+    expect(out.health_need).toEqual(['appetite']);
+    expect(out.product_type).toEqual(['wet']);
+  });
+
+  it('mergeUrlFilters giữ giá trị đã chọn từ catalog trước', () => {
+    const byCat = selectedByCategory(['dry'], filters);
+    const out = mergeUrlFilters(byCat, { type: 'wet' });
+    // selected (dry) đã có product_type → không bị URL (wet) ghi đè.
+    expect(out.product_type).toEqual(['dry']);
+  });
+
+  it('mergeUrlFilters bỏ qua param lọc rỗng', () => {
+    const byCat = selectedByCategory([], filters);
+    const out = mergeUrlFilters(byCat, { health_need: '' });
+    expect(out.health_need).toBeUndefined();
+  });
+});
 
 describe('filterLogic', () => {
   it('selectedByCategory gom giá trị theo category', () => {

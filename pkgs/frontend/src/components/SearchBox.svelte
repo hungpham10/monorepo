@@ -11,7 +11,7 @@
     selectedFromQuery,
   } from '../stores/filterStore';
   import { filterCatalog, loadFilters } from '../stores/filterCatalogStore';
-  import { labelFor, priceRangeFor, searchPageUrl, selectedByCategory } from '../lib/filterLogic';
+  import { labelFor, priceRangeFor, searchPageUrl, selectedByCategory, mergeUrlFilters } from '../lib/filterLogic';
   import FilterPanel from './FilterPanel.svelte';
 
   /** Chỉ trang /search mới hiện nút Lọc + panel lọc */
@@ -101,6 +101,10 @@
     const cats = $filterCatalog.categories ?? [];
     // Filter đi thẳng lên server (total đúng); client không lọc lại.
     const byCat = selectedByCategory($filterStore.selected, cats);
+    // URL có tham số lọc mà catalog không có trong từ vựng (vd health_need=
+    // giá trị chưa seed) thì vẫn phải gửi lên server để lọc đúng, thay vì
+    // rơi về danh sách không lọc.
+    mergeUrlFilters(byCat, parseFilterQuery(window.location.search));
     const bucket = byCat['price']?.[0];
     const range = bucket ? priceRangeFor(bucket) : undefined;
     const common = {

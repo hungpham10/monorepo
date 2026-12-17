@@ -35,7 +35,15 @@ BEGIN
 
     INSERT INTO sys_catalog_meta (version_id, kind, payload) VALUES
         (v_id, 'filters',
-         '[{"category":"product_type","title":"Loại thức ăn","label":"Hạt khô","value":"dry"},{"category":"product_type","title":"Loại thức ăn","label":"Ướt","value":"wet"},{"category":"health_need","title":"Sức khỏe","label":"Thận","value":"kidney"}]'),
+         '[
+           {"category":"product_type","title":"Loại thức ăn","options":[
+             {"label":"Hạt khô","value":"dry"},
+             {"label":"Ướt","value":"wet"}
+           ]},
+           {"category":"health_need","title":"Sức khỏe","options":[
+             {"label":"Thận","value":"kidney"}
+           ]}
+         ]'),
         (v_id, 'navigation',
          '[{"label":"Trang chủ","url":"/","sort":"0"},{"label":"Mèo","url":"/category/meo","sort":"1"}]'),
         (v_id, 'site',

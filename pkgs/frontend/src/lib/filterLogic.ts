@@ -86,6 +86,44 @@ export function paramsFromSelection(
   return params;
 }
 
+/** Query params đọc từ URL (giống `FilterQueryParams` trong filterStore). */
+export interface UrlFilterParams {
+  type?: string;
+  life_stage?: string;
+  health_need?: string;
+  species?: string;
+  brand?: string;
+  price?: string;
+  q?: string;
+}
+
+/** URL key → category key trong `byCat` (`type` là `product_type`). */
+const URL_TO_CAT: Record<string, string> = {
+  type: 'product_type',
+  life_stage: 'life_stage',
+  health_need: 'health_need',
+  species: 'species',
+  brand: 'brand',
+};
+
+/**
+ * Đổ giá trị từ URL (không có trong catalog) vào `byCat` để vẫn lọc đúng
+ * server — tránh rơi về danh sách không lọc. Key chưa có trong URL catalog
+ * vẫn được gửi; key đã có từ `selected` thì ưu tiên `selected`.
+ */
+export function mergeUrlFilters(
+  byCat: Record<string, string[]>,
+  urlParams: UrlFilterParams,
+): Record<string, string[]> {
+  for (const [urlKey, value] of Object.entries(urlParams)) {
+    if (!value) continue;
+    const catKey = URL_TO_CAT[urlKey];
+    if (!catKey) continue;
+    if (!byCat[catKey]?.length) byCat[catKey] = value.split(',');
+  }
+  return byCat;
+}
+
 /** URL trang tìm kiếm từ ô search + filter đã chọn (`/search?type=wet,treat`). */
 export function searchPageUrl(
   path: string,
