@@ -111,7 +111,6 @@ fn catalog_writes_are_public() {
     let map = JwtMap::load();
     for (method, uri) in [
         ("POST", "/api/petverse/v1/feedback"),
-        ("POST", "/api/petverse/v1/graphql"),
         ("PUT", "/api/petverse/v1/ingest/batches/abc/tabs/products"),
         ("POST", "/api/petverse/v1/ingest/batches/abc/publish"),
         ("DELETE", "/api/petverse/v1/ingest/batches/abc"),
@@ -122,6 +121,28 @@ fn catalog_writes_are_public() {
             "{method} {uri} must be public (HMAC or unauthenticated)"
         );
     }
+}
+
+#[test]
+fn graphql_is_internal_only_not_public() {
+    let map = JwtMap::load();
+    // GraphQL phải require auth (2): Astro SSR gọi từ loopback, ngoài thì
+    // cần Bearer/abt_ hoặc 404. Không được public như REST catalog.
+    for (method, uri) in [
+        ("POST", "/api/petverse/v1/graphql"),
+        ("GET", "/api/petverse/v1/graphql"),
+        ("POST", "/api/petverse/v1/graphql/"), // trailing slash vẫn không public
+    ] {
+        assert_eq!(
+            map.classify(method, uri),
+            PROTECTED,
+            "{method} {uri} must NOT be public (GraphQL is internal-only)"
+        );
+    }
+    // Nhưng các REST catalog kia vẫn public — không regress.
+    assert_eq!(map.classify("GET", "/api/petverse/v1/products"), PUBLIC);
+    assert_eq!(map.classify("GET", "/api/petverse/v1/filters"), PUBLIC);
+    assert_eq!(map.classify("POST", "/api/petverse/v1/feedback"), PUBLIC);
 }
 
 #[test]
