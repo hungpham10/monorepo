@@ -1,0 +1,191 @@
+# Lazy Cat Petverse — release image
+#
+# Trigger by pushing a tag `v*` (e.g. `v1.2.3`), or manually via
+# workflow_dispatch with an existing tag.
+#
+# Pipeline:
+#   1. verify  — reuse ci.yml (clippy, cargo test, frontend test/build)
+#   2. image   — Earthly `+image` (nginx + backend + Astro SSR + alloy) pushed
+#                to GHCR as ghcr.io/<owner>/lazycat-monoserver, with semver
+#                aliases (`1.2.3`, `1.2`, `1`, `latest` for stable releases)
+#   3. release — GitHub Release with the image ref + digest in the notes
+#
+# Override the image repository with a repository variable `IMAGE_NAME`
+# (defaults to ghcr.io/<owner>/lazycat-monoserver).
+name: Release image
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to build and publish (e.g. v1.2.3)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  image:
+    name: Build & push image
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      digest: ${{ steps.digest.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+
+      - name: Compute image metadata
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          IMAGE_NAME_OVERRIDE: ${{ vars.IMAGE_NAME }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            tag="${INPUT_TAG#refs/tags/}"
+          else
+            tag="${GITHUB_REF#refs/tags/}"
+          fi
+          case "$tag" in
+            v*) ;;
+            *) echo "::error::release tag must start with 'v' (got: $tag)"; exit 1 ;;
+          esac
+
+          version="${tag#v}"
+          owner="$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
+          image="${IMAGE_NAME_OVERRIDE:-ghcr.io/$owner/lazycat-monoserver}"
+
+          aliases="$version"
+          prerelease="false"
+          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            major="${version%%.*}"
+            minor="${version%.*}"
+            aliases+=$'\n'"v$version"$'\n'"$minor"$'\n'"$major"$'\n'"latest"
+          else
+            prerelease="true"
+            aliases+=$'\n'"v$version"
+          fi
+          aliases+=$'\n'"sha-${GITHUB_SHA::7}"
+
+          {
+            echo "tag=$tag"
+            echo "version=$version"
+            echo "image=$image"
+            echo "prerelease=$prerelease"
+            echo "aliases<<EOF"
+            echo "$aliases"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "### Image: \`$image:$version\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Aliases: \`$(echo "$aliases" | tr '\n' ' ')\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Earthly
+        uses: earthly/actions-setup@v1
+        with:
+          version: v0.8.16
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        env:
+          IMAGE_NAME: ${{ steps.meta.outputs.image }}
+          IMAGE_TAG: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          earthly --ci --push +image --IMAGE_NAME="$IMAGE_NAME" --IMAGE_TAG="$IMAGE_TAG"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Publish semver aliases
+        env:
+          IMAGE_NAME: ${{ steps.meta.outputs.image }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          ALIASES: ${{ steps.meta.outputs.aliases }}
+        run: |
+          set -euo pipefail
+          while IFS= read -r alias; do
+            [ -z "$alias" ] && continue
+            echo "Tagging $IMAGE_NAME:$alias -> $IMAGE_NAME:$VERSION"
+            docker buildx imagetools create \
+              -t "$IMAGE_NAME:$alias" \
+              "$IMAGE_NAME:$VERSION"
+          done <<< "$ALIASES"
+
+      - name: Resolve image digest
+        id: digest
+        env:
+          IMAGE_NAME: ${{ steps.meta.outputs.image }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          digest="$(docker buildx imagetools inspect "$IMAGE_NAME:$VERSION" \
+            --format '{{json .Manifest}}' | jq -r '.Digest')"
+          if [ -z "$digest" ] || [ "$digest" = "null" ]; then
+            echo "::error::failed to resolve digest for $IMAGE_NAME:$VERSION"
+            exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Digest: \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: GitHub release
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.image.outputs.tag }}
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.image.outputs.tag }}
+          name: ${{ needs.image.outputs.tag }}
+          prerelease: ${{ needs.image.outputs.prerelease == 'true' }}
+          generate_release_notes: true
+          body: |
+            ## Container image
+
+            | | |
+            |---|---|
+            | Image | `${{ needs.image.outputs.image }}:${{ needs.image.outputs.version }}` |
+            | Digest | `${{ needs.image.outputs.digest }}` |
+
+            Pull:
+
+            ```bash
+            docker pull ${{ needs.image.outputs.image }}:${{ needs.image.outputs.version }}
+            ```

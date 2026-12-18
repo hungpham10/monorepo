@@ -1,0 +1,82 @@
+# Lazy Cat Petverse — CI (backend + frontend)
+#
+# Triggered on pushes to main and pull requests. Reused as the `verify` gate
+# by release.yml via `workflow_call` so a release only ships a green commit.
+#
+# DB-backed Rust integration tests self-skip when DATABASE_URL is unset
+# (see crates/features/*/tests/*_pg.rs); unit tests always run.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  backend:
+    name: Backend (clippy + test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pkgs/backend
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: pkgs/backend -> target
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+  frontend:
+    name: Frontend (test + build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pkgs/frontend
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: pkgs/frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Bundle check
+        run: npm run bundle:check
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build (production mode)
+        env:
+          PUBLIC_USE_MOCK: "false"
+          INTERNAL_GRAPHQL_URL: http://127.0.0.1:80
+        run: npm run build
