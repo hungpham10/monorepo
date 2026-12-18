@@ -1368,6 +1368,29 @@ async fn list_files(
     HttpResponse::Ok().json(serde_json::json!({ "files": files }))
 }
 
+/// Validate one filemap entry (S3.3): `src` must be a path prefix that
+/// starts and ends with `/`, neither side may contain `..`, `dest` must be
+/// non-empty, must not contain `..`, and must be a relative S3 key (no
+/// leading `/`). Returns a human-readable error string.
+fn validate_file_entry(src: &str, dest: &str) -> Result<(), String> {
+    if let Err(error) = tenant::validate_path_prefix(src) {
+        return Err(error.to_string());
+    }
+    if src.contains("..") {
+        return Err(format!("invalid filemap src \"{src}\": must not contain \"..\""));
+    }
+    if dest.trim().is_empty() {
+        return Err("invalid filemap dest: must not be empty".to_string());
+    }
+    if dest.contains("..") {
+        return Err(format!("invalid filemap dest \"{dest}\": must not contain \"..\""));
+    }
+    if dest.starts_with('/') {
+        return Err(format!("invalid filemap dest \"{dest}\": must be a relative S3 key"));
+    }
+    Ok(())
+}
+
 async fn put_files(
     rt: web::Data<AdminRuntime>,
     user: AdminUser,
@@ -1388,17 +1411,9 @@ async fn put_files(
     };
     let mut resolved = Vec::with_capacity(files.len());
     for file in files {
-        if let Err(e) = tenant::validate_path_prefix(&file.src) {
+        if let Err(error) = validate_file_entry(&file.src, &file.dest) {
             return HttpResponse::UnprocessableEntity()
-                .json(serde_json::json!({ "error": e.to_string() }));
-        }
-        if file.src.contains("..")
-            || file.dest.trim().is_empty()
-            || file.dest.contains("..")
-            || file.dest.starts_with('/')
-        {
-            return HttpResponse::UnprocessableEntity()
-                .json(serde_json::json!({ "error": format!("invalid filemap dest \"{}\"", file.dest) }));
+                .json(serde_json::json!({ "error": error }));
         }
         let role_id = match resolve_role(
             &state.services.db,
@@ -2158,5 +2173,34 @@ mod tests {
         assert_eq!(extract_doc(&body), serde_json::json!({"id": "home", "route": "/"}));
         let bare = serde_json::json!({"id": "home", "route": "/"});
         assert_eq!(extract_doc(&bare), bare);
+    }
+}
+
+#[cfg(test)]
+mod filemap_validation_tests {
+    use super::validate_file_entry;
+
+    #[test]
+    fn accepts_valid_entry() {
+        assert!(validate_file_entry("/products/", "petverse/catalog/").is_ok());
+        assert!(validate_file_entry("/staff/", "petverse/staff/").is_ok());
+    }
+
+    #[test]
+    fn rejects_src_not_anchored() {
+        assert!(validate_file_entry("products/", "petverse/catalog/").is_err());
+        assert!(validate_file_entry("/products", "petverse/catalog/").is_err());
+    }
+
+    #[test]
+    fn rejects_traversal() {
+        assert!(validate_file_entry("/products/../secret/", "petverse/catalog/").is_err());
+        assert!(validate_file_entry("/products/", "../etc/passwd").is_err());
+    }
+
+    #[test]
+    fn rejects_empty_or_absolute_dest() {
+        assert!(validate_file_entry("/products/", "   ").is_err());
+        assert!(validate_file_entry("/products/", "/etc/passwd").is_err());
     }
 }

@@ -672,6 +672,13 @@ async fn load_source_in<C: ConnectionTrait>(
 
 /// Load every active tenant and its runtime configuration from Postgres in
 /// one read-only transaction.
+///
+/// `MASTER_KEY` is required as soon as any tenant has OIDC secrets
+/// (`GenerateError::MissingMasterKey` otherwise), and errors from a single
+/// tenant fail the whole export rather than dropping that tenant from the
+/// bundle. Use `build_bundle` for a self-contained load, or open a
+/// `DatabaseConnection` and call [`load_bundle_source`] directly for a partial
+/// export (e.g. one tenant subset in tests).
 pub async fn load_bundle_source(
     db: &DatabaseConnection,
     master_key: Option<&MasterKey>,

@@ -45,6 +45,11 @@ pub struct TenantRuntime {
     pub tenant_id: i64,
     pub brand: String,
     cfg: TenantDataConfig,
+    /// Edge rules for protected prefixes and the filemap (X1.5 swap).
+    rules: Vec<bundle::Rule>,
+    /// Roles keyed by name, plus the inherited-parent closure (`admin → staff → viewer`).
+    roles: BTreeMap<String, bundle::Role>,
+    role_closure: BTreeMap<String, Vec<String>>,
     /// UI render document from the bundle (`docs/10 §9`): immutable between
     /// bundle reloads, deliberately outside the snapshot `RwLock`.
     ui: Option<Arc<bundle::UiDoc>>,
@@ -52,12 +57,22 @@ pub struct TenantRuntime {
     theme_tokens: BTreeMap<String, String>,
     /// Filemap rules for absolute image URLs at resolve time (§5 step 4).
     files: Vec<bundle::FileRule>,
+    /// OIDC providers by name (`sys_oidc`, X1.6), secrets ciphertext included.
+    /// Consumed at startup by the edge's OIDC config lookup over the admin
+    /// namespace (`/api/admin/v1/tenant/<host>/auth-config`); the backend
+    /// decrypts it with `MASTER_KEY` before answering. Empty when the tenant
+    /// has no OIDC row, or when `MASTER_KEY` cannot decrypt the secrets.
+    oidc: BTreeMap<String, bundle::Oidc>,
     inner: RwLock<RuntimeState>,
     /// Serializes refreshes (loop + webhook share it); at most one runs.
     refresh: Mutex<()>,
 }
 
 impl TenantRuntime {
+    /// Build a runtime from a bundle tenant (`docs/06 §2.1`), with empty edge
+    /// rules/roles. The bundle exporter's `rules`, `roles` and `role_closure`
+    /// are copied in by [`TenantRuntime::from_bundle`] when the backend boots
+    /// or reloads a bundle.
     pub fn new(
         cfg: TenantDataConfig,
         ui: Option<Arc<bundle::UiDoc>>,
@@ -69,12 +84,96 @@ impl TenantRuntime {
             tenant_id: cfg.tenant_id,
             brand: cfg.brand.clone(),
             cfg,
+            rules: Vec::new(),
+            roles: BTreeMap::new(),
+            role_closure: BTreeMap::new(),
             ui,
             theme_tokens,
             files,
+            oidc: BTreeMap::new(),
             inner: RwLock::new(RuntimeState::default()),
             refresh: Mutex::new(()),
         }
+    }
+
+    /// Build a runtime for a bundle tenant with its edge configuration:
+    /// rules (protected prefixes), roles by name, and the inherited closure.
+    pub fn from_bundle(
+        cfg: TenantDataConfig,
+        tenant: &bundle::Tenant,
+        ui: Option<Arc<bundle::UiDoc>>,
+        theme_tokens: BTreeMap<String, String>,
+        files: Vec<bundle::FileRule>,
+    ) -> Self {
+        Self {
+            slug: cfg.slug.clone(),
+            tenant_id: cfg.tenant_id,
+            brand: cfg.brand.clone(),
+            cfg,
+            rules: tenant.rules.clone(),
+            roles: tenant.roles.clone(),
+            role_closure: tenant.role_closure.clone(),
+            ui,
+            theme_tokens,
+            files,
+            oidc: tenant
+                .oidc
+                .as_ref()
+                .map(|oidc| {
+                    let mut map = BTreeMap::new();
+                    map.insert(oidc.name.clone(), oidc.clone());
+                    map
+                })
+                .unwrap_or_default(),
+            inner: RwLock::new(RuntimeState::default()),
+            refresh: Mutex::new(()),
+        }
+    }
+
+    /// Decrypted OIDC providers keyed by name (`sys_oidc`, X1.6). Empty when
+    /// the tenant has no OIDC row or `MASTER_KEY` is unavailable.
+    pub fn oidc_configs(&self) -> &BTreeMap<String, bundle::Oidc> {
+        &self.oidc
+    }
+
+    /// Protected-prefix rules from the bundle (X1.5 swap in place).
+    pub fn rules(&self) -> &[bundle::Rule] {
+        &self.rules
+    }
+
+    /// Role definitions keyed by name, with inherited parents already in
+    /// `role_closure`. The edge uses the closure, not these, for its 403s.
+    pub fn roles(&self) -> &BTreeMap<String, bundle::Role> {
+        &self.roles
+    }
+
+    /// `role -> roles including itself and every inherited parent`.
+    pub fn role_closure(&self) -> &BTreeMap<String, Vec<String>> {
+        &self.role_closure
+    }
+
+    /// Swap the edge configuration when a newer bundle version is loaded
+    /// (X1.5). Snapshots, the UI document and the catalog data are untouched.
+    pub fn set_bundle_edge_config(
+        &mut self,
+        tenant: &bundle::Tenant,
+        theme_tokens: BTreeMap<String, String>,
+        files: Vec<bundle::FileRule>,
+    ) {
+        self.rules = tenant.rules.clone();
+        self.roles = tenant.roles.clone();
+        self.role_closure = tenant.role_closure.clone();
+        self.theme_tokens = theme_tokens;
+        self.files = files;
+        self.oidc = tenant
+            .oidc
+            .as_ref()
+            .map(|oidc| {
+                let mut map = BTreeMap::new();
+                map.insert(oidc.name.clone(), oidc.clone());
+                map
+            })
+            .unwrap_or_default();
     }
 
     /// UI document for this tenant (render GraphQL context). `None` → screens
@@ -112,6 +211,15 @@ impl TenantRuntime {
             .expect("TenantRuntime state lock poisoned")
             .snapshot
             .clone()
+    }
+
+    /// Replace the published snapshot. Used by the X1.5 reload so a rebuilt
+    /// runtime keeps serving the catalog data that the exporter did not touch.
+    pub fn set_snapshot(&self, snapshot: Option<Arc<Snapshot>>) {
+        self.inner
+            .write()
+            .expect("TenantRuntime state lock poisoned")
+            .snapshot = snapshot;
     }
 
     /// Readiness for `/v1/health` (`docs/08 §4.6`).

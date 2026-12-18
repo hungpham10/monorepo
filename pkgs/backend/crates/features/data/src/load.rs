@@ -58,8 +58,9 @@ pub fn runtimes_from_bundle(bundle: &Bundle, cfg: &DataConfig) -> Vec<Arc<Tenant
         .tenants
         .iter()
         .map(|(slug, tenant)| {
-            Arc::new(TenantRuntime::new(
+            Arc::new(TenantRuntime::from_bundle(
                 cfg.tenant_config(slug, tenant.tenant_id, &tenant.brand),
+                tenant,
                 tenant.ui.clone().map(Arc::new),
                 tenant.theme.tokens.clone(),
                 tenant.files.clone(),

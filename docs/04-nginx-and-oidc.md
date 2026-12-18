@@ -174,12 +174,10 @@ map $uri $lc_oidc_name {
 
 ### 6.3 Tenant config resolution (`lua/lc/tenant.lua`)
 
-On a cache miss (`lc_oidc` shm, 600 s TTL), Lua connects to the backend **over the Unix socket** and calls:
+On a cache miss (`lc_oidc` shm, 600 s TTL), Lua calls the backend **over the public Unix socket** (`/var/run/backend.sock`) through the admin lookup namespace:
 
 ```text
-GET /internal/oidc/<host>/config?name=<oidc_name>
-Host: <host>
-X-Edge-Token: $INTERNAL_EDGE_TOKEN
+GET /api/admin/v1/tenant/<host>/auth-config?name=<oidc_name>
 ```
 
 The backend returns the tenant's OIDC configuration from **RAM** (decrypted from the bundle at startup; the backend does not query Postgres here):
@@ -198,9 +196,8 @@ The backend returns the tenant's OIDC configuration from **RAM** (decrypted from
 }
 ```
 
-- `/internal/oidc/<host>/id` also exists and is intended to expose the tenant id, but the current Lua only fetches `/config`.
 - `id` is the **slug** (never a number): it is used as `lazycat:<id>` audience and as `X-Edge-Tenant`. `tenant_id` is separate and numeric.
-- The call is authenticated with `X-Edge-Token` against `INTERNAL_EDGE_TOKEN`; it is not an admin call and does not use the admin socket.
+- The response is the tenant's OIDC config with secrets decrypted by `MASTER_KEY`; the old `/internal/oidc/<host>/config` and `/internal/rules/<host>` endpoints are removed as unused, and `/internal/` stays `404` at the edge as a guard.
 - Any non-`200`, connection failure, or missing required field (`issuer`, `client_id`, `client_secret`) returns `nil`; callers then fail closed with `503`.
 - Caching in `lc_oidc` means a config change can take up to 600 s to reach the edge. Restart nginx (or flush the zone) for an immediate effect.
 - If the bundle is missing or `MASTER_KEY` cannot decrypt the secrets, the backend reports the tenant as having no usable OIDC config, and protected pages fail closed while public pages keep serving.
@@ -257,7 +254,7 @@ One location (`~ ^/api/[a-z0-9-]+/v[0-9]+/graphql`, §5), two branches decided i
 |---|---|---|
 | Loopback SSR | `remote_addr` in `INTERNAL_GRAPHQL_ALLOW_CIDRS` (Astro in-container) | Allowed without a token; sets `X-User-Id: internal`. Browsers never take this branch (their `remote_addr` is Cloudflare). |
 | External, JWT | `Authorization: Bearer <jwt>` not starting with `abt_` | Verify via JWKS (or HS256 per tenant config); set `X-User-Id`, `X-User-Role`, `X-Client-Id`, `X-Audience-Id`. Invalid → `401` JSON. |
-| External, `abt_` | Bearer starts with `abt_` | Introspect: `POST /internal/token/introspect` over the public socket (`/var/run/backend.sock`) with `X-Edge-Token` + `X-Tenant-Id`, body `{ token }`. Resolution uses `TokenStore::resolve_user_token` (hash/expiry/revoke). Cache the raw response in `ngx.shared.tenant` under `abt:<sha1_bin(token)>` for **60 s** — revocation takes effect within 60 s. Inactive/backend error → `401` (fail closed). |
+| External, `abt_` | Bearer starts with `abt_` | Introspect: `POST /api/admin/v1/token/introspect` over the public Unix socket (`/var/run/backend.sock`) with `X-Edge-Token` + `X-Tenant-Id`, body `{ token }`. Resolution uses `TokenStore::resolve_user_token` (hash/expiry/revoke). Cache the raw response in `ngx.shared.tenant` under `abt:<sha1_bin(token)>` for **60 s** — revocation takes effect within 60 s. Inactive/backend error → `401` (fail closed). |
 | External, no/invalid token | — | `401` JSON `{ "error": "…" }`. Never `403`, never the `404` used for non-allowlisted loopback probes. |
 
 Rules:
@@ -296,20 +293,37 @@ Rules:
 
 ## 8. Backend contract for the edge
 
-The edge expects the following endpoints on the **public** Unix socket, hidden from the outside by `location ^~ /internal/ { return 404; }`:
+> **Status: the `/internal/*` HTTP surface was removed as unused.** No nginx
+> location calls it (the edge config in this repo resolves tenant/OIDC config
+> through `/api/admin/v1/tenant/<host>/...`, see below), and the Lua tier that
+> would consume it is not present in this tree. What remains live is the X1.5
+> bundle watcher (`features/data/src/reload.rs`), which polls `BUNDLE_FILE`
+> every 5s and swaps tenant edge config in place. If an edge consumer is
+> added later, reintroduce a single authenticated endpoint per need rather
+> than the previous four-endpoint surface.
+
+The edge currently gets tenant/OIDC config from the admin lookup namespace on
+the public Unix socket:
 
 | Endpoint | Response | Purpose |
 |---|---|---|
-| `GET /internal/oidc/<host>/id` | `{ "id": "<tenant>" }` | tenant lookup (currently unused by Lua) |
-| `GET /internal/oidc/<host>/config?name=<name>` | OIDC config object (§6.3) | edge login/session configuration |
-| `POST /internal/token/introspect` | `{ "active": bool, "tenant_id"?: int, "user_id"?: string }` | `abt_` base-token resolution for the public GraphQL location (§6.7); body `{ "token": "abt_…" }`, headers `X-Edge-Token`, `X-Tenant-Id` |
+| `GET /api/admin/v1/tenant/{host}/id` | bare tenant id string | host → tenant id |
+| `GET /api/admin/v1/tenant/{host}/auth-config?name=<oidc>` | `{ "auth": { ...decrypted secrets... } }` | OIDC/JWT config for the edge login/session flow |
+| `POST /api/admin/v1/token/introspect` | `{ "active": bool, "tenant_id"?: int, "user_id"?: string }` | `abt_` base-token resolution (§6.7); wired for `abt_`, not yet called by an nginx location |
 
-Rules:
+Rules for the lookup namespace:
 
-- Every call carries `X-Edge-Token`; the backend must reject missing/incorrect tokens.
-- `<host>` is the request host, URI-escaped, and is the **only** selector. The backend resolves host → slug through the bundle; the contract is host-based, not slug-based.
-- The backend must answer without Postgres: OIDC config comes from the in-RAM bundle (secrets decrypted with `MASTER_KEY`). This preserves "DB down → public site and edge auth still work".
-- These endpoints are not part of REST v1 and are never exposed to browsers.
+- These are read by nginx over the public Unix socket (`/var/run/backend.sock`) and are not exposed through the public vhost's external interface.
+- They read Postgres (`sys_tenant`, `sys_oidc`) and decrypt secrets with `MASTER_KEY` per request, so they require the database. This is why the X1.5 bundle watcher matters: it keeps edge-relevant rules/files in RAM without a round trip.
+- `/internal/` is blocked at the edge by `location ^~ /internal/ { return 404; }`; that block is retained as a guard in case the path is reintroduced.
+
+Rules for any future authenticated edge endpoint:
+
+- Every call carries `X-Edge-Token` equal to `INTERNAL_EDGE_TOKEN` (constant-time compare). Missing/wrong → `401`, never logged. Unknown host → `404`; unavailable `MASTER_KEY` or missing bundle → `503`.
+- `<host>` is the only selector; the backend resolves host → slug through the bundle.
+- Answers come from the in-RAM bundle without Postgres when served from the reload state.
+- Responses expose only what the edge needs — no theme, UI document, or unrelated rules/files.
+- These are ops surfaces outside `/api` and stay unversioned.
 
 ## 9. Boundary: edge auth vs backend auth
 
@@ -348,10 +362,10 @@ Recorded as observed state, not as a work list.
 | Gap | Detail |
 |---|---|
 | GraphQL CIDR matcher (TODO) | `graphql_gate()` needs real CIDR parsing; until implemented it matches an exact address or /32 / /128 only. The build-machine branch (§6.7, RG3) does not exist yet — external GraphQL is still `404`. |
-| `abt_` introspect endpoint (RG3) | `POST /internal/token/introspect` + the §6.7 `access_by_lua_block` are designed, not implemented. Until then, `abt_` tokens cannot call public GraphQL. Cache TTL is 60 s by design; revocation latency ≤ 60 s. |
-| Dead `fetch_tenant_id()` | Defined in `tenant.lua` but never called; only `/config` is fetched. |
-| Protected-prefix engine (S2.1) | Prefix matching, login redirect, `403`, and cache bypass are designed but not implemented yet. |
-| Filemap image serving (S3.1) | `/img/` lookup, tenant S3 prefix whitelist, and default image are designed but not implemented yet. |
+| `abt_` introspect endpoint (RG3) | `POST /api/admin/v1/token/introspect` (§8, wired) + the §6.7 `access_by_lua_block` are designed, not implemented. Until then, `abt_` tokens cannot call public GraphQL. Cache TTL is 60 s by design; revocation latency ≤ 60 s. |
+| Dead `fetch_tenant_id()` | Defined in `tenant.lua` but never called; only `/config` is fetched. The `/internal/oidc/*` surface that `tenant.lua` would have used is removed as unused; the edge reads `/api/admin/v1/tenant/<host>/auth-config` instead. |
+| Protected-prefix engine (S2.1) | Prefix matching, login redirect, `403`, and cache bypass are designed but not implemented yet. Rules come from the bundle at runtime via the X1.5 watcher; nginx blocks `/internal/` with `404`, and the removed `/internal/rules/<host>` endpoint is not back. |
+| Image serving (S3.1) | Backend `/img/<src>` resolves through the tenant file map and returns 200 with a default image on any miss (unit-tested). The nginx `/img/` location and `files[].required_roles` enforcement via the Lua rules engine (S3.2) are not wired yet — that depends on E2. `PUT /api/admin/v1/tenants/{id}/files` validates `src`/`dest` and traversal (S3.3, unit-tested). |
 | `OIDC_SESSION_SECRET` fallback | Read by `session.lua` but not declared in `http.conf`, so it is always `nil`. |
 | Sessions are single-replica | `shm` only; Redis is required before scaling out. |
 | Config cache latency | Up to 600 s after an OIDC config change; flush `lc_oidc` or restart for immediate effect. |

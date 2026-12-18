@@ -96,7 +96,7 @@ CREATE TABLE sys_oidc (
 );
 ```
 
-- One tenant may have several IdPs; `name` selects one (`GET /internal/oidc/<host>/config?name=`).
+- One tenant may have several IdPs; `name` selects one (read by the backend for the edge lookup `GET /api/admin/v1/tenant/<host>/auth-config?name=<idp>`).
 - The **platform admin IdP** is a row under the platform tenant (id `1`, host `platform.internal`), named by `ADMIN_OIDC_NAME` (default `admin`).
 - `oidc_client_secret` / `session_secret` are references, not values.
 

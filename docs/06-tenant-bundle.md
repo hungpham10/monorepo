@@ -12,7 +12,7 @@ Postgres (sys_*) ──exporter (X1.3)──▶ bundle.json (DATA_DIR)
 ```
 
 - **Public requests never query the database.** The bundle is the request-path config.
-- **One artifact, three consumers.** The JSON shape is identical for Rust and TypeScript; Lua reads the same file indirectly through the backend's `/internal/oidc/...` and a shared-memory copy.
+- **One artifact, three consumers.** The JSON shape is identical for Rust and TypeScript; the Rust backend loads it into a `ReloadState` (X1.5 watcher), the Astro site registry reads it statically, and Lua reads the same file indirectly through a shared-memory copy. The backend's former `/internal/oidc/...` HTTP surface is removed as unused — no nginx location calls it.
 - **Fail closed.** A missing, invalid, or version-incompatible bundle stops the public listener from building routes (or returns `503`), never a permissive default.
 
 ## 2. Bundle schema (X1.1)

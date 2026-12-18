@@ -25,7 +25,7 @@ Client → nginx (proxy_cache for HTML) → Astro SSR middleware (bundle host �
               ├→ /api/<slug>/v1/* (REST for islands; never cached) ─────────→ same dispatcher, same Snapshot
               ├→ /img/* (filemap lookup + S3 prefix whitelist) ─────────────→ S3 / default image
               ├→ /staff/*, /api/staff/* (optional) ── nginx OIDC ──→ Astro / backend (identity headers)
-              └→ /internal/oidc/* (edge → backend, X-Edge-Token; blocked publicly)
+              └→ /api/admin/v1/tenant/<host>/... (edge → backend admin lookup namespace; /internal/ is 404)
 
 backend request path:
   Module → Route(path, input name, method) → Branch(gate, controller) → Controller → Output → JSON
@@ -37,7 +37,7 @@ backend request path:
 - **Svelte islands** (after hydration) call **REST `/api/<slug>/v1/*`** (slug passed from the layout as a prop — see `01-frontend-designation.md §2.2`) for interactive work (search, comparison data, feedback).
 - **nginx `proxy_cache`** is the primary HTTP cache for public HTML only. REST `/v1/*` is always bypassed (unbounded `q` cardinality), and GraphQL is never cached. The backend does **not** use in-process caching (no `moka`) — it keeps only the Snapshot and version metadata.
 - **Astro middleware by Host:** each request resolves the site by hostname and sets `Astro.locals.site` via `next()` — **level 1 (shared pages, different theme/data) needs no rewrite**; `next(path)` is only for level 2 (sites with their own routes, see `01-frontend-designation.md §2.1`).
-- **Optional staff OIDC at the edge:** `/staff/` and `/api/staff/` are protected by nginx (lua-resty-openidc) before reaching Astro or the backend. Tenant OIDC config is fetched from `/internal/oidc/<host>/config` with `X-Edge-Token`. Public pages and public REST never trigger edge auth. See `04-nginx-and-oidc.md`.
+- **Optional staff OIDC at the edge:** `/staff/` and `/api/staff/` are protected by nginx (lua-resty-openidc) before reaching Astro or the backend. Tenant OIDC config is fetched from `/api/admin/v1/tenant/<host>/auth-config?name=<idp>` on the Unix socket. Public pages and public REST never trigger edge auth. See `04-nginx-and-oidc.md`.
 
 ### 2.1 Dispatch model (`library-restapi`)
 
@@ -103,13 +103,13 @@ The full edge configuration — include order, Lua/OIDC, sessions, locations, an
 | GraphQL | `/api/<slug>/v<N>/graphql` | backend | bypass (POST); `404` unless loopback (SSR) or a valid build-machine token at the edge — `docs/04 §5`, `docs/10 §10` |
 | Ingest | `/api/<slug>/v<N>/ingest/*` | backend | bypass; `16m` body cap + `ingest` rate zone — `docs/08 §3.8` |
 | Admin | `/api/admin/` | — | `404` from the edge; the real admin API uses its own socket |
-| Internal control | `/internal/` | — | `404` from the edge |
+| Admin lookup namespace | `/api/admin/v1/tenant/...` | backend (Unix socket) | not exposed by the public vhost; used by the edge for host/tenant id and OIDC config |
 | Staff UI / API | `/staff/`, `/api/staff/` | Astro / backend | bypass; edge OIDC |
 
 - **Cache ownership:** Astro sets `Cache-Control`/`X-Accel-Expires`; nginx keeps `proxy_cache_lock`, `use_stale`, and `background_update` for stampede protection. The cache key includes `$host`, so tenants never share entries. REST `/api/<slug>/v<N>/*` uses `proxy_no_cache 1; proxy_cache_bypass 1;`.
 - **Protected prefixes:** rules from the bundle are enforced here (longest prefix wins, fail-closed). Unauthenticated → `302 /login?next=<path>`; authenticated without the role → `403`. Protected responses bypass `proxy_cache` and carry `Cache-Control: private, no-store`.
 - **GraphQL gate:** Astro reaches GraphQL through the same public nginx port. `lc.internal.graphql_gate()` allows only addresses in `INTERNAL_GRAPHQL_ALLOW_CIDRS` (env on nginx) and returns `404` otherwise. It is an IP allowlist, not authentication; a process inside the container on loopback still bypasses it. **TODO:** CIDR matching in Lua (`resty.iputils` or an equivalent). The **public build-machine surface** shares this path: external callers must present a Bearer JWT (JWKS/HS256) or an `abt_` base token introspected by the edge (60 s cache); loopback SSR stays unauthenticated. Detail: `docs/04 §5`–`§6`, `docs/10 §10` (RG3).
-- **Staff OIDC (optional):** `/staff/` and `/api/staff/` are protected by lua-resty-openidc. Tenant OIDC config is fetched from the backend's `/internal/oidc/<host>/config` over the Unix socket with `X-Edge-Token`, cached for 600 s. See `04-nginx-and-oidc.md §6–§9` for flows, sessions, and the edge/backend auth boundary.
+- **Staff OIDC (optional):** `/staff/` and `/api/staff/` are protected by lua-resty-openidc. Tenant OIDC config is fetched from the backend's `/api/admin/v1/tenant/<host>/auth-config?name=<idp>` over the Unix socket, cached for 600 s. The former `/internal/oidc/...` surface is removed as unused. See `04-nginx-and-oidc.md §6–§9` for flows, sessions, and the edge/backend auth boundary.
 - **Prerequisite for Host resolution:** `astro.config.mjs` must set `security.allowedDomains: [{}]`; otherwise `Astro.url` falls back to `localhost` and every site 404s. Regression test: `pkgs/frontend/src/__tests__/astro-config.test.ts`.
 
 ### 3.3 Data versioning (`X-Data-Version`)
@@ -137,7 +137,7 @@ The full edge configuration — include order, Lua/OIDC, sessions, locations, an
 | Ingest | `/api/<slug>/v1/ingest/*` | Producer script only (HMAC) | AppSheet/Apps Script push | Chunked catalog staging → validate → publish into the DB-truth catalog (`docs/08 §3.8`) |
 | Webhook | `/api/webhook/<id>` | Producer script only (HMAC) | Apps Script refresh trigger | Legacy refresh trigger; superseded by ingest publish in `db` mode |
 | Staff UI / API | `/staff/*`, `/api/staff/*` | Staff only (edge OIDC) | Staff tooling | Operational/staff views; identity forwarded as `X-Edge-User-*` |
-| Internal control | `/internal/oidc/<host>/*` | Backend only, blocked at the edge | nginx Lua | Tenant OIDC config for edge auth (`X-Edge-Token`) |
+| Admin lookup namespace | `/api/admin/v1/tenant/<host>/...` | Backend only, blocked at the public vhost | nginx controller | Tenant id and OIDC config for edge auth (no `X-Edge-Token`; the edge's controller is the caller) |
 
 **Versioning.** Every API path is `/api/<scope>/<version>/<feature>…`: `scope` is a tenant slug (or a reserved scope such as `admin`/`staff`), `version` is major-only (`v1`, `v2`, …). A version bumps **only** on a breaking change (removed/renamed field or route, changed semantics); additive changes stay in the current version. Within one version the GraphQL schema is likewise additive-only (deprecate, never rename — `docs/10 §10`). The version is a **compile-time constant** on both sides — backend `api::version::V1` (`SUPPORTED_VERSIONS` lists everything served) and FE `PUBLIC_API_VERSION` (default `v1`, mirrored via `tenantApiBase()`/`graphqlUrl()` in `lib/api.ts`) — never an env override that could drift between backend, nginx and the Astro image during a rolling deploy. Unknown versions get `404`; every response carries `X-Api-Version`. Deprecating a version means serving `Deprecation: true` + `Sunset:` + `Link: …; rel="successor-version"` headers from that version's module for one release, then removing it. A missing version segment is a bug: the backend test `every_tenant_route_is_versioned` fails if any route leaves the shape. `/healthz`, `/metrics` and `/internal/*` are ops surfaces outside `/api` and stay unversioned.
 

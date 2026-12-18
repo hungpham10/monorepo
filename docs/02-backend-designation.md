@@ -173,3 +173,33 @@ AAD bundle: `"<tenant_id>:oidc:<name>:client_secret|session_secret"`.
 - **Secrets:** never in bundle/log/response plaintext. `MASTER_KEY` env only. No `Authorization`/`abt_*` in logs.
 - **One crate, one job:** `tenant` = admin/Postgres; `data` = runtime pipeline; `auth` = JWT verification; `token` = token lifecycle; `graphql` = read-only schemas (data + render) over Snapshot/`ui`.
 - **GraphQL returns data, never markup:** render queries return `component key + props (content/style/layout) + slots` only. No HTML, no CSS source, no module paths (`docs/10 §1`, `§6`).
+---
+
+## 7. Internal edge endpoints (`/internal/`)
+
+> **Status: this surface is removed as unused.** The `/internal/*` HTTP API
+> (`/internal/oidc/<host>/id`, `/config`, `/rules/<host>`, and the
+> `/internal/token/introspect` that was planned for `abt_` tokens) was
+> deleted. No nginx location calls it — the edge config resolves tenant and
+> OIDC config through `/api/admin/v1/tenant/<host>/...`, see `docs/04 §8` —
+> and the Lua tier that would consume these routes is not present in this
+> tree. `location ^~ /internal/ { return 404; }` is retained in
+> `01-system.conf` purely as a guard in case the path is reintroduced.
+
+The nginx edge does not call any backend `/internal/` endpoint today. Live
+tenant/OIDC reads go through the admin lookup namespace on the **public**
+Unix socket (`/var/run/backend.sock`):
+
+| Endpoint | Response | Notes |
+|---|---|---|
+| `GET /api/admin/v1/tenant/{host}/id` | bare tenant id string | host → tenant id (slug) |
+| `GET /api/admin/v1/tenant/{host}/auth-config?name=<idp>` | `{ "auth": { ...decrypted secrets... } }` | OIDC/JWT config for the edge login/session flow |
+| `POST /api/admin/v1/token/introspect` | `{ "active": bool, "tenant_id"?: int, "user_id"?: string }` | `abt_` resolution; wired, not yet called by an nginx location |
+
+Rules for the lookup namespace:
+
+- These handlers are mounted on the public Unix socket with no app-layer role check; the nginx edge is the trust boundary that routes its own controller to them.
+- An unknown host gets `404`; an absent provider or unavailable `MASTER_KEY` gets `503`. Fail closed in every case.
+- Answers come from Postgres (`sys_tenant`, `sys_oidc`) with secrets decrypted by `MASTER_KEY` per request. They do not need the in-RAM bundle.
+- Responses expose only the fields the edge needs: no `rules`, `files`, theme, or UI document.
+- These are admin namespace paths, not REST v1 tenant routes, and they are never exposed to browsers.

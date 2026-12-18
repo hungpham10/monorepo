@@ -151,6 +151,9 @@ pub async fn run(
     configures.push(std::sync::Arc::new(admin::admin::configure()));
 
     let mut bundle_loaded = false;
+    // Bundle + its runtimes, kept alive so the X1.5 reload watcher can
+    // swap tenant edge config in place when the bundle file changes.
+    let mut bundle_and_runtimes: Option<(bundle::Bundle, Vec<Arc<data::TenantRuntime>>)> = None;
     match data::load_bundle(&cfg.bundle_file) {
         Ok(bundle) => {
             bundle_loaded = true;
@@ -210,10 +213,33 @@ pub async fn run(
                     image_tenants.insert(host.clone(), runtime.clone());
                 }
             }
+            bundle_and_runtimes = Some((
+                bundle,
+                runtimes_by_slug.values().cloned().collect(),
+            ));
         }
         Err(e) => {
             eprintln!("backend: bundle load failed ({e}); API enters degraded mode (503)");
         }
+    }
+
+    // X1.5: own the live bundle state and poll BUNDLE_FILE so the edge
+    // (when it is wired to consume rules) picks up new versions without a
+    // restart. The /internal/ HTTP surface was removed as unused; this watcher
+    // is the runtime path that matters and does not need an HTTP facade.
+    if let Some((bundle, runtimes)) = bundle_and_runtimes.as_ref() {
+        let reload_state = std::sync::Arc::new(data::tokio::sync::RwLock::new(
+            data::reload::ReloadState::new(bundle.clone(), runtimes.clone()),
+        ));
+        let bundle_file = cfg.bundle_file.clone();
+        actix_web::rt::spawn(async move {
+            data::reload::watch(
+                PathBuf::from(&bundle_file),
+                reload_state,
+                std::time::Duration::from_secs(5),
+            )
+            .await;
+        });
     }
 
     if !bundle_loaded {

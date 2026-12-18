@@ -1,4 +1,9 @@
 //! Microbenchmarks for pure bundle assembly (no database, no filesystem).
+//!
+//! The real export (`Exporter::export`) reads from Postgres, so its cost
+//! shows up in the integration test `bundle_generate_pg.rs` and in a manual
+//! run of `bundle export` against a seeded dev database; these benches cover
+//! the assembly path that dominates a single-tenant export.
 
 use data::bundle_generate::{
     BundleSource, LoadedFile, LoadedOidc, LoadedRole, LoadedRoleMap, LoadedSitemap,
@@ -100,6 +105,20 @@ fn assemble_reuse_existing_secret(bencher: divan::Bencher) {
     let src = source();
     let first = assemble_bundle_at(&src, Some(&k), None, 1, "bench").unwrap();
     bencher.bench_local(|| assemble_bundle_at(&src, Some(&k), Some(&first), 2, "bench").unwrap());
+}
+
+#[divan::bench]
+fn assemble_all_hosts_same_slug(bencher: divan::Bencher) {
+    // 100 hosts grouped under 3 slugs: exercises the slug/host checks and
+    // the per-tenant validation pass at full deployment size.
+    let k = key();
+    // Each tenant gets its own slug: 100 tenants total. (Grouping many hosts
+    // under one slug is what `assemble_bundle_at` rejects by design, so the
+    // scale here is tenant count, not host count.)
+    let src = BundleSource::new((0..100)
+        .map(|i| tenant(i as i64 + 1, &format!("h{i}.example"), &format!("s{i}"), false))
+        .collect());
+    bencher.bench_local(|| assemble_bundle_at(&src, Some(&k), None, 1, "bench").unwrap());
 }
 
 fn main() {

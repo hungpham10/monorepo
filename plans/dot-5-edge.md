@@ -24,66 +24,59 @@ E3 (staff — chỉ khi có thiết kế)
 
 ## E1 — Backend contract cho edge
 
-### E1.1 — OIDC config từ RAM
+### E1.1 — OIDC config từ RAM (RETRACTED — endpoint removed)
+
+> **Từ chối:** `pkgs/backend/crates/cmds/src/api/internal.rs` đã bị xoá.
+> `/internal/*` không được gọi bởi nginx nào và tầng Lua không tồn tại trong
+> repo, nên HTTP API này là dead code. Luồng live là admin lookup namespace
+> trên public Unix socket: `GET /api/admin/v1/tenant/{host}/id` và
+> `GET /api/admin/v1/tenant/{host}/auth-config?name=<idp>` (xem `docs/04 §8`,
+> `docs/02 §7`). Không tái tạo `/internal/token/introspect` cho tới khi có
+> Lua thật; `abt_` introspect hiện là design trong `docs/04 §6.7`.
 
 **File**
 
 ```text
-pkgs/backend/crates/cmds/src/api/internal.rs
+(pkgs/backend/crates/cmds/src/api/internal.rs — đã xoá)
 pkgs/backend/crates/features/data/src/tenant.rs
 ```
 
-**Bước**
+**Bước (ghi lại để lưu vết, không còn áp dụng)**
 
-1. `GET /internal/oidc/<host>/id`:
-   - Resolve host qua bundle (không qua slug).
-   - `200 { "id": "<slug>", "tenant_id": <i64> }`.
-   - Host lạ → `404`; bundle thiếu → `503`.
-2. `GET /internal/oidc/<host>/config?name=<idp>`:
-   - `name` mặc định `default`.
-   - Trả:
-     ```json
-     {
-       "id": "petverse",
-       "tenant_id": 2,
-       "issuer": "...",
-       "client_id": "...",
-       "client_secret": "...",
-       "session_secret": "...",
-       "expected_alg": "RS256",
-       "protected": true,
-       "required_roles": ["staff"]
-     }
-     ```
-   - Secret lấy từ `TenantRuntime` (đã decrypt X1.6); không có → `503`.
+1. ~~`GET /internal/oidc/<host>/id`~~ → dùng `/api/admin/v1/tenant/{host}/id`
+   (bare tenant id string).
+2. ~~`GET /internal/oidc/<host>/config?name=<idp>`~~ →
+   `/api/admin/v1/tenant/{host}/auth-config?name=<idp>` (trả `{ "auth": {...} }`).
 3. Auth: header `X-Edge-Token` phải khớp `INTERNAL_EDGE_TOKEN` (constant-time
-   compare). Sai/thiếu → `401`; không log token.
-4. nginx public block đã chặn `/internal/` (`404`); test lại.
+   compare). Sai/thiếu → `401`; không log token. (Namespace này hiện được
+   mount trên Unix socket mà không có app-layer role check; nginx là trust
+   boundary.)
+4. nginx public block đã chặn `/internal/` (`404`); giữ lại làm guard.
 5. Test:
-   - host lạ 404; token sai 401; thiếu `MASTER_KEY` 503; happy path 200.
+   - host lạ 404; thiếu `MASTER_KEY`/provider 503; happy path 200.
    - Response không chứa field nội bộ (`rules`, `files`).
 
-### E1.2 — Rules + filemap cho Lua
+### E1.2 — Rules + filemap cho Lua (RETRACTED — endpoint removed)
 
-> **Chốt mới:** `docs/04` chưa định nghĩa endpoint này. Cập nhật
-> `docs/04 §8` và `docs/02 §7` **trước** khi code: Lua không đọc file bundle
-> trực tiếp (blocking I/O), mà hỏi backend qua internal endpoint.
+> **Từ chối:** `/internal/rules/<host>` đã bị xoá. Lua không đọc file bundle
+> trực tiếp (blocking I/O) và hiện không có tầng Lua trong repo. Rules/files
+> được load vào `ReloadState` (X1.5 watcher, `features/data/src/reload.rs`) và
+> được cache in RAM; docs mô tả luồng live ở `docs/04 §8`.
 
-**File:** `internal.rs`
+**File**
 
-**Bước**
+```text
+(pkgs/backend/crates/cmds/src/api/internal.rs — đã xoá)
+pkgs/backend/crates/features/data/src/reload.rs
+```
 
-1. `GET /internal/rules/<host>` với `X-Edge-Token`:
-   ```json
-   {
-     "version": 7,
-     "rules": [ { "prefix": "/blog", "mode": "protected", "required_roles": ["viewer"] } ],
-     "files": [ { "src": "/products/", "dest": "petverse/catalog/", "required_roles": [] } ],
-     "role_closure": { "staff": ["staff", "viewer"] }
-   }
-   ```
-2. Cache ở phía Lua (`lc_rules`), TTL 5s hoặc khi `version` đổi.
-3. Test contract: JSON khớp `bundle` types; host lạ 404.
+**Bước (ghi lại để lưu vết, không còn áp dụng)**
+
+1. ~~`GET /internal/rules/<host>` với `X-Edge-Token`~~ → `ReloadState` đọc
+   `{version, rules, files, role_closure}` từ bundle đã load.
+2. Cache ở phía Lua (`lc_rules`) — không còn áp dụng khi chưa có Lua.
+3. Test contract: JSON khớp `bundle` types; host lạ 404. (Không còn endpoint
+   để test.)
 
 ---
 
@@ -118,7 +111,7 @@ pkgs/backend/crates/features/data/src/tenant.rs
 
 **Bước**
 
-1. `M.config(host)` gọi `/internal/oidc/<host>/config`, cache `lc_oidc` 600s.
+1. `M.config(host)` gọi `/api/admin/v1/tenant/{host}/auth-config?name=<idp>` trên public Unix socket, cache `lc_oidc` 600s.
 2. Cache key gồm host + idp name; không cache lỗi.
 3. Trả `nil` khi non-200/thiếu field → caller `503` (fail closed).
 
@@ -144,7 +137,7 @@ pkgs/backend/crates/features/data/src/tenant.rs
    `no-store`.
 4. `internal.graphql_gate()`: CIDR matcher thật (IPv4 + IPv6), mặc định
    `127.0.0.1/32,::1/128`; ngoài → `404`.
-5. **Public GraphQL cho build machine (RG3, `plans/dot-3b-render-graphql.md`):** thêm `access_by_lua_block` trên location `~ ^/api/[a-z0-9-]+/graphql` (port pattern opsense `04-api.conf` + `map/01-jwt.conf` + `map/05-cors.conf`): loopback (SSR) không token; external Bearer JWT (JWKS/HS256) hoặc `abt_` → introspect `POST /internal/token/introspect` (`X-Edge-Token`, cache `ngx.shared.tenant` 60 s, fail-closed `401`); set `X-Tenant-Id`/`X-User-Id`/`X-User-Role`/`X-Client-Id`/`X-Audience-Id`. CORS `OPTIONS` → `204`. Chi tiết: `docs/04 §6.7`.
+5. **Public GraphQL cho build machine (RG3, `plans/dot-3b-render-graphql.md`):** thêm `access_by_lua_block` trên location `~ ^/api/[a-z0-9-]+/graphql` (port pattern opsense `04-api.conf` + `map/01-jwt.conf` + `map/05-cors.conf`): loopback (SSR) không token; external Bearer JWT (JWKS/HS256) hoặc `abt_` → introspect `POST /api/admin/v1/token/introspect` (`X-Edge-Token`, cache `ngx.shared.tenant` 60 s, fail-closed `401`) — endpoint đã có, chưa được Lua gọi; set `X-Tenant-Id`/`X-User-Id`/`X-User-Role`/`X-Client-Id`/`X-Audience-Id`. CORS `OPTIONS` → `204`. Chi tiết: `docs/04 §6.7`.
 5. Test Lua bằng `resty` hoặc test container: CIDR đúng/sai, login redirect có
    `next` đúng encoding.
 

@@ -173,6 +173,94 @@ fn admin_namespace_is_protected() {
     }
 }
 
+/// Parsed `map $uri $oidc_name` block: first matching regex wins, else default.
+struct OidcNameMap {
+    default: String,
+    rules: Vec<(Regex, String)>,
+}
+
+impl OidcNameMap {
+    fn load() -> Self {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../../conf/nginx/map/01-jwt.conf");
+        let text = fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+        Self::parse(&text)
+    }
+
+    fn parse(text: &str) -> Self {
+        let mut lines = text.lines();
+        let header = lines
+            .find(|l| l.trim_start().starts_with("map $uri $oidc_name"))
+            .expect("config must declare map $uri $oidc_name");
+        assert!(
+            header.contains("$uri"),
+            r"oidc_name map key must stay $uri (no method prefix)"
+        );
+
+        let mut default = None;
+        let mut rules = Vec::new();
+        for raw in lines.by_ref() {
+            let line = raw.split('#').next().unwrap_or("").trim();
+            if line.is_empty() {
+                continue;
+            }
+            if line == "}" {
+                break;
+            }
+            let stmt = line.trim_end_matches(';').trim();
+            if let Some(rest) = stmt.strip_prefix("default") {
+                default = Some(rest.trim().trim_matches('"').to_string());
+                continue;
+            }
+            if let Some(rest) = stmt.strip_prefix('~') {
+                let mut parts = rest.split_whitespace();
+                let pattern = parts.next().expect("regex rule needs a pattern");
+                let value = parts.next().expect("regex rule needs a value");
+                let value = value.trim_matches('"');
+                let re = Regex::new(pattern)
+                    .unwrap_or_else(|e| panic!("bad regex {pattern:?}: {e}"));
+                rules.push((re, value.to_string()));
+                continue;
+            }
+            panic!("unexpected line in $oidc_name map: {raw:?}");
+        }
+        Self {
+            default: default.expect("oidc_name map needs a default"),
+            rules,
+        }
+    }
+
+    fn classify(&self, uri: &str) -> &str {
+        for (re, value) in &self.rules {
+            if re.is_match(uri) {
+                return value;
+            }
+        }
+        &self.default
+    }
+}
+
+#[test]
+fn admin_uses_platform_admin_provider() {
+    let map = OidcNameMap::load();
+    for uri in [
+        "/api/admin/v1/tenant/petverse.vn/id",
+        "/api/admin/v1/tenant/petverse.vn/auth-config",
+        "/api/admin/v1/token/introspect",
+        "/api/admin/v1/tenants",
+    ] {
+        assert_eq!(
+            map.classify(uri),
+            "admin",
+            "{uri} must resolve the platform admin provider"
+        );
+    }
+    // Non-admin paths keep falling back to the default provider.
+    assert_eq!(map.classify("/api/petverse/v1/products"), "default");
+    assert_eq!(map.classify("/docs/"), "openapi");
+}
+
 #[test]
 fn oauth_device_flow_split() {
     let map = JwtMap::load();
