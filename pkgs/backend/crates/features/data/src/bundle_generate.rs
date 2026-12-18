@@ -12,7 +12,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use bundle::{Bundle, Tenant};
+use bundle::{Bundle, FileRule, Tenant};
+use sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseConnection, Statement};
 use tenant::{TenantStore, connect};
 use thiserror::Error;
 
@@ -24,6 +25,8 @@ pub enum GenerateError {
     Connect(String),
     #[error("list tenants: {0}")]
     List(String),
+    #[error("load filemap: {0}")]
+    Filemap(String),
     #[error("write bundle: {0}")]
     Write(String),
     #[error("serialize bundle: {0}")]
@@ -31,6 +34,43 @@ pub enum GenerateError {
 }
 
 pub type Result<T> = std::result::Result<T, GenerateError>;
+
+/// Read `sys_filemap` rows for one tenant, joining the optional role name so
+/// `/img/<src>` can enforce `required_roles` at the edge.
+async fn load_filemap(db: &DatabaseConnection, tenant_id: i64) -> Result<Vec<FileRule>> {
+    let rows = db
+        .query_all(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "SELECT f.src, f.dest, r.name AS role_name \
+             FROM sys_filemap f \
+             LEFT JOIN sys_role r ON r.id = f.required_role_id \
+             WHERE f.tenant_id = $1 \
+             ORDER BY LENGTH(f.src) DESC, f.src",
+            vec![sea_orm::Value::from(tenant_id)],
+        ))
+        .await
+        .map_err(|e| GenerateError::Filemap(e.to_string()))?;
+
+    let mut files = Vec::with_capacity(rows.len());
+    for row in rows {
+        let src: String = row
+            .try_get("", "src")
+            .map_err(|e| GenerateError::Filemap(e.to_string()))?;
+        let dest: String = row
+            .try_get("", "dest")
+            .map_err(|e| GenerateError::Filemap(e.to_string()))?;
+        let role: Option<String> = row
+            .try_get("", "role_name")
+            .map_err(|e| GenerateError::Filemap(e.to_string()))?;
+        let required_roles = role.into_iter().collect();
+        files.push(FileRule {
+            src,
+            dest,
+            required_roles,
+        });
+    }
+    Ok(files)
+}
 
 fn env_string(key: &str) -> Result<String> {
     std::env::var(key)
@@ -66,6 +106,7 @@ pub async fn build_bundle(database_url: &str) -> Result<Bundle> {
 
         hosts.insert(tenant.host.clone(), slug.clone());
 
+        let filemap = load_filemap(store.db(), tenant.id).await?;
         let entry = tenants_map.entry(slug.clone()).or_insert_with(|| Tenant {
             tenant_id: tenant.id,
             brand: tenant.brand.clone(),
@@ -88,6 +129,9 @@ pub async fn build_bundle(database_url: &str) -> Result<Bundle> {
             sitemap: None,
             ui: None,
         });
+        if entry.files.is_empty() {
+            entry.files = filemap;
+        }
 
         // A host can only own one tenant id; keep the first if the data is
         // inconsistent rather than silently overwriting it.

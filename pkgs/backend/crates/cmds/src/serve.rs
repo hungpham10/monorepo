@@ -137,6 +137,22 @@ pub async fn run(
 
     let mut configures: Vec<Configure> = Vec::new();
 
+    // S3 object store for `/img/<src>`. When S3_BUCKET is unset the route
+    // stays mounted and serves the default image so product images never 404.
+    let image_store: Option<Arc<dyn crate::api::s3::ObjectStore>> =
+        match crate::api::s3::S3Store::from_env().await {
+            Some(store) => {
+                eprintln!("backend: image store ready (bucket via S3_BUCKET)");
+                Some(Arc::new(store))
+            }
+            None => {
+                eprintln!("backend: S3_BUCKET unset; /img/ serves the default image");
+                None
+            }
+        };
+    let mut image_tenants: std::collections::HashMap<String, Arc<data::TenantRuntime>> =
+        std::collections::HashMap::new();
+
     // Admin tenant lookup endpoints (/api/admin/v1/tenant/{host}/id and
     // /auth-config) used by nginx to resolve hosts. Registered globally so
     // they exist regardless of which tenants are in the bundle.
@@ -144,9 +160,12 @@ pub async fn run(
 
     match data::load_bundle(&cfg.bundle_file) {
         Ok(bundle) => {
+            let mut runtimes_by_slug: std::collections::HashMap<String, Arc<data::TenantRuntime>> =
+                std::collections::HashMap::new();
             for runtime in data::runtimes_from_bundle(&bundle, &cfg) {
                 let slug = runtime.slug.clone();
                 data::warm_start(&runtime, store.as_deref()).await;
+                runtimes_by_slug.insert(slug.clone(), runtime.clone());
 
                 if let Some(source) = source_for(&cfg, &slug, runtime.cfg().sheet_id.clone()) {
                     // Immediate first refresh (CSV dev / cold boot), then loop.
@@ -189,11 +208,24 @@ pub async fn run(
                     .configure(),
                 );
             }
+
+            // One host-aware `/img/<src>` route for every tenant: Host selects
+            // the tenant filemap; misses fall back to the default image.
+            for (host, slug) in &bundle.hosts {
+                if let Some(runtime) = runtimes_by_slug.get(slug) {
+                    image_tenants.insert(host.clone(), runtime.clone());
+                }
+            }
         }
         Err(e) => {
             eprintln!("backend: bundle load failed ({e}); tenant routes disabled");
         }
     }
+
+    configures.push(crate::api::images::image_configure_hosts(
+        image_tenants,
+        image_store,
+    ));
 
     let listener = Listener::new(
         vec![Binding::Uds(public_sock), Binding::Tcp(public_tcp)],

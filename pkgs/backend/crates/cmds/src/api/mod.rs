@@ -5,6 +5,9 @@
 //! loopback TCP) at boot.
 
 pub mod hmac;
+pub mod image_map;
+pub mod images;
+pub mod s3;
 pub mod ingest;
 pub mod modules;
 pub mod v1;

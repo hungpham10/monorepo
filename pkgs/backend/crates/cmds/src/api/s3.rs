@@ -1,0 +1,182 @@
+//! S3 object access for image serving (`/img/<src>`).
+//!
+//! The bucket is private: the public edge only ever sees `/img/<src>`, and the
+//! backend is the component that resolves `src` → S3 key through the tenant
+//! filemap (`bundle::FileRule`). Nothing here accepts a bucket, a key or a
+//! prefix from the request.
+
+use std::time::Duration;
+
+use aws_config::timeout::TimeoutConfig;
+use aws_sdk_s3::primitives::ByteStream;
+use aws_sdk_s3::Client as S3Client;
+
+/// A single streamed object.
+pub struct Object {
+    pub body: ByteStream,
+    pub content_type: String,
+}
+
+/// Object storage contract used by the image route. Mocked in tests so the
+/// resolution/security logic is tested without AWS.
+#[async_trait::async_trait]
+pub trait ObjectStore: Send + Sync {
+    /// Fetch `key`; `None` when the bucket does not hold it.
+    async fn get(&self, key: &str) -> Option<Object>;
+}
+
+pub struct S3Store {
+    client: S3Client,
+    bucket: String,
+}
+
+fn first_env(keys: &[&str]) -> Option<String> {
+    keys.iter().find_map(|key| {
+        std::env::var(key)
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    })
+}
+
+fn truthy(value: &str) -> bool {
+    matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "1" | "true" | "yes" | "on"
+    )
+}
+
+impl S3Store {
+    pub fn new(client: S3Client, bucket: String) -> Self {
+        Self { client, bucket }
+    }
+
+    /// Build a store from the environment.
+    ///
+    /// Supported variables:
+    /// - bucket: `S3_BUCKET` (aliases `CDN_BUCKET`, `AWS_S3_BUCKET`)
+    /// - region: `S3_REGION` (aliases `AWS_REGION`, `AWS_DEFAULT_REGION`),
+    ///   defaults to `us-east-1`
+    /// - endpoint: `S3_ENDPOINT` (aliases `AWS_ENDPOINT_URL_S3`,
+    ///   `AWS_ENDPOINT_URL`) for S3-compatible services (MinIO, R2, …).
+    ///   A custom endpoint defaults to path-style addressing.
+    /// - credentials: `S3_ACCESS_KEY_ID` / `S3_SECRET_KEY` (aliases
+    ///   `S3_ACCESS_KEY`, `S3_SECRET_ACCESS_KEY`) or the standard AWS
+    ///   credential provider chain (`AWS_ACCESS_KEY_ID`, IAM role, …).
+    /// - path style: `S3_FORCE_PATH_STYLE` (`1`/`true`/`yes`/`on`).
+    ///
+    /// Returns `None` when no bucket is configured; callers then keep the
+    /// image route mounted and serve the default image instead of 404.
+    pub async fn from_env() -> Option<S3Store> {
+        let bucket = first_env(&["S3_BUCKET", "CDN_BUCKET", "AWS_S3_BUCKET"])?;
+        let region = first_env(&["S3_REGION", "AWS_REGION", "AWS_DEFAULT_REGION"])
+            .unwrap_or_else(|| "us-east-1".to_string());
+        let endpoint = first_env(&["S3_ENDPOINT", "AWS_ENDPOINT_URL_S3", "AWS_ENDPOINT_URL"]);
+
+        let timeouts = TimeoutConfig::builder()
+            .operation_timeout(Duration::from_secs(30))
+            .operation_attempt_timeout(Duration::from_secs(10))
+            .build();
+
+        let mut loader = aws_config::defaults(aws_config::BehaviorVersion::latest()).region(
+            aws_sdk_s3::config::Region::new(region),
+        );
+        loader = loader.timeout_config(timeouts);
+
+        if let Some(endpoint) = endpoint.as_deref() {
+            loader = loader.endpoint_url(endpoint);
+        }
+
+        let access_key = first_env(&["S3_ACCESS_KEY_ID", "S3_ACCESS_KEY"]);
+        let secret_key = first_env(&[
+            "S3_SECRET_KEY",
+            "S3_SECRET_ACCESS_KEY",
+            "S3_SECRET",
+        ]);
+        if let (Some(access_key), Some(secret_key)) = (access_key, secret_key) {
+            let session_token = first_env(&["S3_SESSION_TOKEN", "AWS_SESSION_TOKEN"]);
+            loader = loader.credentials_provider(aws_sdk_s3::config::Credentials::new(
+                access_key,
+                secret_key,
+                session_token,
+                None,
+                "env",
+            ));
+        }
+
+        let shared = loader.load().await;
+        let mut config = aws_sdk_s3::config::Builder::from(&shared);
+        let force_path_style = first_env(&["S3_FORCE_PATH_STYLE"])
+            .map(|v| truthy(&v))
+            .unwrap_or_else(|| endpoint.is_some());
+        if force_path_style {
+            config = config.force_path_style(true);
+        }
+        let client = S3Client::from_conf(config.build());
+        Some(S3Store::new(client, bucket))
+    }
+}
+
+#[async_trait::async_trait]
+impl ObjectStore for S3Store {
+    async fn get(&self, key: &str) -> Option<Object> {
+        let out = match self
+            .client
+            .get_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .send()
+            .await
+        {
+            Ok(out) => out,
+            Err(err) => {
+                eprintln!("image: S3 get_object failed for key {key} ({err})");
+                return None;
+            }
+        };
+        let content_type = out
+            .content_type
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| guess_content_type(key));
+        Some(Object {
+            body: out.body,
+            content_type,
+        })
+    }
+}
+
+/// Content-Type by extension, with `application/octet-stream` as fallback so a
+/// wrong guess is never served as HTML/text.
+pub fn guess_content_type(key: &str) -> String {
+    let ext = key
+        .rsplit_once('.')
+        .map(|(_, ext)| ext)
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let mime = match ext.as_str() {
+        "avif" => "image/avif",
+        "webp" => "image/webp",
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "svg" => "image/svg+xml",
+        "webm" => "video/webm",
+        "mp4" => "video/mp4",
+        _ => "application/octet-stream",
+    };
+    mime.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guesses_image_content_types() {
+        assert_eq!(guess_content_type("a.webp"), "image/webp");
+        assert_eq!(guess_content_type("a.JPEG"), "image/jpeg");
+        assert_eq!(guess_content_type("a.avif"), "image/avif");
+        assert_eq!(guess_content_type("a.svg"), "image/svg+xml");
+        assert_eq!(guess_content_type("noext"), "application/octet-stream");
+    }
+}

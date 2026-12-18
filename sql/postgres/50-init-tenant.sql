@@ -74,6 +74,11 @@ INSERT INTO sys_host_slug (host, slug)
 VALUES ('localhost', 'petverse')
 ON CONFLICT (host, slug) DO NOTHING;
 
+-- Image filemap: same-origin `/img/products/<key>` → private S3 prefix.
+INSERT INTO sys_filemap (tenant_id, src, dest)
+VALUES (2, '/products/', 'petverse/catalog/')
+ON CONFLICT (tenant_id, src) DO NOTHING;
+
 -- Dev site OIDC (Dex integration test)
 INSERT INTO sys_oidc (id, tenant_id, name, jwt_mode, oidc_issuer, oidc_jwks_url, oidc_client_id, oidc_expected_alg)
 VALUES (2, 2, 'default', 'jwks', 'http://localhost:5556/dex',

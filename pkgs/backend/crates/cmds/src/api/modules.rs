@@ -27,9 +27,14 @@ pub fn tenant_module(
     introspection: bool,
 ) -> Module {
     let mut composed = Module::new(format!("tenant-{slug}"));
-    for route in
-        crate::api::v1::module_v1(slug, runtime.clone(), data_dir.clone(), introspection).routes
-    {
+    let routes = crate::api::v1::module_v1(
+        slug,
+        runtime.clone(),
+        data_dir.clone(),
+        introspection,
+    )
+    .routes;
+    for route in routes {
         composed = composed.route(route);
     }
     composed
