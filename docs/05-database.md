@@ -322,6 +322,14 @@ CREATE TABLE sys_ui_screen (
   CONSTRAINT ck_sys_ui_screen_active CHECK (active IS NULL OR active = 1)
 );
 CREATE INDEX IF NOT EXISTS idx_sys_ui_screen_route ON sys_ui_screen(tenant_id, route);
+
+-- Per-tenant monotonic UI counter. Kept separate from `sys_catalog_meta`
+-- because that table is keyed by catalog version_id, not tenant_id.
+CREATE TABLE sys_ui_meta (
+  tenant_id  BIGINT PRIMARY KEY REFERENCES sys_tenant(id) ON DELETE CASCADE,
+  ui_version BIGINT NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
 ```
 
 - `screen_key` equals `doc.id`; `route` equals `doc.route` (exporter verifies
@@ -335,7 +343,7 @@ CREATE INDEX IF NOT EXISTS idx_sys_ui_screen_route ON sys_ui_screen(tenant_id, r
   `pg_advisory_xact_lock(tenant_id)` (same discipline as catalog publish,
   `docs/08 §3.8`): flip old `active` → `NULL`, set the target row
   `active = 1`, and bump the per-tenant `ui_version` counter in
-  `sys_catalog_meta` (key `ui_version`) — the exporter writes that as
+  `sys_ui_meta.ui_version` — the exporter writes that as
   `Tenant.ui.version` (`docs/10 §9`), monotonic across publishes **and**
   rollbacks. Rollback flips `active` back to a previous row; no new row.
 - Writes go through the admin API (RG4), **not** `/v1/ingest` — ingest is

@@ -200,13 +200,63 @@ async fn decrypt_optional(
     None
 }
 
-/// Register the admin tenant routes on the app.
+/// Body of the internal base-token introspection endpoint.
+#[derive(serde::Deserialize)]
+pub struct IntrospectBody {
+    pub token: String,
+}
+
+/// Resolve an `abt_*` user token for nginx (`conf/nginx/vhost/04-api.conf`).
+///
+/// Served on the public backend socket; nginx calls it with `X-Tenant-Id` and
+/// `{ "token": "abt_..." }`. Fail-closed: any parsing/DB/validation error
+/// returns `{ "active": false }` so the edge denies the request. Plaintext
+/// tokens are never logged.
+pub async fn token_introspect(
+    req: actix_web::HttpRequest,
+    body: web::Json<IntrospectBody>,
+) -> HttpResponse {
+    let inactive = || HttpResponse::Ok().json(serde_json::json!({ "active": false }));
+    let token = body.token.trim();
+    if token.is_empty() {
+        return inactive();
+    }
+    let Some(tenant_id) = req
+        .headers()
+        .get("X-Tenant-Id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse::<i64>().ok())
+    else {
+        return inactive();
+    };
+    let Some(database_url) = database_url() else {
+        return inactive();
+    };
+    let Ok(master_key) = MasterKey::from_env() else {
+        return inactive();
+    };
+    let Ok(db) = connect(&database_url).await else {
+        return inactive();
+    };
+    let store = token::TokenStore::new(db, master_key, 0);
+    match store.resolve_user_token(tenant_id, token).await {
+        Ok(user_id) => HttpResponse::Ok().json(serde_json::json!({
+            "active": true,
+            "tenant_id": tenant_id,
+            "user_id": user_id,
+        })),
+        Err(_) => inactive(),
+    }
+}
+
+/// Register the admin tenant/helper routes on the public app.
 pub fn configure() -> impl Fn(&mut web::ServiceConfig) + Send + Sync + 'static {
     move |cfg: &mut web::ServiceConfig| {
         cfg.service(
-            web::scope("/api/admin/v1/tenant")
-                .route("/{host}/id", web::get().to(tenant_id))
-                .route("/{host}/auth-config", web::get().to(tenant_auth_config)),
+            web::scope("/api/admin/v1")
+                .route("/tenant/{host}/id", web::get().to(tenant_id))
+                .route("/tenant/{host}/auth-config", web::get().to(tenant_auth_config))
+                .route("/token/introspect", web::post().to(token_introspect)),
         );
     }
 }

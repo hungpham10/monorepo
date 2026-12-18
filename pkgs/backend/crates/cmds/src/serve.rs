@@ -5,7 +5,7 @@
 //! - `BUNDLE_FILE` (default `/var/lib/lazycat/bundle.json`; on first start a
 //!   missing/invalid file is generated from Postgres before the listener
 //!   binds, then loaded; if generation is unavailable it degrades: listener
-//!   up, `/healthz` 200, no tenant routes)
+//!   up, `/healthz` 200, tenant API returns `503` + `Retry-After`)
 //! - `SHEET_SOURCE` (`google` default | `csv` | `db`), `SHEET_ID_<SLUG_UPPER>`,
 //!   `GOOGLE_SA_JSON_PATH`, `REFRESH_INTERVAL` (default `15m`),
 //!   `SHEETS_DIR` (CSV mode)
@@ -95,21 +95,13 @@ pub async fn run(
             eprintln!("backend: bundle generated from database ({})", cfg.bundle_file);
         }
         Err(e) => {
-            // Fail closed when a database is configured: the tenant map comes
-            // from Postgres, and serving a stale/absent bundle would let nginx
-            // and Astro answer with host → tenant mappings that are not true.
-            // Without DATABASE_URL there is nothing to generate from, so keep
-            // the image fixture / degraded boot documented in docs/06 §8.
-            let db_configured = std::env::var("DATABASE_URL")
-                .ok()
-                .filter(|v| !v.trim().is_empty())
-                .or_else(|| std::env::var("DB_DSN").ok().filter(|v| !v.trim().is_empty()))
-                .is_some();
-            if db_configured {
-                eprintln!("backend: cannot generate bundle from database ({e}); exiting so the supervisor retries");
-                std::process::exit(1);
-            }
-            eprintln!("backend: bundle not generated ({e}); DATABASE_URL unset, continuing without tenant routes");
+            // Warm-start degraded mode (`docs/06 §8`): when the bundle is
+            // missing/invalid and the exporter cannot rebuild it, keep the
+            // public listener up (`/healthz` 200) and answer API requests with
+            // 503 + `Retry-After` instead of crashing the process.
+            eprintln!(
+                "backend: bundle unavailable ({e}); starting in degraded mode (API 503)"
+            );
         }
     }
 
@@ -158,8 +150,10 @@ pub async fn run(
     // they exist regardless of which tenants are in the bundle.
     configures.push(std::sync::Arc::new(admin::admin::configure()));
 
+    let mut bundle_loaded = false;
     match data::load_bundle(&cfg.bundle_file) {
         Ok(bundle) => {
+            bundle_loaded = true;
             let mut runtimes_by_slug: std::collections::HashMap<String, Arc<data::TenantRuntime>> =
                 std::collections::HashMap::new();
             for runtime in data::runtimes_from_bundle(&bundle, &cfg) {
@@ -218,8 +212,12 @@ pub async fn run(
             }
         }
         Err(e) => {
-            eprintln!("backend: bundle load failed ({e}); tenant routes disabled");
+            eprintln!("backend: bundle load failed ({e}); API enters degraded mode (503)");
         }
+    }
+
+    if !bundle_loaded {
+        configures.push(degraded_configure());
     }
 
     configures.push(crate::api::images::image_configure_hosts(
@@ -227,9 +225,94 @@ pub async fn run(
         image_store,
     ));
 
+    // Admin API + exporter: authenticated routes live on their own Unix
+    // socket (`/var/run/lazycat-admin.sock`, `ADMIN_SOCK` override). The
+    // exporter loop is the single writer for `BUNDLE_FILE` after boot.
+    let admin_sock = env_or("ADMIN_SOCK", "/var/run/lazycat-admin.sock");
+    let admin_runtime = build_admin_runtime(&cfg.bundle_file).await;
+    let admin_listener = Listener::new(
+        vec![Binding::Uds(PathBuf::from(admin_sock))],
+        vec![std::sync::Arc::new(admin::routes::configure(admin_runtime))],
+    );
+
     let listener = Listener::new(
         vec![Binding::Uds(public_sock), Binding::Tcp(public_tcp)],
         configures,
     );
-    serve_all(vec![listener], state).await
+    serve_all(vec![listener, admin_listener], state).await
+}
+
+fn degraded_configure() -> Configure {
+    std::sync::Arc::new(|cfg: &mut actix_web::web::ServiceConfig| {
+        cfg.route(
+            "/api/{tail:.*}",
+            actix_web::web::route().to(degraded_api),
+        );
+    })
+}
+
+async fn degraded_api() -> actix_web::HttpResponse {
+    actix_web::HttpResponse::ServiceUnavailable()
+        .insert_header(("Retry-After", "5"))
+        .json(serde_json::json!({ "error": "bundle unavailable" }))
+}
+
+async fn build_admin_runtime(
+    bundle_file: &str,
+) -> admin::AdminRuntime {
+    let config = match admin::AdminConfig::from_env() {
+        Ok(config) => config,
+        Err(e) => {
+            eprintln!("backend: admin services unavailable ({e}); admin API fails closed (503)");
+            return admin::AdminRuntime::default();
+        }
+    };
+    let services = match admin::AdminServices::connect(&config).await {
+        Ok(services) => Arc::new(services),
+        Err(e) => {
+            eprintln!("backend: admin connect failed ({e}); admin API fails closed (503)");
+            return admin::AdminRuntime::default();
+        }
+    };
+    let exporter = Arc::new(data::bundle_generate::Exporter::new(
+        services.db.clone(),
+        services.master_key.clone(),
+        PathBuf::from(bundle_file),
+    ));
+    let (trigger, _worker) = data::bundle_generate::spawn_export_loops(
+        exporter.clone(),
+        std::time::Duration::from_secs(2),
+        std::time::Duration::from_secs(600),
+    );
+    let mut runtime = admin::AdminRuntime::new(services.clone(), exporter, trigger);
+    match services.auth_state().await {
+        Ok(auth_state) => runtime = runtime.with_auth_state(Some(auth_state)),
+        Err(e) => eprintln!(
+            "backend: admin auth unavailable ({e}); admin API returns 503 until auth is configured"
+        ),
+    }
+    runtime
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use actix_web::{App, test};
+
+    #[actix_web::test]
+    async fn degraded_api_returns_503_with_retry_after() {
+        let degraded = degraded_configure();
+        let app = test::init_service(App::new().configure(|cfg| degraded(cfg))).await;
+        let req = test::TestRequest::get()
+            .uri("/api/petverse/v1/health")
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 503);
+        assert_eq!(
+            resp.headers()
+                .get("Retry-After")
+                .and_then(|v| v.to_str().ok()),
+            Some("5")
+        );
+    }
 }

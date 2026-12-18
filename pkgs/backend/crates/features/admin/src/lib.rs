@@ -1,19 +1,24 @@
-//! Composition root for the admin foundation crates.
+//! Composition root for the admin API (Track A foundation + Track B routes).
 //!
-//! Slice S6 keeps this deliberately thin: it wires `TenantStore`,
-//! `TokenServices` and `AuthServices` together so the HTTP layer (added in
-//! Track B once `serve_all` exists) has a single handle to hold.
+//! `AdminServices` wires `TenantStore`, `TokenServices` and `AuthServices`
+//! together. Track B adds the authenticated admin routes on their own Unix
+//! socket (`routes.rs`) and the bundle exporter trigger they share.
 
 pub mod admin;
 pub mod config;
+pub mod routes;
+pub mod ui;
 
-use crypto::MasterKey;
-use auth::{AuthError, AuthServices};
-use tenant::{TenantError, TenantStore};
-use token::{TokenError, TokenServices, TokenStore};
 use std::sync::Arc;
 
+use auth::{AuthError, AuthServices, AuthState, AdminOidcConfig, AdminRbac, JwksCache, JwtVerifier};
+use crypto::MasterKey;
+use sea_orm::DatabaseConnection;
+use tenant::{TenantError, TenantStore};
+use token::{TokenError, TokenServices, TokenStore};
+
 pub use config::AdminConfig;
+pub use routes::AdminRuntime;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AdminError {
@@ -29,11 +34,17 @@ pub enum AdminError {
 
 pub type Result<T> = std::result::Result<T, AdminError>;
 
-/// The three admin services plus the store they share.
+/// The admin services plus the store they share and the master key used to
+/// seal vault secrets.
 pub struct AdminServices {
     pub store: Arc<TenantStore>,
     pub tokens: TokenServices,
     pub auth: AuthServices,
+    pub db: DatabaseConnection,
+    pub auth_store: Arc<auth::store::AuthStore>,
+    pub master_key: MasterKey,
+    pub jwks_cache_ttl_secs: u64,
+    pub clock_skew_secs: u64,
 }
 
 impl AdminServices {
@@ -46,13 +57,39 @@ impl AdminServices {
         let store = Arc::new(TenantStore::new(db.clone()));
 
         let master_key = MasterKey::parse(&config.master_key)?;
-        let tokens = TokenServices::new(
-            Arc::new(TokenStore::new(db.clone(), master_key.clone(), config.service_token_cache_ttl_secs)),
-        );
+        let tokens = TokenServices::new(Arc::new(TokenStore::new(
+            db.clone(),
+            master_key.clone(),
+            config.service_token_cache_ttl_secs,
+        )));
 
         let auth_store = Arc::new(auth::store::AuthStore::new(db.clone()));
-        let auth = AuthServices::new(auth_store);
+        let auth = AuthServices::new(auth_store.clone());
 
-        Ok(Self { store, tokens, auth })
+        Ok(Self {
+            store,
+            tokens,
+            auth,
+            db,
+            auth_store,
+            master_key,
+            jwks_cache_ttl_secs: config.jwks_cache_ttl_secs,
+            clock_skew_secs: config.clock_skew_secs,
+        })
+    }
+
+    /// Build the OIDC JWT verifier + RBAC mapper used by the admin listener.
+    pub async fn auth_state(&self) -> auth::Result<AuthState> {
+        let config = Arc::new(AdminOidcConfig::load(&self.auth_store).await?);
+        let jwks = Arc::new(JwksCache::new(self.jwks_cache_ttl_secs));
+        let verifier = Arc::new(JwtVerifier::new(
+            jwks,
+            config,
+            self.clock_skew_secs,
+        ));
+        let rbac = Arc::new(
+            AdminRbac::load(&self.auth_store, auth::PLATFORM_TENANT_ID).await?,
+        );
+        Ok(AuthState { verifier, rbac })
     }
 }

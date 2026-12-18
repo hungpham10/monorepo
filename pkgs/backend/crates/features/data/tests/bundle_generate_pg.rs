@@ -48,17 +48,18 @@ async fn generate_groups_hosts_by_slug_from_database() {
         .await
         .expect("build bundle from database");
 
-    // The dev seed maps localhost and petverse.vn to the single slug
-    // `petverse`, and platform.internal to `platform`.
+    // The exporter only includes active tenants: dev seed maps localhost to
+    // `petverse` and platform.internal to `platform` (petverse.vn is inactive).
     assert_eq!(bundle.hosts.get("localhost").map(String::as_str), Some("petverse"));
-    assert_eq!(
-        bundle.hosts.get("petverse.vn").map(String::as_str),
-        Some("petverse")
+    assert!(
+        !bundle.hosts.contains_key("petverse.vn"),
+        "inactive tenant host must not be exported"
     );
     assert_eq!(
         bundle.hosts.get("platform.internal").map(String::as_str),
         Some("platform")
     );
+    assert!(!bundle.tenants.contains_key("petverse.vn"));
 
     // Hosts must group under slugs that exist in `tenants`.
     for slug in bundle.hosts.values() {

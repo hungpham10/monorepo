@@ -205,7 +205,7 @@ pkgs/backend/Cargo.toml
 - Phụ thuộc Đợt 3 `TenantRuntime` + Đợt 2 `serve_all`.
 
 ### RG4 — UI screen publish/rollback (Đợt 3b)
-- Bảng `sys_ui_screen` (+ `sys_ui_screen_version`) theo `docs/05 §3.15`; CRUD draft + `publish` (validate `validate_ui` → 422 khi sai) + `rollback` trên admin socket. Chi tiết + file/verify: `plans/dot-3b-render-graphql.md` RG4.
+- Bảng `sys_ui_screen` + `sys_ui_meta` theo `docs/05 §3.15`; CRUD draft + `publish` (validate `validate_ui` → 422 khi sai) + `rollback` trên admin socket. Chi tiết + file/verify: `plans/dot-3b-render-graphql.md` RG4.
 - Exporter (X1.3) merge các screen đã publish vào `Tenant.ui` (`docs/06 §2.4`); không có screen nào published → không xuất field `ui`. Trigger export thêm: publish/rollback UI → schedule export như các mutation config khác.
 
 ---
@@ -221,6 +221,18 @@ pkgs/backend/Cargo.toml
 | Auth | `cargo test -p petverse-auth` | 401/403/503 đúng |
 | Wiring | `cargo test` 4 crates | xanh |
 | Clippy | 4 crates | `-D warnings` sạch |
+
+---
+
+## Checkpoint Track B (C4-B)
+
+| Kiểm tra | Lệnh | Kết quả |
+|---|---|---|
+| Backend tests | `cd pkgs/backend && cargo test --workspace` | xanh |
+| Backend clippy | `cd pkgs/backend && cargo clippy --workspace --all-targets -- -D warnings` | sạch |
+| Exporter DB integration | `DATABASE_URL=... cargo test -p data --test bundle_generate_pg` | xanh (active-only hosts/tenants, encrypted OIDC secrets, UI version/screens) |
+| Benchmark | `cd pkgs/backend && cargo bench -p data --bench bundle_export` | ~25 µs cho 1 tenant, ~68 µs cho 10, ~530 µs cho 100 |
+| Frontend | `npm test`, `npm run build`, `npm run bundle:check` | xanh |
 
 ---
 

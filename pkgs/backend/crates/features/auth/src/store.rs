@@ -117,11 +117,16 @@ impl AuthStore {
             .one(&txn)
             .await?;
 
-        // Validate RBAC if parent is being set
-        if let Some(parent_id) = parent_id
-            && let Some(ref existing_role) = existing
-        {
-            Self::validate_rbac_parent(&txn, tenant_id, existing_role.id, parent_id).await?;
+        // Validate RBAC whenever a parent is set. New roles have no id yet,
+        // so only the existing role can create a cycle.
+        if let Some(parent_id) = parent_id {
+            Self::validate_rbac_parent(
+                &txn,
+                tenant_id,
+                existing.as_ref().map(|role| role.id),
+                parent_id,
+            )
+            .await?;
         }
 
         let model = if let Some(existing) = existing {
@@ -167,8 +172,9 @@ impl AuthStore {
         }
 
         // Check if any role_map references this role
-        let role_maps = role::Entity::find()
-            .filter(role::Column::Id.eq(role_model.id))
+        let role_maps = role_map::Entity::find()
+            .filter(role_map::Column::TenantId.eq(tenant_id))
+            .filter(role_map::Column::RoleId.eq(role_model.id))
             .count(&txn)
             .await?;
         if role_maps > 0u64 {
@@ -286,7 +292,7 @@ impl AuthStore {
     async fn validate_rbac_parent<C>(
         db: &C,
         tenant_id: i64,
-        role_id: i64,
+        role_id: Option<i64>,
         new_parent_id: i64,
     ) -> Result<()>
     where
@@ -295,7 +301,7 @@ impl AuthStore {
         use crate::entity::{role, role::Column};
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 
-        if role_id == new_parent_id {
+        if role_id == Some(new_parent_id) {
             return Err(crate::error::AuthError::SelfParent);
         }
 
@@ -321,8 +327,10 @@ impl AuthStore {
             .one(db)
             .await?
         {
-            if parent_role.id == role_id {
-                return Err(crate::error::AuthError::RoleCycle(role_id.to_string()));
+            if role_id == Some(parent_role.id) {
+                return Err(crate::error::AuthError::RoleCycle(
+                    role_id.unwrap_or_default().to_string(),
+                ));
             }
 
             if let Some(parent_id) = parent_role.parent_id {
@@ -377,13 +385,22 @@ impl AuthStore {
         for role in &roles {
             let mut perms = BTreeSet::new();
             let mut current_id = role.id;
-            
+            let mut visited = BTreeSet::new();
+            let mut depth = 0u32;
+
             loop {
+                if !visited.insert(current_id) {
+                    return Err(crate::error::AuthError::RoleCycle(role.name.clone()));
+                }
                 if let Some(role_perms) = permissions_map.get(&current_id) {
                     perms.extend(role_perms.iter().cloned());
                 }
                 if let Some(Some(parent_id)) = parent_map.get(&current_id) {
                     current_id = *parent_id;
+                    depth += 1;
+                    if depth > 8 {
+                        return Err(crate::error::AuthError::RoleDepthExceeded);
+                    }
                 } else {
                     break;
                 }
