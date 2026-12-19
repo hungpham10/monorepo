@@ -122,7 +122,21 @@ jobs:
           IMAGE_TAG: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
+          # --push alone does not always publish a SAVE IMAGE whose name comes
+          # from --IMAGE_NAME/--IMAGE_TAG (the Push Summary is empty and the
+          # tag is never uploaded). Push explicitly after the build so the
+          # tag exists before the alias step resolves it.
+          earthly --ci +image --IMAGE_NAME="$IMAGE_NAME" --IMAGE_TAG="$IMAGE_TAG"
           earthly --ci --push +image --IMAGE_NAME="$IMAGE_NAME" --IMAGE_TAG="$IMAGE_TAG"
+
+      - name: Verify image tag exists in registry
+        env:
+          IMAGE_NAME: ${{ steps.meta.outputs.image }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools inspect "$IMAGE_NAME:$VERSION" >/dev/null
+          echo "Confirmed $IMAGE_NAME:$VERSION is in the registry"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
