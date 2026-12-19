@@ -136,6 +136,9 @@ jobs:
           set -euo pipefail
           while IFS= read -r alias; do
             [ -z "$alias" ] && continue
+            # The version tag is already pushed by Earthly; re-pointing it here
+            # makes imagetools create HEAD it and fail with 403.
+            [ "$alias" = "$VERSION" ] && continue
             echo "Tagging $IMAGE_NAME:$alias -> $IMAGE_NAME:$VERSION"
             docker buildx imagetools create \
               -t "$IMAGE_NAME:$alias" \
