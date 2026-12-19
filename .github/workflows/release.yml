@@ -122,12 +122,13 @@ jobs:
           IMAGE_TAG: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
-          # --push alone does not always publish a SAVE IMAGE whose name comes
-          # from --IMAGE_NAME/--IMAGE_TAG (the Push Summary is empty and the
-          # tag is never uploaded). Push explicitly after the build so the
-          # tag exists before the alias step resolves it.
+          # A plain build leaves the image in the local daemon; --push does
+          # not publish a SAVE IMAGE whose name comes from
+          # --IMAGE_NAME/--IMAGE_TAG (builds are cached, so a second --push
+          # run has nothing to upload and pushes nothing). Push explicitly
+          # so the tag exists before the alias step resolves it.
           earthly --ci +image --IMAGE_NAME="$IMAGE_NAME" --IMAGE_TAG="$IMAGE_TAG"
-          earthly --ci --push +image --IMAGE_NAME="$IMAGE_NAME" --IMAGE_TAG="$IMAGE_TAG"
+          docker push "$IMAGE_NAME:$IMAGE_TAG"
 
       - name: Verify image tag exists in registry
         env:
