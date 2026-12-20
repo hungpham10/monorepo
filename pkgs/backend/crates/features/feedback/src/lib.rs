@@ -47,9 +47,8 @@ pub fn append(data_dir: &Path, slug: &str, input: &FeedbackInput) -> Result<()> 
         "message": input.message,
         "product_name": input.product_name,
     });
-    let mut text = serde_json::to_string(&line).map_err(|e| {
-        FeedbackError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e))
-    })?;
+    let mut text = serde_json::to_string(&line)
+        .map_err(|e| FeedbackError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)))?;
     text.push('\n');
 
     let path = dir.join(format!("{slug}.jsonl"));

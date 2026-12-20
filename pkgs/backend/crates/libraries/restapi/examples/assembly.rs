@@ -97,8 +97,15 @@ fn main() -> ExitCode {
                 Ok(rows) => {
                     for row in rows {
                         // row.module is "system.label"; print "system/label".
-                        let label = row.module.split_once('.').map(|(_, rest)| rest).unwrap_or(&row.module);
-                        println!("{}/{label} {} {} -> {}", row.system, row.method, row.path, row.handler);
+                        let label = row
+                            .module
+                            .split_once('.')
+                            .map(|(_, rest)| rest)
+                            .unwrap_or(&row.module);
+                        println!(
+                            "{}/{label} {} {} -> {}",
+                            row.system, row.method, row.path, row.handler
+                        );
                     }
                 }
                 Err(e) => {

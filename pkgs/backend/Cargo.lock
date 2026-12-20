@@ -224,6 +224,8 @@ dependencies = [
  "chrono",
  "crypto",
  "data",
+ "dynapi",
+ "dyntables",
  "reqwest",
  "sea-orm",
  "serde",
@@ -1374,6 +1376,7 @@ dependencies = [
  "clap",
  "crypto",
  "data",
+ "dynapi",
  "feedback",
  "hex",
  "hmac 0.12.1",
@@ -1908,6 +1911,31 @@ name = "dyn-clone"
 version = "1.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
+
+[[package]]
+name = "dynapi"
+version = "1.0.41"
+dependencies = [
+ "jq",
+ "reqwest",
+ "sea-orm",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "tokio",
+]
+
+[[package]]
+name = "dyntables"
+version = "1.0.41"
+dependencies = [
+ "sea-orm",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "token",
+ "tokio",
+]
 
 [[package]]
 name = "ecdsa"
@@ -2797,8 +2825,9 @@ name = "investing"
 version = "1.0.41"
 dependencies = [
  "actix-web",
- "admin",
  "chrono",
+ "dynapi",
+ "jq",
  "reqwest",
  "sea-orm",
  "serde",
@@ -2892,6 +2921,14 @@ checksum = "1c00acbd29eabad4a2392fa0e921c874934dbbf4194312ad20f04a0ed67a3cb3"
 dependencies = [
  "getrandom 0.4.3",
  "libc",
+]
+
+[[package]]
+name = "jq"
+version = "1.0.41"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

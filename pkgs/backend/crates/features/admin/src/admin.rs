@@ -12,12 +12,12 @@
 //! Both are sensitive: they must stay on the internal unix socket and never
 //! be exposed on the public TCP listener.
 
-use actix_web::{web, HttpResponse};
-use auth::entity::oidc::{Column as OidcColumn, Entity as Oidc};
-use crypto::{open, MasterKey};
+use actix_web::{HttpResponse, web};
+use auth::{Oidc, OidcColumn};
+use crypto::{MasterKey, open};
 use sea_orm::{ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter};
-use tenant::{connect, TenantStore};
-use token::entity::token_map;
+use tenant::{TenantStore, connect};
+use token::token_map;
 
 /// `auth-config` response shape, matching what the nginx Lua expects:
 /// it reads `tenant_config.auth.id` and the `*_secret` / `oidc_*` fields.
@@ -139,13 +139,8 @@ pub async fn tenant_auth_config(
         id: row.id,
         jwt_mode: row.jwt_mode.clone(),
         jwt_secret: decrypt_optional(store.db(), &master_key, tenant_id, row.jwt_secret).await,
-        session_secret: decrypt_optional(
-            store.db(),
-            &master_key,
-            tenant_id,
-            row.session_secret,
-        )
-        .await,
+        session_secret: decrypt_optional(store.db(), &master_key, tenant_id, row.session_secret)
+            .await,
         oidc_issuer: row.oidc_issuer.clone(),
         oidc_client_id: row.oidc_client_id.clone(),
         oidc_client_secret: decrypt_optional(
@@ -159,9 +154,7 @@ pub async fn tenant_auth_config(
         oidc_expected_alg: row.oidc_expected_alg.clone(),
     };
 
-    HttpResponse::Ok().json(AdminResponse {
-        auth: Some(auth),
-    })
+    HttpResponse::Ok().json(AdminResponse { auth: Some(auth) })
 }
 
 /// Decrypt a `sys_token_map` row (referenced by id) for `tenant_id`.
@@ -255,7 +248,10 @@ pub fn configure() -> impl Fn(&mut web::ServiceConfig) + Send + Sync + 'static {
         cfg.service(
             web::scope("/api/admin/v1")
                 .route("/tenant/{host}/id", web::get().to(tenant_id))
-                .route("/tenant/{host}/auth-config", web::get().to(tenant_auth_config))
+                .route(
+                    "/tenant/{host}/auth-config",
+                    web::get().to(tenant_auth_config),
+                )
                 .route("/token/introspect", web::post().to(token_introspect)),
         );
     }
@@ -275,6 +271,9 @@ mod tests {
         let json = serde_json::to_value(&config).expect("serialize");
         assert_eq!(json["id"], 7);
         assert_eq!(json["jwt_mode"], "jwt");
-        assert!(json.get("jwt_secret").is_none(), "None secrets must be omitted");
+        assert!(
+            json.get("jwt_secret").is_none(),
+            "None secrets must be omitted"
+        );
     }
 }

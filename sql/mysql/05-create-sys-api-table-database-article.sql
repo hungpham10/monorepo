@@ -1,5 +1,6 @@
 -- Bảng sys_*: API/table registry + article map, port từ algorithm/sql (trừ streams/sinks).
--- Logic: crates/features/admin/src/sys_registry.rs (xem bản Postgres để biết ngữ nghĩa cột).
+-- Logic: crates/features/dynapi + crates/features/dyntables + crates/features/admin/src/content.rs
+-- (xem bản Postgres để biết ngữ nghĩa cột).
 
 CREATE TABLE IF NOT EXISTS `sys_api_map` (
   `id` BIGINT PRIMARY KEY AUTO_INCREMENT,

@@ -7,6 +7,6 @@
 //! server mounts.
 
 pub mod api;
-pub mod bundle_generate;
+pub mod bundle;
 pub mod serve;
 pub mod token;

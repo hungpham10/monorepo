@@ -191,7 +191,9 @@ pub fn validate_content(key: &str, content: &Value) -> Result<(), String> {
                 .ok_or_else(|| "GoldStoreDirectory content must be an object".to_string())?;
             for k in obj.keys() {
                 if k != "stores" && k != "provinces" {
-                    return Err(format!("unknown content field \"{k}\" for GoldStoreDirectory"));
+                    return Err(format!(
+                        "unknown content field \"{k}\" for GoldStoreDirectory"
+                    ));
                 }
             }
             if let Some(stores) = obj.get("stores") {

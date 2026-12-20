@@ -1,4 +1,4 @@
-use auth::rbac::AdminRbac;
+use auth::AdminRbac;
 use auth::AuthError;
 use std::collections::{BTreeMap, BTreeSet};
 

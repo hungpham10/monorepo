@@ -65,7 +65,10 @@ pub fn validate_screen_doc(screen_key: &str, doc: &Value) -> Result<Screen, Vec<
     if screen.id != screen_key {
         errors.push(BundleError {
             field: "ui".into(),
-            message: format!("screen_key \"{screen_key}\" must equal doc.id \"{}\"", screen.id),
+            message: format!(
+                "screen_key \"{screen_key}\" must equal doc.id \"{}\"",
+                screen.id
+            ),
         });
     }
     if !screen.route.starts_with('/') {
@@ -77,7 +80,10 @@ pub fn validate_screen_doc(screen_key: &str, doc: &Value) -> Result<Screen, Vec<
 
     let mut screens = BTreeMap::new();
     screens.insert(screen_key.to_string(), screen.clone());
-    let ui = UiDoc { version: 1, screens };
+    let ui = UiDoc {
+        version: 1,
+        screens,
+    };
     bundle::validate_ui("", &ui, &mut errors);
 
     if errors.is_empty() {
@@ -130,7 +136,11 @@ mod tests {
         let mut doc = valid_doc();
         doc["sections"][0]["component"] = Value::String("NoSuchComponent".into());
         let errors = validate_screen_doc("home", &doc).unwrap_err();
-        assert!(errors.iter().any(|e| e.message.contains("unknown component")));
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.message.contains("unknown component"))
+        );
     }
 
     #[test]

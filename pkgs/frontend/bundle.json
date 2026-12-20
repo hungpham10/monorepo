@@ -155,9 +155,7 @@
       "sitemap": {
         "entries": [
           { "loc": "/", "freq": "daily", "priority": 1.0 },
-          { "loc": "/gia-vang", "freq": "hourly", "priority": 0.9 },
-          { "loc": "/gia-vang-the-gioi", "freq": "hourly", "priority": 0.8 },
-          { "loc": "/lai-suat", "freq": "daily", "priority": 0.7 }
+          { "loc": "/gia-vang", "freq": "hourly", "priority": 0.9 }
         ]
       },
       "ui": null

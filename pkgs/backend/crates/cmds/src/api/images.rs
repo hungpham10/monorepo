@@ -215,7 +215,10 @@ fn default_image_from_env() -> String {
 ///
 /// Mounted inside each tenant listener so the filemap is the tenant's own:
 /// the path is resolved with that tenant's `files`, never a global map.
-pub fn image_configure(runtime: Arc<data::TenantRuntime>, store: Arc<dyn ObjectStore>) -> Configure {
+pub fn image_configure(
+    runtime: Arc<data::TenantRuntime>,
+    store: Arc<dyn ObjectStore>,
+) -> Configure {
     configure_state(ImagesState {
         tenants_by_host: HashMap::new(),
         fallback_tenant: Some(runtime),
@@ -266,11 +269,7 @@ pub fn image_configure_with_default(
 /// Actix route for `/img/<src>`: streams the object, answers HEAD, and serves
 /// the default image on any miss. Never returns 404 for a product image.
 pub async fn actix_handler(req: HttpRequest, state: web::Data<ImagesState>) -> HttpResponse {
-    let path = req
-        .path()
-        .strip_prefix("/img/")
-        .unwrap_or("")
-        .to_string();
+    let path = req.path().strip_prefix("/img/").unwrap_or("").to_string();
     let tenant = tenant_for(&state, &req).cloned();
     let image = load_image(&state, tenant.as_ref(), &path).await;
 
@@ -361,8 +360,7 @@ mod tests {
         req: actix_web::test::TestRequest,
     ) -> (u16, HashMap<String, String>, Vec<u8>) {
         let store = mock_store(objects);
-        let configure =
-            image_configure_with_default(runtime_with(files), store, default_image);
+        let configure = image_configure_with_default(runtime_with(files), store, default_image);
         let app = test::init_service(
             App::new()
                 .app_data(web::Data::new(library_restapi::AppState::stateless()))
@@ -407,11 +405,11 @@ mod tests {
         .await;
         assert_eq!(status, 200);
         assert_eq!(headers.get(CONTENT_TYPE.as_str()).unwrap(), "image/webp");
+        assert_eq!(headers.get(CACHE_CONTROL.as_str()).unwrap(), IMAGE_CACHE);
         assert_eq!(
-            headers.get(CACHE_CONTROL.as_str()).unwrap(),
-            IMAGE_CACHE
+            headers.get(X_CONTENT_TYPE_OPTIONS.as_str()).unwrap(),
+            "nosniff"
         );
-        assert_eq!(headers.get(X_CONTENT_TYPE_OPTIONS.as_str()).unwrap(), "nosniff");
         assert_eq!(body, b"IMAGEBYTES");
     }
 
@@ -469,13 +467,8 @@ mod tests {
     #[actix_web::test]
     async fn embedded_fallback_is_200_not_404() {
         let files = vec![file_rule("/products/", "petverse/catalog/")];
-        let (status, headers, body) = fetch(
-            files,
-            &[],
-            "/img/default.webp",
-            get("/img/products/a.webp"),
-        )
-        .await;
+        let (status, headers, body) =
+            fetch(files, &[], "/img/default.webp", get("/img/products/a.webp")).await;
         assert_eq!(status, 200);
         assert_eq!(
             headers.get(CONTENT_TYPE.as_str()).unwrap(),

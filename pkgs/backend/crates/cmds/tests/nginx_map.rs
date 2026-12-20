@@ -25,15 +25,18 @@ impl JwtMap {
         // crates/cmds -> crates -> backend -> pkgs -> repo root
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../../../conf/nginx/map/01-jwt.conf");
-        let text = fs::read_to_string(&path)
-            .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+        let text =
+            fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
         Self::parse(&text)
     }
 
     fn parse(text: &str) -> Self {
         let mut lines = text.lines();
         let header = lines
-            .find(|l| l.trim_start().starts_with("map $request_method$uri $jwt_required"))
+            .find(|l| {
+                l.trim_start()
+                    .starts_with("map $request_method$uri $jwt_required")
+            })
             .expect("config must declare map $request_method$uri $jwt_required");
 
         let mut default = None;
@@ -56,8 +59,8 @@ impl JwtMap {
                 let mut parts = rest.split_whitespace();
                 let pattern = parts.next().expect("regex rule needs a pattern");
                 let value = parts.next().expect("regex rule needs a value");
-                let re = Regex::new(pattern)
-                    .unwrap_or_else(|e| panic!("bad regex {pattern:?}: {e}"));
+                let re =
+                    Regex::new(pattern).unwrap_or_else(|e| panic!("bad regex {pattern:?}: {e}"));
                 rules.push((re, value.to_string()));
                 continue;
             }
@@ -146,6 +149,28 @@ fn graphql_is_internal_only_not_public() {
 }
 
 #[test]
+fn investing_v2_is_public_but_other_v2_namespaces_are_not() {
+    let map = JwtMap::load();
+    for (method, uri) in [
+        (
+            "GET",
+            "/api/findaily/v2/investing/api-map/get-exchange-rate-from-vcb",
+        ),
+        ("GET", "/api/findaily/v2/investing/symbols"),
+        ("GET", "/api/findaily/v2/investing/stores"),
+        ("GET", "/api/findaily/v2/investing/prices/by-province/HNI"),
+    ] {
+        assert_eq!(
+            map.classify(method, uri),
+            PUBLIC,
+            "{method} {uri} must be public"
+        );
+    }
+    // Only the investing feature is public under v2.
+    assert_eq!(map.classify("GET", "/api/findaily/v2/catalog"), PROTECTED);
+}
+
+#[test]
 fn webhook_is_public_at_the_edge() {
     let map = JwtMap::load();
     assert_eq!(
@@ -183,8 +208,8 @@ impl OidcNameMap {
     fn load() -> Self {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../../../conf/nginx/map/01-jwt.conf");
-        let text = fs::read_to_string(&path)
-            .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+        let text =
+            fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
         Self::parse(&text)
     }
 
@@ -218,8 +243,8 @@ impl OidcNameMap {
                 let pattern = parts.next().expect("regex rule needs a pattern");
                 let value = parts.next().expect("regex rule needs a value");
                 let value = value.trim_matches('"');
-                let re = Regex::new(pattern)
-                    .unwrap_or_else(|e| panic!("bad regex {pattern:?}: {e}"));
+                let re =
+                    Regex::new(pattern).unwrap_or_else(|e| panic!("bad regex {pattern:?}: {e}"));
                 rules.push((re, value.to_string()));
                 continue;
             }

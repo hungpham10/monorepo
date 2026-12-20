@@ -18,7 +18,10 @@ fn placeholder_err(message: impl Into<String>) -> AssemblyError {
 }
 
 /// Resolve every `${...}` placeholder in `input` against `params`.
-pub fn resolve_placeholders(input: &str, params: &serde_json::Value) -> Result<String, AssemblyError> {
+pub fn resolve_placeholders(
+    input: &str,
+    params: &serde_json::Value,
+) -> Result<String, AssemblyError> {
     let mut out = String::with_capacity(input.len());
     let mut rest = input;
 
@@ -26,12 +29,16 @@ pub fn resolve_placeholders(input: &str, params: &serde_json::Value) -> Result<S
         out.push_str(&rest[..start]);
         let after = &rest[start + 2..];
         let Some(end) = after.find('}') else {
-            return Err(placeholder_err(format!("unterminated placeholder in \"{input}\"")));
+            return Err(placeholder_err(format!(
+                "unterminated placeholder in \"{input}\""
+            )));
         };
         let name = after[..end].trim();
         let value = if let Some(env_name) = name.strip_prefix("env:") {
             std::env::var(env_name).map_err(|_| {
-                placeholder_err(format!("environment variable {env_name} is not set (in \"{input}\")"))
+                placeholder_err(format!(
+                    "environment variable {env_name} is not set (in \"{input}\")"
+                ))
             })?
         } else {
             let Some(obj) = params.as_object() else {
@@ -40,7 +47,9 @@ pub fn resolve_placeholders(input: &str, params: &serde_json::Value) -> Result<S
                 )));
             };
             let Some(v) = obj.get(name) else {
-                return Err(placeholder_err(format!("missing param \"{name}\" (in \"{input}\")")));
+                return Err(placeholder_err(format!(
+                    "missing param \"{name}\" (in \"{input}\")"
+                )));
             };
             match v {
                 serde_json::Value::String(s) => s.clone(),
@@ -59,7 +68,9 @@ pub fn resolve_placeholders(input: &str, params: &serde_json::Value) -> Result<S
     out.push_str(rest);
 
     if out.contains("${") {
-        return Err(placeholder_err(format!("unresolved placeholder in \"{input}\"")));
+        return Err(placeholder_err(format!(
+            "unresolved placeholder in \"{input}\""
+        )));
     }
     Ok(out)
 }
@@ -85,10 +96,14 @@ pub fn compose_path(
 
     for part in [system_prefix, module_prefix, route_path] {
         if part.chars().any(char::is_whitespace) {
-            return Err(path_err(format!("path segment \"{part}\" contains whitespace")));
+            return Err(path_err(format!(
+                "path segment \"{part}\" contains whitespace"
+            )));
         }
         if part.contains('?') || part.contains('#') {
-            return Err(path_err(format!("path segment \"{part}\" contains '?' or '#'")));
+            return Err(path_err(format!(
+                "path segment \"{part}\" contains '?' or '#'"
+            )));
         }
         if part.split('/').any(|seg| seg == "..") {
             return Err(path_err(format!("path segment \"{part}\" contains \"..\"")));
@@ -132,13 +147,22 @@ mod tests {
             "/api/petverse/admin/v1/status"
         );
         assert_eq!(compose_path("", "", "/").unwrap(), "/");
-        assert!(compose_path("/api", "", "v1/x").is_err(), "route must start with /");
-        assert!(compose_path("/api", "", "/../x").is_err(), ".. must be rejected");
+        assert!(
+            compose_path("/api", "", "v1/x").is_err(),
+            "route must start with /"
+        );
+        assert!(
+            compose_path("/api", "", "/../x").is_err(),
+            ".. must be rejected"
+        );
     }
 
     #[test]
     fn compose_collapses_slashes_and_trailing() {
-        assert_eq!(compose_path("/api/", "/admin/", "/v1/status/").unwrap(), "/api/admin/v1/status");
+        assert_eq!(
+            compose_path("/api/", "/admin/", "/v1/status/").unwrap(),
+            "/api/admin/v1/status"
+        );
         assert!(compose_path("/api", "", "/v1/x?y=1").is_err());
         assert!(compose_path("/api", "", "/v1/x y").is_err());
     }
@@ -150,7 +174,10 @@ mod tests {
             resolve_placeholders("/api/${slug}", &params).unwrap(),
             "/api/petverse"
         );
-        assert_eq!(resolve_placeholders("/x/${n}/${flag}", &params).unwrap(), "/x/42/true");
+        assert_eq!(
+            resolve_placeholders("/x/${n}/${flag}", &params).unwrap(),
+            "/x/42/true"
+        );
 
         let err = resolve_placeholders("/api/${missing}", &params).unwrap_err();
         assert_eq!(err.field, "placeholder");

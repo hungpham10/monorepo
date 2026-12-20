@@ -486,9 +486,15 @@ pub fn module_v1(
             // Snapshot gate (503 khi chưa warm) giữ cho catalog queries;
             // query investing thuần (findaily không có catalog snapshot)
             // được qua gate vì resolver investing tự trả rỗng khi thiếu svc.
-            let is_investing_query = ["goldStores", "goldStore", "bankRates", "candles", "exchangeRate"]
-                .iter()
-                .any(|f| query.contains(f));
+            let is_investing_query = [
+                "goldStores",
+                "goldStore",
+                "bankRates",
+                "candles",
+                "exchangeRate",
+            ]
+            .iter()
+            .any(|f| query.contains(f));
             let snap = match runtime.snapshot() {
                 Some(s) => Some(s),
                 None if is_investing_query && investing_for_req.is_some() => None,
@@ -507,7 +513,11 @@ pub fn module_v1(
                 serde_json::to_value(&response).map_err(|e| ApiError::internal(e.to_string()))?;
             Ok(Box::new(GraphqlOutput {
                 value,
-                data_version: Some(snap.as_ref().map(|s| s.data_version.clone()).unwrap_or_default()),
+                data_version: Some(
+                    snap.as_ref()
+                        .map(|s| s.data_version.clone())
+                        .unwrap_or_default(),
+                ),
                 api_version: Some(V1.to_string()),
             }) as Box<dyn Output>)
         })

@@ -8,8 +8,8 @@
 use std::time::Duration;
 
 use aws_config::timeout::TimeoutConfig;
-use aws_sdk_s3::primitives::ByteStream;
 use aws_sdk_s3::Client as S3Client;
+use aws_sdk_s3::primitives::ByteStream;
 
 /// A single streamed object.
 pub struct Object {
@@ -78,9 +78,8 @@ impl S3Store {
             .operation_attempt_timeout(Duration::from_secs(10))
             .build();
 
-        let mut loader = aws_config::defaults(aws_config::BehaviorVersion::latest()).region(
-            aws_sdk_s3::config::Region::new(region),
-        );
+        let mut loader = aws_config::defaults(aws_config::BehaviorVersion::latest())
+            .region(aws_sdk_s3::config::Region::new(region));
         loader = loader.timeout_config(timeouts);
 
         if let Some(endpoint) = endpoint.as_deref() {
@@ -88,11 +87,7 @@ impl S3Store {
         }
 
         let access_key = first_env(&["S3_ACCESS_KEY_ID", "S3_ACCESS_KEY"]);
-        let secret_key = first_env(&[
-            "S3_SECRET_KEY",
-            "S3_SECRET_ACCESS_KEY",
-            "S3_SECRET",
-        ]);
+        let secret_key = first_env(&["S3_SECRET_KEY", "S3_SECRET_ACCESS_KEY", "S3_SECRET"]);
         if let (Some(access_key), Some(secret_key)) = (access_key, secret_key) {
             let session_token = first_env(&["S3_SESSION_TOKEN", "AWS_SESSION_TOKEN"]);
             loader = loader.credentials_provider(aws_sdk_s3::config::Credentials::new(

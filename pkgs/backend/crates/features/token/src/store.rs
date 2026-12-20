@@ -2,21 +2,21 @@ use crate::entity::UserColumn;
 use crate::entity::token_map;
 use crate::entity::user;
 
-use crate::error::{TokenError, Result};
-use crypto::{MasterKey, seal, open};
+use crate::error::{Result, TokenError};
+use base64::Engine;
+use chrono::{DateTime, FixedOffset, Utc};
+use crypto::sha256_hex;
+use crypto::{MasterKey, open, seal};
+use rand::RngCore;
+use sea_orm::sea_query::OnConflict;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, IntoActiveModel, QueryFilter, QuerySelect,
-    Set, TransactionTrait,
+    ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, IntoActiveModel, QueryFilter,
+    QuerySelect, Set, TransactionTrait,
 };
 use std::collections::HashMap;
-use tokio::sync::RwLock;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use sea_orm::sea_query::OnConflict;
-use crypto::sha256_hex;
-use rand::RngCore;
-use base64::Engine;
-use chrono::{DateTime, Utc, FixedOffset};
+use tokio::sync::RwLock;
 
 /// Decrypted service-token cache: `(tenant_id, service) -> (plaintext, expires_at)`.
 type TokenCache = Arc<RwLock<HashMap<(i64, String), (Vec<u8>, Instant)>>>;
@@ -47,8 +47,17 @@ impl TokenStore {
     // Service tokens (sys_token_map)
     // ============================================================
 
-    pub async fn put_service_token(&self, tenant_id: i64, service: &str, plaintext: &[u8]) -> Result<()> {
-        let blob = seal(&self.master_key, format!("{}:{}", tenant_id, service).as_bytes(), plaintext)?;
+    pub async fn put_service_token(
+        &self,
+        tenant_id: i64,
+        service: &str,
+        plaintext: &[u8],
+    ) -> Result<()> {
+        let blob = seal(
+            &self.master_key,
+            format!("{}:{}", tenant_id, service).as_bytes(),
+            plaintext,
+        )?;
 
         let txn = self.db.begin().await?;
         token_map::Entity::insert(token_map::ActiveModel {
@@ -58,15 +67,9 @@ impl TokenStore {
             ..Default::default()
         })
         .on_conflict(
-            OnConflict::columns([
-                token_map::Column::TenantId,
-                token_map::Column::Service,
-            ])
-            .update_columns([
-                token_map::Column::Token,
-                token_map::Column::UpdatedAt,
-            ])
-            .to_owned(),
+            OnConflict::columns([token_map::Column::TenantId, token_map::Column::Service])
+                .update_columns([token_map::Column::Token, token_map::Column::UpdatedAt])
+                .to_owned(),
         )
         .exec(&txn)
         .await?;
@@ -96,13 +99,17 @@ impl TokenStore {
             .filter(token_map::Column::Service.eq(service))
             .one(&self.db)
             .await?;
-        
+
         let record = record.ok_or(TokenError::ServiceTokenNotFound {
             tenant_id,
             service: service.to_string(),
         })?;
 
-        let plaintext = open(&self.master_key, format!("{}:{}", tenant_id, service).as_bytes(), &record.token)?;
+        let plaintext = open(
+            &self.master_key,
+            format!("{}:{}", tenant_id, service).as_bytes(),
+            &record.token,
+        )?;
 
         // Update cache
         let mut cache = self.cache.write().await;
@@ -162,7 +169,8 @@ impl TokenStore {
         let txn = self.db.begin().await?;
 
         // Convert Utc to FixedOffset for storage
-        let expires_at_fixed = expires_at.map(|dt| dt.with_timezone(&FixedOffset::east_opt(0).unwrap()));
+        let expires_at_fixed =
+            expires_at.map(|dt| dt.with_timezone(&FixedOffset::east_opt(0).unwrap()));
 
         user::ActiveModel {
             tenant_id: Set(tenant_id),
@@ -182,7 +190,11 @@ impl TokenStore {
         Ok((plaintext_token, token_hash, expires_at))
     }
 
-    pub async fn resolve_user_token(&self, tenant_id: i64, presented_token: &str) -> Result<String> {
+    pub async fn resolve_user_token(
+        &self,
+        tenant_id: i64,
+        presented_token: &str,
+    ) -> Result<String> {
         let token_hash = sha256_hex(presented_token.as_bytes());
 
         let txn = self.db.begin().await?;
@@ -255,7 +267,11 @@ impl TokenStore {
             .await?)
     }
 
-    pub async fn get_user_token_metadata(&self, tenant_id: i64, user_id: &str) -> Result<Option<user::Model>> {
+    pub async fn get_user_token_metadata(
+        &self,
+        tenant_id: i64,
+        user_id: &str,
+    ) -> Result<Option<user::Model>> {
         Ok(user::Entity::find()
             .filter(UserColumn::TenantId.eq(tenant_id))
             .filter(UserColumn::UserId.eq(user_id))
@@ -264,6 +280,10 @@ impl TokenStore {
     }
 }
 
-pub fn new_token_store(db: DatabaseConnection, master_key: MasterKey, cache_ttl_secs: u64) -> TokenStore {
+pub fn new_token_store(
+    db: DatabaseConnection,
+    master_key: MasterKey,
+    cache_ttl_secs: u64,
+) -> TokenStore {
     TokenStore::new(db, master_key, cache_ttl_secs)
 }

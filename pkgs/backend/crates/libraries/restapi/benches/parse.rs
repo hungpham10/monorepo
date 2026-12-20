@@ -71,7 +71,9 @@ fn decode_table() -> HashMap<&'static str, Decode> {
 #[divan::bench]
 fn small_inventory_parse(bencher: divan::Bencher) {
     let bytes = serde_json::to_vec(&body()).expect("serialize");
-    bencher.bench(|| black_box(parse_data(black_box("CreateUser"), black_box(&bytes)).expect("parse_data")));
+    bencher.bench(|| {
+        black_box(parse_data(black_box("CreateUser"), black_box(&bytes)).expect("parse_data"))
+    });
 }
 
 #[divan::bench]
@@ -108,7 +110,9 @@ fn large_inventory_parse(bencher: divan::Bencher, extra: usize) {
     let bytes = serde_json::to_vec(&body_padded(extra)).expect("serialize");
     bencher
         .counter(divan::counter::BytesCount::of_slice(&bytes))
-        .bench(|| black_box(parse_data(black_box("CreateUser"), black_box(&bytes)).expect("parse_data")));
+        .bench(|| {
+            black_box(parse_data(black_box("CreateUser"), black_box(&bytes)).expect("parse_data"))
+        });
 }
 
 #[divan::bench(args = [32, 64, 128, 256, 512, 1024])]
@@ -173,7 +177,9 @@ fn user_json() -> Vec<u8> {
 #[divan::bench]
 fn parse_query_missing_field(bencher: divan::Bencher) {
     bencher.bench(|| {
-        black_box(library_restapi::parse_query(black_box("QueryUser"), black_box(b"name=ada")).err());
+        black_box(
+            library_restapi::parse_query(black_box("QueryUser"), black_box(b"name=ada")).err(),
+        );
     });
 }
 

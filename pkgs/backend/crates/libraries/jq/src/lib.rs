@@ -103,8 +103,6 @@ impl JsonQuery {
                             for v in obj.values() {
                                 next_collection.push(v);
                             }
-                        } else {
-                            
                         }
                     }
                     _ => {}

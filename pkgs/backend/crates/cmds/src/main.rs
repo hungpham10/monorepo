@@ -134,7 +134,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         Commands::Bundle {
             action: BundleAction::Generate { out },
         } => {
-            if let Err(e) = cmds::bundle_generate::run(out.as_ref()).await {
+            if let Err(e) = cmds::bundle::run(out.as_ref()).await {
                 eprintln!("bundle generate error: {e}");
                 std::process::exit(1);
             }

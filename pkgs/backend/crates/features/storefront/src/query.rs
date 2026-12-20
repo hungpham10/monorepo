@@ -31,7 +31,7 @@ fn investing(ctx: &Context<'_>) -> Option<Arc<investing::InvestingService>> {
         .and_then(|o| o.clone())
 }
 
-fn gold_store_gql(s: investing::service::Store) -> GoldStoreGql {
+fn gold_store_gql(s: investing::Store) -> GoldStoreGql {
     GoldStoreGql {
         id: s.id,
         name: s.name,
@@ -270,7 +270,10 @@ impl Query {
             return Vec::new();
         };
         svc.model
-            .list_bank_rates(channel.unwrap_or(0), limit.unwrap_or(15).clamp(0, 200) as u64)
+            .list_bank_rates(
+                channel.unwrap_or(0),
+                limit.unwrap_or(15).clamp(0, 200) as u64,
+            )
             .await
             .map(|rows| {
                 rows.into_iter()
@@ -328,7 +331,14 @@ impl Query {
             .await
             .map(|rows| {
                 rows.into_iter()
-                    .map(|c| CandleGql { t: c.t, o: c.o, h: c.h, l: c.l, c: c.c, v: c.v })
+                    .map(|c| CandleGql {
+                        t: c.t,
+                        o: c.o,
+                        h: c.h,
+                        l: c.l,
+                        c: c.c,
+                        v: c.v,
+                    })
                     .collect()
             })
             .unwrap_or_default()
@@ -359,8 +369,14 @@ impl Query {
                     .and_then(|x| x.as_str())
                     .unwrap_or_default()
                     .to_string(),
-                cash: v.get("cash").and_then(|x| x.as_str()).and_then(|s| s.parse().ok()),
-                sell: v.get("sell").and_then(|x| x.as_str()).and_then(|s| s.parse().ok()),
+                cash: v
+                    .get("cash")
+                    .and_then(|x| x.as_str())
+                    .and_then(|s| s.parse().ok()),
+                sell: v
+                    .get("sell")
+                    .and_then(|x| x.as_str())
+                    .and_then(|s| s.parse().ok()),
             })
             .collect()
     }

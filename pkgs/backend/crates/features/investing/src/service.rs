@@ -1,8 +1,7 @@
 //! Port của `Investing` (algorithm `models/src/entities/investing/mod.rs`)
 //! cho stack mono: SeaORM 1.1, một `DatabaseConnection` thay cho
-//! `Resolver` shard, cache `HashMap` thay cho `algorithm::LruCache`,
-//! bỏ S3 cho indicator source (lưu DB) và bỏ Pine `BuiltinProvider`
-//! (compile/compute để phase sau cùng schemas/pine).
+//! `Resolver` shard, cache `HashMap` thay cho `algorithm::LruCache`, và bỏ
+//! Pine `BuiltinProvider` (compile/compute để phase sau cùng schemas/pine).
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -19,14 +18,14 @@ use sea_orm::{
 use sea_orm::entity::prelude::DateTimeUtc;
 
 use crate::entity::{
-    IndicatorState, broker_limitation, brokers, indicators, mapping_broker_resolution,
-    mapping_product_in_store_to_symbol, price_current, price_history, product_anchors,
-    products, resolutions, store_locations, stores, symbols, update_indicator_events,
+    BrokerLimitation, Brokers, MappingBrokerResolution, MappingProductInStoreToSymbol,
+    PriceCurrent, PriceHistory, ProductAnchors, Products, Resolutions, StoreLocations, Stores,
+    Symbols,
 };
 use crate::entity::{
-    BrokerLimitation, Brokers, Indicators, MappingBrokerResolution,
-    MappingProductInStoreToSymbol, PriceCurrent, PriceHistory, ProductAnchors, Products,
-    Resolutions, StoreLocations, Stores, Symbols, UpdateIndicatorEvents,
+    broker_limitation, brokers, mapping_broker_resolution, mapping_product_in_store_to_symbol,
+    price_current, price_history, product_anchors, products, resolutions, store_locations, stores,
+    symbols,
 };
 
 /// Cache tối giản thay `algorithm::LruCache` (không eviction theo capacity).
@@ -36,13 +35,17 @@ pub struct SimpleCache<K, V> {
 
 impl<K, V> std::fmt::Debug for SimpleCache<K, V> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SimpleCache").field("len", &self.map.len()).finish()
+        f.debug_struct("SimpleCache")
+            .field("len", &self.map.len())
+            .finish()
     }
 }
 
 impl<K: Clone + Eq + std::hash::Hash, V: Clone> SimpleCache<K, V> {
     pub fn new(_capacity: usize) -> Self {
-        Self { map: HashMap::new() }
+        Self {
+            map: HashMap::new(),
+        }
     }
     pub fn get(&self, key: &K) -> Option<V> {
         self.map.get(key).cloned()
@@ -97,9 +100,7 @@ pub struct Location {
     pub longitude: Option<f32>,
 }
 
-#[derive(
-    Serialize, Deserialize, Clone, Debug, Default,
-)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct Store {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<i32>,
@@ -168,49 +169,15 @@ pub struct Symbol {
     pub stores: Option<Vec<Store>>,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, Default)]
-pub struct Indicator {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub id: Option<i64>,
-
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-
-    /// S3 path to the stored Pine source (private, excluded from JSON).
-    #[serde(skip)]
-    source: Option<String>,
-}
-
-impl Indicator {
-    /// Return the stored S3 path, or an error if it was never set.
-    pub fn source(&self) -> Result<String, DbErr> {
-        self.source
-            .clone()
-            .ok_or_else(|| DbErr::Custom("Indicator source not set".into()))
-    }
-}
-
-impl From<indicators::Model> for Indicator {
-    fn from(m: indicators::Model) -> Self {
-        Self {
-            id: Some(m.id),
-            name: Some(m.name),
-            description: m.description,
-            source: m.source,
-        }
-    }
-}
-
 impl Investing {
     pub fn new(db: DatabaseConnection) -> Self {
         Self {
             db,
             cache_real_broker: Arc::new(std::sync::RwLock::new(SimpleCache::new(10 * 32))),
             cache_broker_resolution: Arc::new(std::sync::RwLock::new(SimpleCache::new(10 * 32))),
-            cache_broker_candlesticks_limit: Arc::new(std::sync::RwLock::new(SimpleCache::new(10 * 32))),
+            cache_broker_candlesticks_limit: Arc::new(std::sync::RwLock::new(SimpleCache::new(
+                10 * 32,
+            ))),
         }
     }
     fn dbt(&self, _tenant_id: i64) -> &DatabaseConnection {
@@ -248,11 +215,16 @@ impl Investing {
                     .await?
                 {
                     Some((_, Some(real))) => {
-                        self.cache_real_broker.write().unwrap().put(broker.to_string(), real.clone());
+                        self.cache_real_broker
+                            .write()
+                            .unwrap()
+                            .put(broker.to_string(), real.clone());
                         Ok(real)
                     }
                     Some((original, None)) => {
-                        self.cache_real_broker.write().unwrap()
+                        self.cache_real_broker
+                            .write()
+                            .unwrap()
                             .put(broker.to_string(), original.clone());
                         Ok(original)
                     }
@@ -274,8 +246,7 @@ impl Investing {
             .read()
             .unwrap()
             .get(&(broker.to_string(), resolution.to_string()));
-        match cached_resolution
-        {
+        match cached_resolution {
             Some(resolution) => Ok(resolution),
             None => {
                 let res: Option<String> = MappingBrokerResolution::find()
@@ -303,7 +274,9 @@ impl Investing {
 
                 match res {
                     Some(res) => {
-                        self.cache_broker_resolution.write().unwrap()
+                        self.cache_broker_resolution
+                            .write()
+                            .unwrap()
                             .put((broker.to_string(), resolution.to_string()), res.clone());
                         Ok(res)
                     }
@@ -482,7 +455,11 @@ impl Investing {
         from: i64,
     ) -> Result<(), DbErr> {
         if user_id.is_none() {
-            let cached_limit = self.cache_broker_candlesticks_limit.read().unwrap().get(broker);
+            let cached_limit = self
+                .cache_broker_candlesticks_limit
+                .read()
+                .unwrap()
+                .get(broker);
             match cached_limit {
                 Some(Some(limit)) => {
                     if from < Utc::now().timestamp() - limit as i64 * 24 * 60 * 60 {
@@ -510,8 +487,10 @@ impl Investing {
                         .one(self.dbt(tenant_id))
                         .await?;
 
-                    self.cache_broker_candlesticks_limit.write().unwrap()
-                            .put(broker.to_string(), limit);
+                    self.cache_broker_candlesticks_limit
+                        .write()
+                        .unwrap()
+                        .put(broker.to_string(), limit);
 
                     if let Some(limit) = limit {
                         if from < Utc::now().timestamp() - limit as i64 * 24 * 60 * 60 {
@@ -1665,7 +1644,7 @@ impl Investing {
     pub async fn list_paginated_product_ids_by_provinces(
         &self,
         tenant_id: i64,
-        provinces: &Vec<String>,
+        provinces: &[String],
         scopes: Vec<i32>,
         after: i32,
         limit: u64,
@@ -1700,7 +1679,7 @@ impl Investing {
             .filter(mapping_product_in_store_to_symbol::Column::Location.is_not_null())
             .filter(mapping_product_in_store_to_symbol::Column::Id.gt(after))
             .filter(product_anchors::Column::Scope.is_in(scopes.clone()))
-            .filter(store_locations::Column::Province.is_in(provinces.clone()))
+            .filter(store_locations::Column::Province.is_in(provinces))
             .order_by_asc(mapping_product_in_store_to_symbol::Column::Id)
             .limit(limit)
             .into_tuple::<(i32, i32, String, String)>()
@@ -1738,7 +1717,7 @@ impl Investing {
                 .filter(mapping_product_in_store_to_symbol::Column::Location.is_null())
                 .filter(stores::Column::Id.gt(after))
                 .filter(product_anchors::Column::Scope.is_in(scopes))
-                .filter(store_locations::Column::Province.is_in(provinces.clone()))
+                .filter(store_locations::Column::Province.is_in(provinces))
                 .group_by(mapping_product_in_store_to_symbol::Column::Id)
                 .group_by(store_locations::Column::Province)
                 .group_by(stores::Column::Name)
@@ -1773,333 +1752,7 @@ impl Investing {
             },
         })
     }
-
-    // ── Indicator Management ───────────────────────────────────────
-    pub async fn find_indicator_by_id(
-        &self,
-        tenant_id: i64,
-        id: i32,
-    ) -> Result<indicators::Model, DbErr> {
-        Indicators::find()
-            .filter(indicators::Column::Id.eq(id))
-            .filter(indicators::Column::TenantId.eq(tenant_id))
-            .one(self.dbt(tenant_id))
-            .await?
-            .ok_or_else(|| DbErr::Custom(format!("Indicator {id} not found")))
-    }
-    /// List indicators that have been committed (finalized at least once).
-    ///
-    /// Filters out pure‑draft indicators (never committed) by joining the
-    /// event table on `current_state = events.id` and requiring
-    /// `events.current_state = Committed`.
-    pub async fn list_paginated_indicators(
-        &self,
-        tenant_id: i64,
-        after: i64,
-        limit: u64,
-    ) -> Result<Vec<Indicator>, DbErr> {
-        Ok(Indicators::find()
-            .select_only()
-            .column(indicators::Column::Id)
-            .column(indicators::Column::Name)
-            .column(indicators::Column::Source)
-            .column(indicators::Column::Description)
-            .join_rev(
-                JoinType::InnerJoin,
-                UpdateIndicatorEvents::belongs_to(Indicators)
-                    .from(update_indicator_events::Column::Id)
-                    .to(indicators::Column::StableState)
-                    .into(),
-            )
-            .filter(indicators::Column::TenantId.eq(tenant_id))
-            .filter(
-                update_indicator_events::Column::CurrentState
-                    .eq(i32::from(indicators::IndicatorState::Committed)),
-            )
-            .order_by_asc(indicators::Column::Id)
-            .filter(indicators::Column::Id.gt(after as i32))
-            .limit(limit)
-            .into_tuple::<(i64, String, Option<String>, Option<String>)>()
-            .all(self.dbt(tenant_id))
-            .await?
-            .into_iter()
-            .map(|(id, name, source, description)| Indicator {
-                id: Some(id),
-                name: Some(name),
-                source,
-                description,
-            })
-            .collect::<Vec<_>>())
-    }
-    async fn create_indicator(
-        &self,
-        tenant_id: i64,
-        name: String,
-        source: String,
-        context: serde_json::Value,
-    ) -> Result<indicators::Model, DbErr> {
-        self.dbt(tenant_id)
-            .transaction::<_, indicators::Model, DbErr>(|txn| {
-                Box::pin(async move {
-                    // 1. Insert indicator row (states = 0 initially)
-                    let active = indicators::ActiveModel {
-                        tenant_id: Set(tenant_id),
-                        name: Set(name),
-                        stable_state: Set(0i64),
-                        current_state: Set(0i64),
-                        source: Set(Some(source.clone())),
-                        context: Set(Some(context)),
-                        ..Default::default()
-                    };
-                    let model = active.insert(txn).await?;
-
-                    // 2. Insert initial Draft event
-                    let event = update_indicator_events::ActiveModel {
-                        tenant_id: Set(tenant_id),
-                        indicator: Set(model.id),
-                        previous_state: Set(indicators::IndicatorState::Unknown.into()),
-                        current_state: Set(indicators::IndicatorState::Draft.into()),
-                        source: Set(source),
-                        ..Default::default()
-                    };
-                    let event = event.insert(txn).await?;
-
-                    // 3. Update indicator's states to point to this event
-                    let mut active: indicators::ActiveModel = model.into();
-                    active.stable_state = Set(event.id);
-                    active.current_state = Set(event.id);
-                    active.updated_at = Set(Some(Utc::now()));
-                    active.update(txn).await
-                })
-            })
-            .await
-            .map_err(|e| match e {
-                sea_orm::TransactionError::Connection(e) => e,
-                sea_orm::TransactionError::Transaction(e) => e,
-            })
-    }
-
-    /// Transition an indicator to a new state.
-    ///
-    /// This is the single entry-point for all state changes.  It validates
-    /// the transition, creates a [`update_indicator_events`] row, and
-    /// updates the indicator's `stable_state` / `current_state` pointers.
-    ///
-    /// | Current state | Target         | Valid? | Effect                        |
-    /// |---------------|----------------|--------|-------------------------------|
-    /// | Draft (1)     | Draft (1)      | ✅     | Advance `current_state`       |
-    /// | Draft (1)     | Committed (2)  | ✅     | Advance both, copy source     |
-    /// | Committed (2) | Draft (1)      | ✅     | Advance `current_state`       |
-    /// | Committed (2) | Committed (2)  | —      | No-op, only `updated_at`      |
-    ///
-    /// `source` is only used when `target == Draft`; for `Committed` the
-    /// source is copied from the current event.  `name` and `context` are
-    /// applied as optional overrides regardless of the transition type.
-    async fn transition_state(
-        &self,
-        tenant_id: i64,
-        indicator_id: i32,
-        target: indicators::IndicatorState,
-        name: Option<String>,
-        source: Option<String>,
-        context: Option<serde_json::Value>,
-    ) -> Result<indicators::Model, DbErr> {
-        let db = self.dbt(tenant_id);
-
-        db.transaction::<_, indicators::Model, DbErr>(|txn| {
-            Box::pin(async move {
-                // Single JOIN: indicator + current event → (id, state, source)
-                let (id, prev_state, prev_source) = match UpdateIndicatorEvents::find()
-                    .select_only()
-                    .column(indicators::Column::Id)
-                    .column(update_indicator_events::Column::CurrentState)
-                    .column(update_indicator_events::Column::Source)
-                    .join_rev(
-                        JoinType::InnerJoin,
-                        Indicators::belongs_to(UpdateIndicatorEvents)
-                            .from(indicators::Column::CurrentState)
-                            .to(update_indicator_events::Column::Id)
-                            .into(),
-                    )
-                    .filter(update_indicator_events::Column::TenantId.eq(tenant_id))
-                    .filter(indicators::Column::Id.eq(indicator_id))
-                    .into_tuple::<(i64, i32, String)>()
-                    .one(txn)
-                    .await?
-                {
-                    Some(row) => row,
-                    None => {
-                        return Err(DbErr::Query(RuntimeErr::Internal(format!(
-                            "Not found {indicator_id}"
-                        ))));
-                    }
-                };
-
-                let from = indicators::IndicatorState::try_from(prev_state)
-                    .map_err(|v| DbErr::Custom(format!("Invalid state value in DB: {v}")))?;
-
-                // Validate
-                let valid = matches!(
-                    (from, target),
-                    (IndicatorState::Draft, IndicatorState::Draft)
-                        | (IndicatorState::Draft, IndicatorState::Committed)
-                        | (IndicatorState::Committed, IndicatorState::Draft)
-                        | (IndicatorState::Committed, IndicatorState::Committed)
-                );
-                if !valid {
-                    return Err(DbErr::Query(RuntimeErr::Internal(format!(
-                        "Invalid state transition: {} → {}",
-                        i32::from(from),
-                        i32::from(target),
-                    ))));
-                }
-
-                // No-op: same state → chỉ touch updated_at
-                if from == target {
-                    let mut active = indicators::ActiveModel {
-                        id: Set(id),
-                        tenant_id: Set(tenant_id),
-                        updated_at: Set(Some(Utc::now())),
-                        ..Default::default()
-                    };
-                    if let Some(name) = name {
-                        active.name = Set(name);
-                    }
-                    if let Some(context) = context {
-                        active.context = Set(Some(context));
-                    }
-                    return active.update(txn).await;
-                }
-
-                // Xác định source cho event mới
-                let new_source = if target == IndicatorState::Draft {
-                    source
-                        .as_ref()
-                        .map_or_else(|| prev_source.clone(), |s| s.clone())
-                } else {
-                    prev_source.clone()
-                };
-
-                // Tạo event
-                let event = update_indicator_events::ActiveModel {
-                    tenant_id: Set(tenant_id),
-                    indicator: Set(id),
-                    previous_state: Set(i32::from(from)),
-                    current_state: Set(i32::from(target)),
-                    source: Set(new_source),
-                    ..Default::default()
-                };
-                let event = event.insert(txn).await?;
-
-                // Update indicator — set partial fields, phần còn lại giữ nguyên
-                let mut model = indicators::ActiveModel {
-                    id: Set(id),
-                    tenant_id: Set(tenant_id),
-                    current_state: Set(event.id),
-                    updated_at: Set(Some(Utc::now())),
-                    ..Default::default()
-                };
-                if target == IndicatorState::Committed {
-                    model.stable_state = Set(event.id);
-                    model.source = Set(Some(prev_source));
-                } else if let Some(ref s) = source {
-                    model.source = Set(Some(s.clone()));
-                }
-                if let Some(name) = name {
-                    model.name = Set(name);
-                }
-                if let Some(context) = context {
-                    model.context = Set(Some(context));
-                }
-                model.update(txn).await
-            })
-        })
-        .await
-        .map_err(|e| match e {
-            sea_orm::TransactionError::Connection(e) => e,
-            sea_orm::TransactionError::Transaction(e) => e,
-        })
-    }
-
-
-
-
-
-    // ── High‑level action methods (preferred entry points) ─────────
-
-    /// Create a new indicator: upload source to S3, persist to DB, return
-    /// the API‑safe [`Indicator`].
-    /// Create a new indicator: source lưu trực tiếp trong DB (bản gốc upload S3).
-    pub async fn do_create_indicator(
-        &self,
-        tenant_id: i64,
-        name: String,
-        source: String,
-        context: serde_json::Value,
-    ) -> Result<Indicator, DbErr> {
-        let model = self.create_indicator(tenant_id, name, source, context).await?;
-        Ok(model.into())
-    }
-
-
-    /// Update a draft indicator: re‑upload source to S3 if changed, then
-    /// transition state to Draft.
-    #[allow(clippy::too_many_arguments)]
-    /// Update a draft indicator: source mới (nếu có) ghi thẳng vào event Draft.
-    pub async fn do_update_indicator(
-        &self,
-        tenant_id: i64,
-        id: i32,
-        name: Option<String>,
-        new_source: Option<String>,
-        context: Option<serde_json::Value>,
-    ) -> Result<Indicator, DbErr> {
-        let model = self
-            .transition_state(tenant_id, id, IndicatorState::Draft, name, new_source, context)
-            .await?;
-        Ok(model.into())
-    }
-
-
-    /// Finalise (publish) an indicator: verify source exists on S3, insert
-    /// the compiled IR into context, and transition state to Committed.
-    ///
-    /// The caller is responsible for compiling the Pine source beforehand
-    /// and passing the resulting `compiled_ir` value.
-    /// Finalise (publish): kiểm tra indicator có source, gắn compiled IR vào
-    /// context, chuyển sang Committed. Caller chịu trách nhiệm compile Pine.
-    pub async fn do_finalize_indicator(
-        &self,
-        tenant_id: i64,
-        id: i32,
-        compiled_ir: serde_json::Value,
-    ) -> Result<Indicator, DbErr> {
-        let model = self.find_indicator_by_id(tenant_id, id).await?;
-        if model.source.as_deref().unwrap_or("").is_empty() {
-            return Err(DbErr::Custom("Indicator source not set".into()));
-        }
-        let mut ctx = model
-            .context
-            .clone()
-            .unwrap_or(serde_json::Value::Object(serde_json::Map::new()));
-        if let Some(obj) = ctx.as_object_mut() {
-            obj.insert("compiled_ir".into(), compiled_ir);
-        }
-        let model = self
-            .transition_state(
-                tenant_id,
-                id,
-                IndicatorState::Committed,
-                None,
-                None,
-                Some(ctx),
-            )
-            .await?;
-        Ok(model.into())
-    }
-
 }
-
 
 // ─── Bank interest rates (bản gốc đi qua generic table-query ở nginx) ───────
 
@@ -2116,7 +1769,11 @@ pub struct BankRateRow {
 
 impl Investing {
     /// Lãi suất ngân hàng theo kênh (0=online, 1=tại quầy), cao nhất trước.
-    pub async fn list_bank_rates(&self, channel: i32, limit: u64) -> Result<Vec<BankRateRow>, DbErr> {
+    pub async fn list_bank_rates(
+        &self,
+        channel: i32,
+        limit: u64,
+    ) -> Result<Vec<BankRateRow>, DbErr> {
         use sea_orm::{ConnectionTrait, DatabaseBackend, QueryResult, Statement};
         let rows: Vec<QueryResult> = self
             .db
@@ -2124,8 +1781,12 @@ impl Investing {
                 DatabaseBackend::Postgres,
                 "SELECT bank, channel, rate_1, rate_3, rate_6, rate_9, rate_12 \
                  FROM ohcl_bank_interest_rate WHERE channel = $1 \
-                 ORDER BY rate_12 DESC NULLS LAST LIMIT $2".to_string(),
-                vec![sea_orm::Value::Int(Some(channel)), sea_orm::Value::BigInt(Some(limit as i64))],
+                 ORDER BY rate_12 DESC NULLS LAST LIMIT $2"
+                    .to_string(),
+                vec![
+                    sea_orm::Value::Int(Some(channel)),
+                    sea_orm::Value::BigInt(Some(limit as i64)),
+                ],
             ))
             .await?;
         rows.iter()

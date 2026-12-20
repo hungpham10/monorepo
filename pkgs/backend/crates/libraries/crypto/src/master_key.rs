@@ -1,6 +1,6 @@
 use crate::error::{CryptoError, Result};
-use std::fmt;
 use base64::Engine;
+use std::fmt;
 
 /// A 32-byte master key for AES-256-GCM.
 /// Supports raw bytes, `hex:` prefix, or `b64:` prefix.
@@ -16,7 +16,9 @@ impl MasterKey {
     pub fn parse(input: &str) -> Result<Self> {
         if let Some(hex_str) = input.strip_prefix("hex:") {
             if hex_str.len() != 64 {
-                return Err(CryptoError::InvalidMasterKeyLength { len: hex_str.len() / 2 });
+                return Err(CryptoError::InvalidMasterKeyLength {
+                    len: hex_str.len() / 2,
+                });
             }
             let mut bytes = [0u8; 32];
             hex::decode_to_slice(hex_str, &mut bytes)?;
@@ -45,8 +47,8 @@ impl MasterKey {
 
     /// Load master key from `MASTER_KEY` environment variable.
     pub fn from_env() -> Result<Self> {
-        let env_val = std::env::var("MASTER_KEY")
-            .map_err(|_| CryptoError::InvalidMasterKeyFormat)?;
+        let env_val =
+            std::env::var("MASTER_KEY").map_err(|_| CryptoError::InvalidMasterKeyFormat)?;
         Self::parse(&env_val)
     }
 
@@ -82,13 +84,17 @@ mod tests {
 
     #[test]
     fn test_parse_hex_prefix() {
-        let key = MasterKey::parse("hex:3031323334353637383961626364656630313233343536373839616263646566").unwrap();
+        let key = MasterKey::parse(
+            "hex:3031323334353637383961626364656630313233343536373839616263646566",
+        )
+        .unwrap();
         assert_eq!(key.as_bytes().len(), 32);
     }
 
     #[test]
     fn test_parse_b64_prefix() {
-        let b64 = base64::engine::general_purpose::STANDARD.encode("0123456789abcdef0123456789abcdef");
+        let b64 =
+            base64::engine::general_purpose::STANDARD.encode("0123456789abcdef0123456789abcdef");
         let key = MasterKey::parse(&format!("b64:{b64}")).unwrap();
         assert_eq!(key.as_bytes().len(), 32);
     }

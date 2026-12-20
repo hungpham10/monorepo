@@ -22,6 +22,7 @@ library-typetag = { path = "../libraries/typetag" }
 data = { path = "../features/data" }
 bundle = { path = "../models/bundle" }
 admin = { path = "../features/admin" }
+dynapi = { path = "../features/dynapi" }
 token = { path = "../features/token" }
 investing = { path = "../features/investing" }
 feedback = { path = "../features/feedback" }

@@ -1,11 +1,11 @@
 use crate::entity::{host_slug, tenant};
 use crate::error::Result;
 use crate::validation::{normalize_host, validate_host, validate_slug};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait, QueryFilter,
-    Set, TransactionTrait, IntoActiveModel,
-};
 use sea_orm::sea_query::OnConflict;
+use sea_orm::{
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait,
+    IntoActiveModel, QueryFilter, Set, TransactionTrait,
+};
 
 pub struct TenantStore {
     db: DatabaseConnection,
@@ -89,12 +89,9 @@ impl TenantStore {
             ..Default::default()
         })
         .on_conflict(
-            OnConflict::columns([
-                host_slug::Column::Host,
-                host_slug::Column::Slug,
-            ])
-            .do_nothing()
-            .to_owned(),
+            OnConflict::columns([host_slug::Column::Host, host_slug::Column::Slug])
+                .do_nothing()
+                .to_owned(),
         )
         .exec(&txn)
         .await?;
@@ -116,10 +113,12 @@ impl TenantStore {
     }
 
     pub async fn ping(&self) -> Result<()> {
-        self.db.query_all(sea_orm::Statement::from_string(
-            sea_orm::DatabaseBackend::Postgres,
-            "SELECT 1".to_string(),
-        )).await?;
+        self.db
+            .query_all(sea_orm::Statement::from_string(
+                sea_orm::DatabaseBackend::Postgres,
+                "SELECT 1".to_string(),
+            ))
+            .await?;
         Ok(())
     }
 }

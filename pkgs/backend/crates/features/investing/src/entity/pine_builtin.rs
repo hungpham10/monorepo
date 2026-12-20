@@ -1,4 +1,4 @@
-//! `SeaORM` Entity for tracking indicator state transitions
+//! `SeaORM` Entity for Pine builtin namespace/service definitions
 //!
 //! Maps to the `ohcl_pine_builtin` table.
 

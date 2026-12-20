@@ -166,14 +166,15 @@ pub fn instantiate(
                 .map_err(|e| ctx(e, Some(system_name), Some(&label), None))?;
 
             for mut route in component.routes {
-                let full = compose_path(&system_prefix, &module_prefix, &route.path).map_err(|e| {
-                    ctx(
-                        e,
-                        Some(system_name),
-                        Some(&label),
-                        Some(&format!("{} {}", route.method, route.path)),
-                    )
-                })?;
+                let full =
+                    compose_path(&system_prefix, &module_prefix, &route.path).map_err(|e| {
+                        ctx(
+                            e,
+                            Some(system_name),
+                            Some(&label),
+                            Some(&format!("{} {}", route.method, route.path)),
+                        )
+                    })?;
                 // Resolve the input name now so typos fail at startup.
                 let input = crate::input_name(&route.input).ok_or_else(|| {
                     ctx(

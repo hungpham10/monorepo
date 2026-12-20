@@ -160,32 +160,6 @@ ALTER TABLE ohcl_stores CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode
 ALTER TABLE ohcl_store_locations CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 ALTER TABLE ohcl_mapping_product_in_store_to_symbol CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS `ohcl_indicators` (
-  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
-  `tenant_id` BIGINT NOT NULL,
-  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  `name` VARCHAR(255) NOT NULL,
-  `stable_state` BIGINT NOT NULL DEFAULT 0,
-  `current_state` BIGINT NOT NULL DEFAULT 0,
-  `description` VARCHAR(255),
-  `source` VARCHAR(1000),
-  `context` JSON,
-  UNIQUE KEY `unique_ohcl_indicators_name` (`tenant_id`, `name`)
-);
-
-CREATE TABLE IF NOT EXISTS `ohcl_update_indicator_events` (
-  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
-  `tenant_id` BIGINT NOT NULL,
-  `indicator` BIGINT NOT NULL,
-  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  `previous_state` INTEGER NOT NULL,
-  `current_state` INTEGER NOT NULL,
-  `source` VARCHAR(1000) NOT NULL,
-  UNIQUE KEY `unique_indicator` (`indicator`, `previous_state`, `current_state`)
-);
-
 CREATE TABLE IF NOT EXISTS `ohcl_pine_builtin` (
   `id` INTEGER AUTO_INCREMENT PRIMARY KEY,
   `tenant_id` BIGINT NOT NULL,

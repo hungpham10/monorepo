@@ -1,8 +1,10 @@
-use crate::entity::{key_version, oidc, role, role_map};
+use crate::entity::{
+    KeyVersionModel, OidcModel, RoleMapModel, RoleModel, key_version, oidc, role, role_map,
+};
 use crate::error::Result;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, IntoActiveModel, PaginatorTrait,
-    QueryFilter, Set, TransactionTrait,
+    ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, IntoActiveModel,
+    PaginatorTrait, QueryFilter, Set, TransactionTrait,
 };
 use std::collections::BTreeMap;
 
@@ -23,11 +25,7 @@ impl AuthStore {
     // OIDC
     // ============================================================
 
-    pub async fn oidc_config(
-        &self,
-        tenant_id: i64,
-        name: &str,
-    ) -> Result<Option<oidc::Model>> {
+    pub async fn oidc_config(&self, tenant_id: i64, name: &str) -> Result<Option<OidcModel>> {
         Ok(oidc::Entity::find()
             .filter(oidc::Column::TenantId.eq(tenant_id))
             .filter(oidc::Column::Name.eq(name))
@@ -48,7 +46,7 @@ impl AuthStore {
         oidc_client_secret: Option<i64>,
         oidc_expected_alg: Option<String>,
         session_secret: Option<i64>,
-    ) -> Result<oidc::Model> {
+    ) -> Result<OidcModel> {
         let txn = self.db.begin().await?;
 
         let existing = oidc::Entity::find()
@@ -94,7 +92,7 @@ impl AuthStore {
     // Roles / Role Map
     // ============================================================
 
-    pub async fn list_roles(&self, tenant_id: i64) -> Result<Vec<role::Model>> {
+    pub async fn list_roles(&self, tenant_id: i64) -> Result<Vec<RoleModel>> {
         Ok(role::Entity::find()
             .filter(role::Column::TenantId.eq(tenant_id))
             .all(&self.db)
@@ -107,7 +105,7 @@ impl AuthStore {
         name: String,
         parent_id: Option<i64>,
         permissions: serde_json::Value,
-    ) -> Result<role::Model> {
+    ) -> Result<RoleModel> {
         let txn = self.db.begin().await?;
 
         // Check if role exists first
@@ -183,14 +181,12 @@ impl AuthStore {
             ));
         }
 
-        role::Entity::delete_by_id(role_model.id)
-            .exec(&txn)
-            .await?;
+        role::Entity::delete_by_id(role_model.id).exec(&txn).await?;
         txn.commit().await?;
         Ok(())
     }
 
-    pub async fn list_role_maps(&self, tenant_id: i64) -> Result<Vec<role_map::Model>> {
+    pub async fn list_role_maps(&self, tenant_id: i64) -> Result<Vec<RoleMapModel>> {
         Ok(role_map::Entity::find()
             .filter(role_map::Column::TenantId.eq(tenant_id))
             .all(&self.db)
@@ -203,7 +199,7 @@ impl AuthStore {
         oidc_claim: String,
         claim_value: String,
         role_id: i64,
-    ) -> Result<role_map::Model> {
+    ) -> Result<RoleMapModel> {
         let txn = self.db.begin().await?;
 
         // Verify role exists and belongs to tenant
@@ -249,17 +245,15 @@ impl AuthStore {
     // Key Version
     // ============================================================
 
-    pub async fn list_key_versions(&self) -> Result<Vec<key_version::Model>> {
-        Ok(key_version::Entity::find()
-            .all(&self.db)
-            .await?)
+    pub async fn list_key_versions(&self) -> Result<Vec<KeyVersionModel>> {
+        Ok(key_version::Entity::find().all(&self.db).await?)
     }
 
     pub async fn upsert_key_version(
         &self,
         key_hash: String,
         state: String,
-    ) -> Result<key_version::Model> {
+    ) -> Result<KeyVersionModel> {
         let txn = self.db.begin().await?;
 
         let existing = key_version::Entity::find()
@@ -313,7 +307,10 @@ impl AuthStore {
             .await?;
 
         if parent.is_none() {
-            return Err(crate::error::AuthError::RoleNotFound(format!("parent role {}", new_parent_id)));
+            return Err(crate::error::AuthError::RoleNotFound(format!(
+                "parent role {}",
+                new_parent_id
+            )));
         }
 
         // Check for cycle: walk up from new_parent_id to see if we hit role_id
@@ -371,9 +368,14 @@ impl AuthStore {
 
         for role in &roles {
             parent_map.insert(role.id, role.parent_id);
-            let perms: Vec<String> = role.permissions
+            let perms: Vec<String> = role
+                .permissions
                 .as_array()
-                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
                 .unwrap_or_default();
             permissions_map.insert(role.id, perms);
             name_map.insert(role.id, role.name.clone());
@@ -417,8 +419,4 @@ impl AuthStore {
 
         Ok(result)
     }
-}
-
-pub fn new_store(db: DatabaseConnection) -> AuthStore {
-    AuthStore::new(db)
 }

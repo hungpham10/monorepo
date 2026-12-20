@@ -1,10 +1,10 @@
-pub mod error;
-pub mod store;
-pub mod entity;
+mod entity;
+mod error;
+mod store;
 
-pub use error::{TokenError, Result};
+pub use entity::{TokenMap, UserEntity, token_map};
+pub use error::{Result, TokenError};
 pub use store::{TokenStore, new_token_store};
-pub use entity::{TokenMap, UserEntity};
 
 use std::sync::Arc;
 

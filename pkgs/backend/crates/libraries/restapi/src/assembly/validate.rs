@@ -43,7 +43,12 @@ impl Report {
     }
 }
 
-fn ctx(mut err: AssemblyError, system: &str, module: Option<&str>, route: Option<&str>) -> AssemblyError {
+fn ctx(
+    mut err: AssemblyError,
+    system: &str,
+    module: Option<&str>,
+    route: Option<&str>,
+) -> AssemblyError {
     err.system = Some(system.to_string());
     if module.is_some() {
         err.module = module.map(str::to_string);
@@ -177,14 +182,20 @@ fn validate_module_shape(
     let has_routes = module.routes.is_some();
     if has_component && has_routes {
         errors.push(ctx(
-            err("module", "module must not declare both `component` and `routes`"),
+            err(
+                "module",
+                "module must not declare both `component` and `routes`",
+            ),
             system,
             Some(module_label),
             None,
         ));
     } else if !has_component && !has_routes {
         errors.push(ctx(
-            err("module", "module must declare one of `component` or `routes`"),
+            err(
+                "module",
+                "module must declare one of `component` or `routes`",
+            ),
             system,
             Some(module_label),
             None,
@@ -253,12 +264,23 @@ pub fn validate(spec: &AssemblySpec) -> Report {
             for route in routes {
                 let route_label = format!("{} {}", route.method, route.path);
 
-                check_route_names(route, &route_label, system_name, Some(&module_label), &handlers, &gates, &mut errors);
+                check_route_names(
+                    route,
+                    &route_label,
+                    system_name,
+                    Some(&module_label),
+                    &handlers,
+                    &gates,
+                    &mut errors,
+                );
 
                 // Method must parse.
                 if Method::from_bytes(route.method.to_uppercase().as_bytes()).is_err() {
                     errors.push(ctx(
-                        err("method", format!("unknown HTTP method \"{}\"", route.method)),
+                        err(
+                            "method",
+                            format!("unknown HTTP method \"{}\"", route.method),
+                        ),
                         system_name,
                         Some(&module_label),
                         Some(&route_label),
@@ -297,7 +319,9 @@ pub fn validate(spec: &AssemblySpec) -> Report {
                             seen.insert(key, module_label.clone());
                         }
                     }
-                    Err(e) => errors.push(ctx(e, system_name, Some(&module_label), Some(&route_label))),
+                    Err(e) => {
+                        errors.push(ctx(e, system_name, Some(&module_label), Some(&route_label)))
+                    }
                 }
             }
         }

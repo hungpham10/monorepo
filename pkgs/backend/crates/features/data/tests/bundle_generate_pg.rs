@@ -50,7 +50,10 @@ async fn generate_groups_hosts_by_slug_from_database() {
 
     // The exporter only includes active tenants: dev seed maps localhost to
     // `petverse` and platform.internal to `platform` (petverse.vn is inactive).
-    assert_eq!(bundle.hosts.get("localhost").map(String::as_str), Some("petverse"));
+    assert_eq!(
+        bundle.hosts.get("localhost").map(String::as_str),
+        Some("petverse")
+    );
     assert!(
         !bundle.hosts.contains_key("petverse.vn"),
         "inactive tenant host must not be exported"

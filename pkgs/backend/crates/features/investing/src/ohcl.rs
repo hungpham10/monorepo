@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::io::{Error, ErrorKind};
 
-use admin::jq::JsonQuery;
+use jq::JsonQuery;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -56,12 +56,21 @@ const RAW_PROFILES: &[(&str, &str, [&str; 6])] = &[
     (
         "ssi",
         "https://iboard-api.ssi.com.vn/statistics/charts/history?from={from}&to={to}&symbol={stock}&resolution={res}",
-        ["data.t[]", "data.o[]", "data.h[]", "data.l[]", "data.c[]", "data.v[]"],
+        [
+            "data.t[]", "data.o[]", "data.h[]", "data.l[]", "data.c[]", "data.v[]",
+        ],
     ),
     (
         "vix",
         " https://xpower.vixs.vn/tvchart/history?resolution={res}&symbol={stock}&from={from}&to={to}",
-        ["d[].time", "d[].open", "d[].high", "d[].low", "d[].close", "d[].volume"],
+        [
+            "d[].time",
+            "d[].open",
+            "d[].high",
+            "d[].low",
+            "d[].close",
+            "d[].volume",
+        ],
     ),
     (
         "dnse",
@@ -105,12 +114,21 @@ const RAW_PROFILES: &[(&str, &str, [&str; 6])] = &[
     (
         "simplefx",
         "https://candles.simplefx.com/api/v3/candles?symbol={stock}&cPeriod={res}&timeFrom={from}&timeTo={to}",
-        ["data[].time", "data[].open", "data[].high", "data[].low", "data[].close", "data[].size"],
+        [
+            "data[].time",
+            "data[].open",
+            "data[].high",
+            "data[].low",
+            "data[].close",
+            "data[].size",
+        ],
     ),
     (
         "findaily",
         "https://findaily.vn/api/investing/v1/ohcl/candles/{provider}/{stock}?resolution={res}&from={from}&to={to}&limit={limit}",
-        ["ohcl[].t", "ohcl[].o", "ohcl[].h", "ohcl[].l", "ohcl[].c", "ohcl[].v"],
+        [
+            "ohcl[].t", "ohcl[].o", "ohcl[].h", "ohcl[].l", "ohcl[].c", "ohcl[].v",
+        ],
     ),
 ];
 
@@ -140,9 +158,10 @@ impl QueryCandleSticks {
                 },
             );
         }
-        let mapping: HashMap<String, String> =
-            serde_json::from_str(&std::env::var("CANDLESTICK_MAPPING").unwrap_or_else(|_| "{}".into()))
-                .unwrap_or_default();
+        let mapping: HashMap<String, String> = serde_json::from_str(
+            &std::env::var("CANDLESTICK_MAPPING").unwrap_or_else(|_| "{}".into()),
+        )
+        .unwrap_or_default();
         Ok(Self {
             client,
             profiles,
@@ -159,10 +178,19 @@ impl QueryCandleSticks {
         to: i64,
         limit: usize,
     ) -> Result<Vec<CandleStick>, Error> {
-        self.get_candlesticks_with_url_provider(profile_name, stock, resolution, from, to, limit, None)
-            .await
+        self.get_candlesticks_with_url_provider(
+            profile_name,
+            stock,
+            resolution,
+            from,
+            to,
+            limit,
+            None,
+        )
+        .await
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn get_candlesticks_with_url_provider(
         &self,
         profile_name: &str,
@@ -176,13 +204,18 @@ impl QueryCandleSticks {
         if profile_name.is_empty() {
             return Err(Error::new(ErrorKind::InvalidData, "Provider not specified"));
         }
-        let profile = self
-            .profiles
-            .get(profile_name)
-            .ok_or_else(|| Error::new(ErrorKind::NotFound, format!("Unknown broker profile '{profile_name}'")))?;
-        let provider = url_provider
-            .map(str::to_string)
-            .unwrap_or_else(|| self.mapping.get(profile_name).cloned().unwrap_or_else(|| profile_name.to_string()));
+        let profile = self.profiles.get(profile_name).ok_or_else(|| {
+            Error::new(
+                ErrorKind::NotFound,
+                format!("Unknown broker profile '{profile_name}'"),
+            )
+        })?;
+        let provider = url_provider.map(str::to_string).unwrap_or_else(|| {
+            self.mapping
+                .get(profile_name)
+                .cloned()
+                .unwrap_or_else(|| profile_name.to_string())
+        });
 
         let url = profile
             .url_template

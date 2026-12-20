@@ -56,7 +56,11 @@ fn gate_label(gate: &Gate) -> String {
 }
 
 fn join_labels(children: &[Gate]) -> String {
-    children.iter().map(gate_label).collect::<Vec<_>>().join(", ")
+    children
+        .iter()
+        .map(gate_label)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn handler_label(route: &crate::Route) -> String {
@@ -126,13 +130,12 @@ impl Assembly {
         params: serde_json::Value,
         state: &AppState,
     ) -> Result<Vec<Module>, AssemblyError> {
-        build::instantiate(&self.spec, system, &params, state)
-            .map_err(|mut e| {
-                if e.file.is_none() {
-                    e.file = self.file.clone();
-                }
-                e
-            })
+        build::instantiate(&self.spec, system, &params, state).map_err(|mut e| {
+            if e.file.is_none() {
+                e.file = self.file.clone();
+            }
+            e
+        })
     }
 
     /// Instantiate every system using only its own declared params. Systems
@@ -171,12 +174,14 @@ impl Assembly {
         let modules = self.instantiate_static(state)?;
         modules
             .into_iter()
-            .map(|m| m.try_configure().map_err(|mut e| {
-                if e.file.is_none() {
-                    e.file = self.file.clone();
-                }
-                e
-            }))
+            .map(|m| {
+                m.try_configure().map_err(|mut e| {
+                    if e.file.is_none() {
+                        e.file = self.file.clone();
+                    }
+                    e
+                })
+            })
             .collect()
     }
 
@@ -217,7 +222,8 @@ mod tests {
 
     #[test]
     fn describe_unknown_system() {
-        let a = Assembly::from_yaml_str("version: 1\nsystems:\n  s:\n    modules: []\n").expect("parse");
+        let a = Assembly::from_yaml_str("version: 1\nsystems:\n  s:\n    modules: []\n")
+            .expect("parse");
         assert!(a.describe("nope", serde_json::json!({})).is_err());
     }
 }

@@ -7,9 +7,9 @@
 pub mod hmac;
 pub mod image_map;
 pub mod images;
-pub mod s3;
 pub mod ingest;
 pub mod modules;
+pub mod s3;
 pub mod v1;
 pub mod version;
 pub mod webhook;

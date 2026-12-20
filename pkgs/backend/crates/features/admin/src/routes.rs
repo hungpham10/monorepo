@@ -9,18 +9,18 @@
 use std::sync::Arc;
 
 use actix_web::middleware::from_fn;
-use actix_web::{web, HttpResponse};
+use actix_web::{HttpResponse, web};
 use auth::{AdminUser, AuthState};
 use bundle::BundleError;
 use data::bundle_generate::{ExportTrigger, Exporter};
 use sea_orm::{
-    ConnectionTrait, DatabaseBackend, DatabaseConnection, ExecResult, QueryResult, Statement, Value,
-    TransactionTrait,
+    ConnectionTrait, DatabaseBackend, DatabaseConnection, ExecResult, QueryResult, Statement,
+    TransactionTrait, Value,
 };
 use serde::Deserialize;
 
-use crate::ui::{doc_data_version, validate_screen_doc};
 use crate::AdminServices;
+use crate::ui::{doc_data_version, validate_screen_doc};
 
 /// Runtime state shared by public helpers and the admin listener. When
 /// `state`/`auth_state` is absent the route fails closed with `503`.
@@ -31,7 +31,11 @@ pub struct AdminRuntime {
 }
 
 impl AdminRuntime {
-    pub fn new(services: Arc<AdminServices>, exporter: Arc<Exporter>, trigger: ExportTrigger) -> Self {
+    pub fn new(
+        services: Arc<AdminServices>,
+        exporter: Arc<Exporter>,
+        trigger: ExportTrigger,
+    ) -> Self {
         Self {
             state: Some(Arc::new(AdminState {
                 services,
@@ -216,14 +220,18 @@ async fn resolve_role<C: ConnectionTrait>(
         if roles.iter().any(|(rid, _)| *rid == id) {
             return Ok(Some(id));
         }
-        return Err(bad_request(format!("role id {id} not found in tenant {tenant_id}")));
+        return Err(bad_request(format!(
+            "role id {id} not found in tenant {tenant_id}"
+        )));
     }
     if let Some(name) = role_name {
         let roles = tenant_roles(conn, tenant_id)
             .await
             .map_err(|e| db_err(format!("load roles: {e}")))?;
         let Some((id, _)) = roles.into_iter().find(|(_, n)| n == name) else {
-            return Err(bad_request(format!("role \"{name}\" not found in tenant {tenant_id}")));
+            return Err(bad_request(format!(
+                "role \"{name}\" not found in tenant {tenant_id}"
+            )));
         };
         return Ok(Some(id));
     }
@@ -234,10 +242,7 @@ async fn resolve_role<C: ConnectionTrait>(
 // Bundle export
 // ============================================================
 
-async fn export_bundle(
-    rt: web::Data<AdminRuntime>,
-    user: AdminUser,
-) -> HttpResponse {
+async fn export_bundle(rt: web::Data<AdminRuntime>, user: AdminUser) -> HttpResponse {
     if let Err(resp) = require(&user, "bundle:export") {
         return resp;
     }
@@ -374,7 +379,11 @@ async fn put_tenant(
             .json(serde_json::json!({ "error": e.to_string() }));
     }
     let slug = body.slug.clone().unwrap_or_else(|| body.host.clone());
-    if slug.chars().count() > 63 || !slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+    if slug.chars().count() > 63
+        || !slug
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    {
         return bad_request(format!("invalid slug \"{slug}\""));
     }
     if let Err(e) = tenant::validate_slug(&slug) {
@@ -613,7 +622,9 @@ async fn put_role(
             state.trigger.notify();
             HttpResponse::Ok().json(serde_json::json!({ "name": name, "parent_id": parent_id }))
         }
-        Err(e) => HttpResponse::UnprocessableEntity().json(serde_json::json!({ "error": e.to_string() })),
+        Err(e) => {
+            HttpResponse::UnprocessableEntity().json(serde_json::json!({ "error": e.to_string() }))
+        }
     }
 }
 
@@ -630,7 +641,12 @@ async fn delete_role(
         Err(resp) => return resp,
     };
     let (tenant_id, name) = path.into_inner();
-    match state.services.auth_store.delete_role(tenant_id, &name).await {
+    match state
+        .services
+        .auth_store
+        .delete_role(tenant_id, &name)
+        .await
+    {
         Ok(()) => {
             state.trigger.notify();
             HttpResponse::Ok().json(serde_json::json!({ "deleted": true }))
@@ -688,7 +704,9 @@ async fn put_role_map(
                 "role_id": role_id,
             }))
         }
-        Err(e) => HttpResponse::UnprocessableEntity().json(serde_json::json!({ "error": e.to_string() })),
+        Err(e) => {
+            HttpResponse::UnprocessableEntity().json(serde_json::json!({ "error": e.to_string() }))
+        }
     }
 }
 
@@ -737,7 +755,12 @@ async fn get_oidc(
         Err(resp) => return resp,
     };
     let (tenant_id, name) = path.into_inner();
-    match state.services.auth_store.oidc_config(tenant_id, &name).await {
+    match state
+        .services
+        .auth_store
+        .oidc_config(tenant_id, &name)
+        .await
+    {
         Ok(Some(row)) => HttpResponse::Ok().json(serde_json::json!({
             "id": row.id,
             "tenant_id": row.tenant_id,
@@ -781,7 +804,6 @@ struct OidcBody {
     #[serde(default)]
     session_secret_plaintext: Option<String>,
 }
-
 
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::result_large_err)]
@@ -853,7 +875,12 @@ async fn put_oidc(
     };
     let (tenant_id, name) = path.into_inner();
     let body = body.into_inner();
-    let existing = match state.services.auth_store.oidc_config(tenant_id, &name).await {
+    let existing = match state
+        .services
+        .auth_store
+        .oidc_config(tenant_id, &name)
+        .await
+    {
         Ok(row) => row,
         Err(e) => return db_err(e),
     };
@@ -943,7 +970,9 @@ async fn put_oidc(
                 "session_secret": row.session_secret,
             }))
         }
-        Err(e) => HttpResponse::UnprocessableEntity().json(serde_json::json!({ "error": e.to_string() })),
+        Err(e) => {
+            HttpResponse::UnprocessableEntity().json(serde_json::json!({ "error": e.to_string() }))
+        }
     }
 }
 
@@ -964,7 +993,13 @@ async fn list_tokens(
         Err(resp) => return resp,
     };
     let tenant_id = path.into_inner();
-    match state.services.tokens.store.list_service_tokens(tenant_id).await {
+    match state
+        .services
+        .tokens
+        .store
+        .list_service_tokens(tenant_id)
+        .await
+    {
         Ok(services) => HttpResponse::Ok().json(serde_json::json!({
             "tenant_id": tenant_id,
             "services": services,
@@ -1377,16 +1412,22 @@ fn validate_file_entry(src: &str, dest: &str) -> Result<(), String> {
         return Err(error.to_string());
     }
     if src.contains("..") {
-        return Err(format!("invalid filemap src \"{src}\": must not contain \"..\""));
+        return Err(format!(
+            "invalid filemap src \"{src}\": must not contain \"..\""
+        ));
     }
     if dest.trim().is_empty() {
         return Err("invalid filemap dest: must not be empty".to_string());
     }
     if dest.contains("..") {
-        return Err(format!("invalid filemap dest \"{dest}\": must not contain \"..\""));
+        return Err(format!(
+            "invalid filemap dest \"{dest}\": must not contain \"..\""
+        ));
     }
     if dest.starts_with('/') {
-        return Err(format!("invalid filemap dest \"{dest}\": must be a relative S3 key"));
+        return Err(format!(
+            "invalid filemap dest \"{dest}\": must be a relative S3 key"
+        ));
     }
     Ok(())
 }
@@ -1412,8 +1453,7 @@ async fn put_files(
     let mut resolved = Vec::with_capacity(files.len());
     for file in files {
         if let Err(error) = validate_file_entry(&file.src, &file.dest) {
-            return HttpResponse::UnprocessableEntity()
-                .json(serde_json::json!({ "error": error }));
+            return HttpResponse::UnprocessableEntity().json(serde_json::json!({ "error": error }));
         }
         let role_id = match resolve_role(
             &state.services.db,
@@ -1787,11 +1827,7 @@ async fn publish_ui_alias(
         .get("screen_key")
         .and_then(|v| v.as_str())
         .map(str::to_string)
-        .or_else(|| {
-            body.get("key")
-                .and_then(|v| v.as_str())
-                .map(str::to_string)
-        })
+        .or_else(|| body.get("key").and_then(|v| v.as_str()).map(str::to_string))
         .or_else(|| doc.get("id").and_then(|v| v.as_str()).map(str::to_string));
     let Some(screen_key) = screen_key else {
         return bad_request("screen_key (or doc.id) is required");
@@ -1984,20 +2020,14 @@ async fn rollback_ui_alias(
 fn register(cfg: &mut web::ServiceConfig) {
     cfg.route("/bundle/export", web::post().to(export_bundle))
         // Tenants
-        .service(
-            web::resource("/tenants")
-                .route(web::get().to(list_tenants)),
-        )
+        .service(web::resource("/tenants").route(web::get().to(list_tenants)))
         .service(
             web::resource("/tenants/{tenant_id}")
                 .route(web::get().to(get_tenant))
                 .route(web::put().to(put_tenant)),
         )
         // Roles + maps
-        .service(
-            web::resource("/tenants/{tenant_id}/roles")
-                .route(web::get().to(list_roles)),
-        )
+        .service(web::resource("/tenants/{tenant_id}/roles").route(web::get().to(list_roles)))
         .service(
             web::resource("/tenants/{tenant_id}/roles/{name}")
                 .route(web::put().to(put_role))
@@ -2015,10 +2045,7 @@ fn register(cfg: &mut web::ServiceConfig) {
                 .route(web::put().to(put_oidc)),
         )
         // Service tokens
-        .service(
-            web::resource("/tenants/{tenant_id}/tokens")
-                .route(web::get().to(list_tokens)),
-        )
+        .service(web::resource("/tenants/{tenant_id}/tokens").route(web::get().to(list_tokens)))
         .service(
             web::resource("/tenants/{tenant_id}/tokens/{service}")
                 .route(web::put().to(put_token))
@@ -2046,8 +2073,7 @@ fn register(cfg: &mut web::ServiceConfig) {
         )
         // UI documents
         .service(
-            web::resource("/tenants/{tenant_id}/ui/screens")
-                .route(web::get().to(list_ui_screens)),
+            web::resource("/tenants/{tenant_id}/ui/screens").route(web::get().to(list_ui_screens)),
         )
         .service(
             web::resource("/tenants/{tenant_id}/ui/screens/{screen_key}")
@@ -2090,7 +2116,6 @@ pub fn configure(
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2123,7 +2148,9 @@ mod tests {
 
     #[actix_web::test]
     async fn admin_routes_return_503_without_auth_state() {
-        let app = actix_web::test::init_service(App::new().configure(configure(AdminRuntime::default()))).await;
+        let app =
+            actix_web::test::init_service(App::new().configure(configure(AdminRuntime::default())))
+                .await;
         let req = actix_web::test::TestRequest::get()
             .uri("/api/admin/v1/tenants")
             .to_request();
@@ -2170,7 +2197,10 @@ mod tests {
             "screen_key": "home",
             "doc": { "id": "home", "route": "/" }
         });
-        assert_eq!(extract_doc(&body), serde_json::json!({"id": "home", "route": "/"}));
+        assert_eq!(
+            extract_doc(&body),
+            serde_json::json!({"id": "home", "route": "/"})
+        );
         let bare = serde_json::json!({"id": "home", "route": "/"});
         assert_eq!(extract_doc(&bare), bare);
     }

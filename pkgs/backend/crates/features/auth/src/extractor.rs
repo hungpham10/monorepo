@@ -2,14 +2,15 @@ use crate::error::AuthError;
 use crate::rbac::AdminRbac;
 use crate::verify::JwtVerifier;
 use actix_web::body::MessageBody;
-use actix_web::http::header::{HeaderValue, AUTHORIZATION, WWW_AUTHENTICATE};
 use actix_web::http::StatusCode;
+use actix_web::http::header::{AUTHORIZATION, HeaderValue, WWW_AUTHENTICATE};
 use actix_web::{
+    Error, FromRequest, HttpMessage, HttpRequest, HttpResponse, ResponseError,
     dev::{Payload, ServiceRequest, ServiceResponse},
-    web, Error, FromRequest, HttpMessage, HttpRequest, HttpResponse, ResponseError,
+    web,
 };
 use std::collections::BTreeSet;
-use std::future::{ready, Ready};
+use std::future::{Ready, ready};
 use std::sync::Arc;
 
 /// Everything the HTTP layer needs to authenticate one admin request.
@@ -37,10 +38,7 @@ impl AdminUser {
         if self.has(permission) {
             Ok(())
         } else {
-            Err(AuthHttpError::forbidden(format!(
-                "missing permission {permission}"
-            ))
-            .into())
+            Err(AuthHttpError::forbidden(format!("missing permission {permission}")).into())
         }
     }
 }

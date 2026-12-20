@@ -11,12 +11,12 @@ VALUES ('findaily.vn', 'findaily')
 ON CONFLICT (host, slug) DO NOTHING;
 
 -- Sitemap public cho các page investing (xem endpoint /sitemap.xml ở Astro SSR).
+-- `/gia-vang-the-gioi` và `/lai-suat` tạm gỡ cùng route (page đã xoá), bật
+-- lại khi có page.
 INSERT INTO sys_sitemap (tenant_id, loc, freq, priority, hidden)
 VALUES
   (4, '/', 'daily', 1.0, FALSE),
-  (4, '/gia-vang', 'hourly', 0.9, FALSE),
-  (4, '/gia-vang-the-gioi', 'hourly', 0.8, FALSE),
-  (4, '/lai-suat', 'daily', 0.7, FALSE)
+  (4, '/gia-vang', 'hourly', 0.9, FALSE)
 ON CONFLICT (tenant_id, loc) DO NOTHING;
 
 
@@ -193,8 +193,9 @@ ON CONFLICT (id) DO NOTHING;
 SELECT setval(pg_get_serial_sequence('sys_api_map', 'id'), COALESCE(MAX(id), 1)) FROM sys_api_map;
 
 -- Render screen cho /gia-vang-the-gioi qua GraphQL render surface
--- (screenByPath/screen). Section GoldCandleChart đã đăng ký ở cả hai
--- registry (bundle/src/ui/registry.rs + frontend sites/render/registry.ts).
+-- (screenByPath/screen). Route tạm gỡ (page đã xoá) nhưng giữ screen +
+-- section để bật lại; GoldCandleChart đã đăng ký ở cả hai registry
+-- (bundle/src/ui/registry.rs + frontend sites/render/registry.ts).
 INSERT INTO sys_ui_screen (tenant_id, screen_key, route, doc, data_version, active)
 VALUES (
   4,

@@ -15,11 +15,11 @@ impl AdminConfig {
     pub fn from_env() -> Result<Self> {
         let database_url = env::var("DATABASE_URL")
             .or_else(|_| env::var("DB_DSN"))
-            .map_err(|_| crate::AdminError::Tenant(
-                tenant::TenantError::InvalidArgument(
+            .map_err(|_| {
+                crate::AdminError::Tenant(tenant::TenantError::InvalidArgument(
                     "DATABASE_URL or DB_DSN must be set".into(),
-                ),
-            ))?;
+                ))
+            })?;
 
         let master_key = env::var("MASTER_KEY").map_err(|_| {
             crate::AdminError::Tenant(tenant::TenantError::InvalidArgument(

@@ -1,33 +1,34 @@
 //! Composition root for the admin API (Track A foundation + Track B routes).
 //!
-//! `AdminServices` wires `TenantStore`, `TokenServices` and `AuthServices`
-//! together. Track B adds the authenticated admin routes on their own Unix
-//! socket (`routes.rs`) and the bundle exporter trigger they share.
+//! `AdminServices` wires `TenantStore`, `TokenServices`, `AuthServices`, and
+//! the dynamic API/table/content registries together. Track B adds the
+//! authenticated admin routes on their own Unix socket (`routes.rs`) and the
+//! bundle exporter trigger they share.
 
-pub mod admin;
-pub mod config;
-pub mod entity;
-pub mod jq;
-pub mod sys_registry;
-pub mod routes;
-pub mod ui;
+mod admin;
+mod config;
+mod content;
+mod entity;
+mod routes;
+mod ui;
 
 use std::sync::Arc;
 
-use auth::{AuthError, AuthServices, AuthState, AdminOidcConfig, AdminRbac, JwksCache, JwtVerifier};
+use auth::{
+    AdminOidcConfig, AdminRbac, AuthError, AuthServices, AuthState, JwksCache, JwtVerifier,
+};
 use crypto::MasterKey;
 use sea_orm::DatabaseConnection;
 use tenant::{TenantError, TenantStore};
 use token::{TokenError, TokenServices, TokenStore};
 
+pub use admin::configure;
 pub use config::AdminConfig;
-pub use routes::AdminRuntime;
-pub use sys_registry::SysRegistryService;
+pub use content::ContentService;
+pub use routes::{AdminRuntime, configure as configure_routes};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AdminError {
-    #[error("sys registry: {0}")]
-    SysRegistry(#[from] sys_registry::SysError),
     #[error("tenant: {0}")]
     Tenant(#[from] TenantError),
     #[error("token: {0}")]
@@ -47,10 +48,14 @@ pub struct AdminServices {
     pub tokens: TokenServices,
     pub auth: AuthServices,
     pub db: DatabaseConnection,
-    pub auth_store: Arc<auth::store::AuthStore>,
+    pub auth_store: Arc<auth::AuthStore>,
     pub master_key: MasterKey,
-    /// API/table/article registry port từ algorithm (`sys_api_map`, `sys_table_map`, `sys_database_map`, `sys_articlemap`).
-    pub sys_registry: Arc<SysRegistryService>,
+    /// `sys_api_map`: HTTP API schemas + jq parser execution.
+    pub api: Arc<dynapi::DynApiService>,
+    /// `sys_table_map` / `sys_database_map`: dynamic RDBMS schemas.
+    pub tables: Arc<dyntables::DynTableService>,
+    /// `sys_articlemap` / `sys_sitemap` content registry.
+    pub content: Arc<ContentService>,
     pub jwks_cache_ttl_secs: u64,
     pub clock_skew_secs: u64,
 }
@@ -70,10 +75,15 @@ impl AdminServices {
             master_key.clone(),
             config.service_token_cache_ttl_secs,
         ));
-        let sys_registry = Arc::new(SysRegistryService::new(db.clone(), token_store.clone()));
+        let api = Arc::new(dynapi::DynApiService::new(db.clone()));
+        let tables = Arc::new(dyntables::DynTableService::new(
+            db.clone(),
+            token_store.clone(),
+        ));
+        let content = Arc::new(ContentService::new(db.clone()));
         let tokens = TokenServices::new(token_store);
 
-        let auth_store = Arc::new(auth::store::AuthStore::new(db.clone()));
+        let auth_store = Arc::new(auth::AuthStore::new(db.clone()));
         let auth = AuthServices::new(auth_store.clone());
 
         Ok(Self {
@@ -83,7 +93,9 @@ impl AdminServices {
             db,
             auth_store,
             master_key,
-            sys_registry,
+            api,
+            tables,
+            content,
             jwks_cache_ttl_secs: config.jwks_cache_ttl_secs,
             clock_skew_secs: config.clock_skew_secs,
         })
@@ -93,14 +105,8 @@ impl AdminServices {
     pub async fn auth_state(&self) -> auth::Result<AuthState> {
         let config = Arc::new(AdminOidcConfig::load(&self.auth_store).await?);
         let jwks = Arc::new(JwksCache::new(self.jwks_cache_ttl_secs));
-        let verifier = Arc::new(JwtVerifier::new(
-            jwks,
-            config,
-            self.clock_skew_secs,
-        ));
-        let rbac = Arc::new(
-            AdminRbac::load(&self.auth_store, auth::PLATFORM_TENANT_ID).await?,
-        );
+        let verifier = Arc::new(JwtVerifier::new(jwks, config, self.clock_skew_secs));
+        let rbac = Arc::new(AdminRbac::load(&self.auth_store, auth::PLATFORM_TENANT_ID).await?);
         Ok(AuthState { verifier, rbac })
     }
 }

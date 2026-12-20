@@ -29,15 +29,30 @@ type Ctrl = Arc<dyn library_restapi::Handler>;
 struct FnHandler<F>(F);
 impl<F> library_restapi::Handler for FnHandler<F>
 where
-    F: Fn(&AppState, Box<dyn Input>) -> Pin<Box<dyn Future<Output = Result<Box<dyn Output>, ApiError>> + Send>> + Send + Sync,
+    F: Fn(
+            &AppState,
+            Box<dyn Input>,
+        ) -> Pin<Box<dyn Future<Output = Result<Box<dyn Output>, ApiError>> + Send>>
+        + Send
+        + Sync,
 {
-    fn handle(&self, state: &AppState, input: Box<dyn Input>) -> Pin<Box<dyn Future<Output = Result<Box<dyn Output>, ApiError>> + Send + '_>> {
+    fn handle(
+        &self,
+        state: &AppState,
+        input: Box<dyn Input>,
+    ) -> Pin<Box<dyn Future<Output = Result<Box<dyn Output>, ApiError>> + Send + '_>> {
         (self.0)(state, input)
     }
 }
 fn make_ctrl<F>(f: F) -> Ctrl
 where
-    F: Fn(&AppState, Box<dyn Input>) -> Pin<Box<dyn Future<Output = Result<Box<dyn Output>, ApiError>> + Send>> + Send + Sync + 'static,
+    F: Fn(
+            &AppState,
+            Box<dyn Input>,
+        ) -> Pin<Box<dyn Future<Output = Result<Box<dyn Output>, ApiError>> + Send>>
+        + Send
+        + Sync
+        + 'static,
 {
     Arc::new(FnHandler(f))
 }
@@ -408,9 +423,8 @@ fn shared_predicate_case(n: usize) -> (Vec<Gate>, Ctrl) {
 
     let gates = (0..n)
         .map(|i| {
-            let distinct = Gate::test(move |_, input: &BenchUser| {
-                Ok(i == n - 1 && input.flags & 1 != 0)
-            });
+            let distinct =
+                Gate::test(move |_, input: &BenchUser| Ok(i == n - 1 && input.flags & 1 != 0));
             Gate::all(vec![shared.clone(), distinct])
         })
         .collect();
@@ -427,9 +441,15 @@ fn shared_predicate_case(n: usize) -> (Vec<Gate>, Ctrl) {
         }
         Box::pin(async move {
             if matched {
-                Ok(Box::new(AdminResponse { id: 1, role: "admin".into() }) as Box<dyn Output>)
+                Ok(Box::new(AdminResponse {
+                    id: 1,
+                    role: "admin".into(),
+                }) as Box<dyn Output>)
             } else {
-                Ok(Box::new(UserResponse { id: 2, name: "user".into() }) as Box<dyn Output>)
+                Ok(Box::new(UserResponse {
+                    id: 2,
+                    name: "user".into(),
+                }) as Box<dyn Output>)
             }
         })
     });
@@ -450,12 +470,9 @@ fn shared_predicate_gate(bencher: divan::Bencher, n: usize) {
             // One memo shared across branches, matching `Module::configure`.
             let mut memo = library_restapi::GateMemo::default();
             for gate in &gates {
-                let matched = ready(gate.eval_with(
-                    &mut memo,
-                    divan::black_box(&state),
-                    input.as_ref(),
-                ))
-                .expect("eval");
+                let matched =
+                    ready(gate.eval_with(&mut memo, divan::black_box(&state), input.as_ref()))
+                        .expect("eval");
                 if matched {
                     break;
                 }
@@ -546,7 +563,8 @@ fn validation_fail(bencher: divan::Bencher) {
         "email": "nope",
         "tenant": 1,
         "flags": 0,
-    })).expect("serialize");
+    }))
+    .expect("serialize");
     bencher.bench(|| {
         let input = parse_data("BenchUser", &body).expect("parse_data");
         divan::black_box(input.check().is_err());
@@ -585,8 +603,12 @@ struct OtherInput {
 
 #[library_typetag::register]
 impl Input for OtherInput {
-    fn check(&self) -> Result<(), Vec<library_restapi::FieldError>> { Ok(()) }
-    fn as_any(&self) -> &dyn std::any::Any { self }
+    fn check(&self) -> Result<(), Vec<library_restapi::FieldError>> {
+        Ok(())
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
 }
 
 #[divan::bench]

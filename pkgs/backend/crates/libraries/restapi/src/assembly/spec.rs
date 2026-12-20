@@ -186,7 +186,11 @@ systems:
         let yaml = "version: 1\nsystems:\n  s:\n    typo_field: x\n    modules: []\n";
         let err = parse(yaml).unwrap_err();
         assert_eq!(err.field, "yaml");
-        assert!(err.message.contains("typo_field"), "message: {}", err.message);
+        assert!(
+            err.message.contains("typo_field"),
+            "message: {}",
+            err.message
+        );
     }
 
     #[test]

@@ -218,9 +218,7 @@ async fn query_rows<C: ConnectionTrait>(
 }
 
 fn env_nonempty(key: &str) -> Option<String> {
-    std::env::var(key)
-        .ok()
-        .filter(|v| !v.trim().is_empty())
+    std::env::var(key).ok().filter(|v| !v.trim().is_empty())
 }
 
 fn database_url_from_env() -> Result<String> {
@@ -278,10 +276,9 @@ async fn load_secret_ref<C: ConnectionTrait>(
         vec![Value::from(secret_id)],
     )
     .await?;
-    let row = rows
-        .into_iter()
-        .next()
-        .ok_or_else(|| GenerateError::Invalid(format!("{label}: sys_token_map id {secret_id} not found")))?;
+    let row = rows.into_iter().next().ok_or_else(|| {
+        GenerateError::Invalid(format!("{label}: sys_token_map id {secret_id} not found"))
+    })?;
     let row_tenant: i64 = row
         .try_get("", "tenant_id")
         .map_err(|e| GenerateError::Load(e.to_string()))?;
@@ -301,10 +298,7 @@ async fn load_secret_ref<C: ConnectionTrait>(
     // TokenStore writes AAD `<tenant_id>:<service>`; the opsense CLI / dev
     // seed blobs use an empty AAD. `open` also accepts the raw no-version
     // layout, and the GCM tag decides which combination is valid.
-    let aads = [
-        format!("{tenant_id}:{service}").into_bytes(),
-        Vec::new(),
-    ];
+    let aads = [format!("{tenant_id}:{service}").into_bytes(), Vec::new()];
     for aad in &aads {
         if let Ok(plaintext) = open(master_key, aad, &blob) {
             return Ok(Some(PlainSecret::new(plaintext)));
@@ -348,25 +342,45 @@ async fn load_tenant_oidc<C: ConnectionTrait>(
     } else {
         // Prefer the conventional `default` provider, else the first name.
         rows.iter()
-            .find(|r| r.try_get::<String>("", "name").map(|n| n == "default").unwrap_or(false))
+            .find(|r| {
+                r.try_get::<String>("", "name")
+                    .map(|n| n == "default")
+                    .unwrap_or(false)
+            })
             .or_else(|| rows.first())
     };
 
     if let Some(row) = chosen {
-        let name: String = row.try_get("", "name").map_err(|e| GenerateError::Load(e.to_string()))?;
-        let issuer: Option<String> = row.try_get("", "oidc_issuer").map_err(|e| GenerateError::Load(e.to_string()))?;
-        let jwks_url: Option<String> = row.try_get("", "oidc_jwks_url").map_err(|e| GenerateError::Load(e.to_string()))?;
-        let client_id: Option<String> = row.try_get("", "oidc_client_id").map_err(|e| GenerateError::Load(e.to_string()))?;
+        let name: String = row
+            .try_get("", "name")
+            .map_err(|e| GenerateError::Load(e.to_string()))?;
+        let issuer: Option<String> = row
+            .try_get("", "oidc_issuer")
+            .map_err(|e| GenerateError::Load(e.to_string()))?;
+        let jwks_url: Option<String> = row
+            .try_get("", "oidc_jwks_url")
+            .map_err(|e| GenerateError::Load(e.to_string()))?;
+        let client_id: Option<String> = row
+            .try_get("", "oidc_client_id")
+            .map_err(|e| GenerateError::Load(e.to_string()))?;
         let (Some(issuer), Some(jwks_url), Some(client_id)) = (issuer, jwks_url, client_id) else {
             return Err(GenerateError::Invalid(format!(
                 "tenant {} sys_oidc[{name}] is missing issuer/jwks_url/client_id",
                 tenant.tenant_id
             )));
         };
-        let expected_alg: Option<String> = row.try_get("", "oidc_expected_alg").map_err(|e| GenerateError::Load(e.to_string()))?;
-        let jwt_mode: Option<String> = row.try_get("", "jwt_mode").map_err(|e| GenerateError::Load(e.to_string()))?;
-        let client_secret_id: Option<i64> = row.try_get("", "oidc_client_secret").map_err(|e| GenerateError::Load(e.to_string()))?;
-        let session_secret_id: Option<i64> = row.try_get("", "session_secret").map_err(|e| GenerateError::Load(e.to_string()))?;
+        let expected_alg: Option<String> = row
+            .try_get("", "oidc_expected_alg")
+            .map_err(|e| GenerateError::Load(e.to_string()))?;
+        let jwt_mode: Option<String> = row
+            .try_get("", "jwt_mode")
+            .map_err(|e| GenerateError::Load(e.to_string()))?;
+        let client_secret_id: Option<i64> = row
+            .try_get("", "oidc_client_secret")
+            .map_err(|e| GenerateError::Load(e.to_string()))?;
+        let session_secret_id: Option<i64> = row
+            .try_get("", "session_secret")
+            .map_err(|e| GenerateError::Load(e.to_string()))?;
 
         let client_secret = load_secret_ref(
             conn,
@@ -458,8 +472,12 @@ async fn load_source_in<C: ConnectionTrait>(
     .await?;
     let mut host_slugs: HashMap<String, Vec<String>> = HashMap::new();
     for row in slug_rows {
-        let host: String = row.try_get("", "host").map_err(|e| GenerateError::Load(e.to_string()))?;
-        let slug: String = row.try_get("", "slug").map_err(|e| GenerateError::Load(e.to_string()))?;
+        let host: String = row
+            .try_get("", "host")
+            .map_err(|e| GenerateError::Load(e.to_string()))?;
+        let slug: String = row
+            .try_get("", "slug")
+            .map_err(|e| GenerateError::Load(e.to_string()))?;
         host_slugs.entry(host).or_default().push(slug);
     }
 
@@ -475,10 +493,18 @@ async fn load_source_in<C: ConnectionTrait>(
 
     let mut tenants = Vec::with_capacity(tenant_rows.len());
     for row in tenant_rows {
-        let host: String = row.try_get("", "host").map_err(|e| GenerateError::Load(e.to_string()))?;
-        let tenant_id: i64 = row.try_get("", "id").map_err(|e| GenerateError::Load(e.to_string()))?;
-        let brand: String = row.try_get("", "brand").map_err(|e| GenerateError::Load(e.to_string()))?;
-        let theme_text: String = row.try_get("", "theme").map_err(|e| GenerateError::Load(e.to_string()))?;
+        let host: String = row
+            .try_get("", "host")
+            .map_err(|e| GenerateError::Load(e.to_string()))?;
+        let tenant_id: i64 = row
+            .try_get("", "id")
+            .map_err(|e| GenerateError::Load(e.to_string()))?;
+        let brand: String = row
+            .try_get("", "brand")
+            .map_err(|e| GenerateError::Load(e.to_string()))?;
+        let theme_text: String = row
+            .try_get("", "theme")
+            .map_err(|e| GenerateError::Load(e.to_string()))?;
         let theme: serde_json::Value = serde_json::from_str(&theme_text)
             .map_err(|e| GenerateError::Invalid(format!("tenant {tenant_id} theme JSON: {e}")))?;
 
@@ -496,13 +522,27 @@ async fn load_source_in<C: ConnectionTrait>(
             tenant_id,
             brand,
             theme,
-            jwt_mode: row.try_get("", "jwt_mode").map_err(|e| GenerateError::Load(e.to_string()))?,
-            oidc_jwks_url: row.try_get("", "oidc_jwks_url").map_err(|e| GenerateError::Load(e.to_string()))?,
-            oidc_issuer: row.try_get("", "oidc_issuer").map_err(|e| GenerateError::Load(e.to_string()))?,
-            oidc_client_id: row.try_get("", "oidc_client_id").map_err(|e| GenerateError::Load(e.to_string()))?,
-            oidc_client_secret: row.try_get("", "oidc_client_secret").map_err(|e| GenerateError::Load(e.to_string()))?,
-            oidc_expected_alg: row.try_get("", "oidc_expected_alg").map_err(|e| GenerateError::Load(e.to_string()))?,
-            session_secret: row.try_get("", "session_secret").map_err(|e| GenerateError::Load(e.to_string()))?,
+            jwt_mode: row
+                .try_get("", "jwt_mode")
+                .map_err(|e| GenerateError::Load(e.to_string()))?,
+            oidc_jwks_url: row
+                .try_get("", "oidc_jwks_url")
+                .map_err(|e| GenerateError::Load(e.to_string()))?,
+            oidc_issuer: row
+                .try_get("", "oidc_issuer")
+                .map_err(|e| GenerateError::Load(e.to_string()))?,
+            oidc_client_id: row
+                .try_get("", "oidc_client_id")
+                .map_err(|e| GenerateError::Load(e.to_string()))?,
+            oidc_client_secret: row
+                .try_get("", "oidc_client_secret")
+                .map_err(|e| GenerateError::Load(e.to_string()))?,
+            oidc_expected_alg: row
+                .try_get("", "oidc_expected_alg")
+                .map_err(|e| GenerateError::Load(e.to_string()))?,
+            session_secret: row
+                .try_get("", "session_secret")
+                .map_err(|e| GenerateError::Load(e.to_string()))?,
         };
 
         let role_rows = query_rows(
@@ -514,10 +554,18 @@ async fn load_source_in<C: ConnectionTrait>(
         .await?;
         let mut roles = Vec::with_capacity(role_rows.len());
         for r in role_rows {
-            let id: i64 = r.try_get("", "id").map_err(|e| GenerateError::Load(e.to_string()))?;
-            let name: String = r.try_get("", "name").map_err(|e| GenerateError::Load(e.to_string()))?;
-            let parent_id: Option<i64> = r.try_get("", "parent_id").map_err(|e| GenerateError::Load(e.to_string()))?;
-            let perms_text: String = r.try_get("", "permissions").map_err(|e| GenerateError::Load(e.to_string()))?;
+            let id: i64 = r
+                .try_get("", "id")
+                .map_err(|e| GenerateError::Load(e.to_string()))?;
+            let name: String = r
+                .try_get("", "name")
+                .map_err(|e| GenerateError::Load(e.to_string()))?;
+            let parent_id: Option<i64> = r
+                .try_get("", "parent_id")
+                .map_err(|e| GenerateError::Load(e.to_string()))?;
+            let perms_text: String = r
+                .try_get("", "permissions")
+                .map_err(|e| GenerateError::Load(e.to_string()))?;
             roles.push(LoadedRole {
                 id,
                 name,
@@ -536,9 +584,15 @@ async fn load_source_in<C: ConnectionTrait>(
         let mut role_maps = Vec::with_capacity(map_rows.len());
         for r in map_rows {
             role_maps.push(LoadedRoleMap {
-                oidc_claim: r.try_get("", "oidc_claim").map_err(|e| GenerateError::Load(e.to_string()))?,
-                claim_value: r.try_get("", "claim_value").map_err(|e| GenerateError::Load(e.to_string()))?,
-                role_id: r.try_get("", "role_id").map_err(|e| GenerateError::Load(e.to_string()))?,
+                oidc_claim: r
+                    .try_get("", "oidc_claim")
+                    .map_err(|e| GenerateError::Load(e.to_string()))?,
+                claim_value: r
+                    .try_get("", "claim_value")
+                    .map_err(|e| GenerateError::Load(e.to_string()))?,
+                role_id: r
+                    .try_get("", "role_id")
+                    .map_err(|e| GenerateError::Load(e.to_string()))?,
             });
         }
 
@@ -553,11 +607,21 @@ async fn load_source_in<C: ConnectionTrait>(
         .await?;
         let mut sitemap = Vec::with_capacity(sitemap_rows.len());
         for r in sitemap_rows {
-            let loc: String = r.try_get("", "loc").map_err(|e| GenerateError::Load(e.to_string()))?;
-            let freq: String = r.try_get("", "freq").map_err(|e| GenerateError::Load(e.to_string()))?;
-            let priority: f64 = r.try_get("", "priority").map_err(|e| GenerateError::Load(e.to_string()))?;
-            let hidden: bool = r.try_get("", "hidden").map_err(|e| GenerateError::Load(e.to_string()))?;
-            let required_role_id: Option<i64> = r.try_get("", "required_role_id").map_err(|e| GenerateError::Load(e.to_string()))?;
+            let loc: String = r
+                .try_get("", "loc")
+                .map_err(|e| GenerateError::Load(e.to_string()))?;
+            let freq: String = r
+                .try_get("", "freq")
+                .map_err(|e| GenerateError::Load(e.to_string()))?;
+            let priority: f64 = r
+                .try_get("", "priority")
+                .map_err(|e| GenerateError::Load(e.to_string()))?;
+            let hidden: bool = r
+                .try_get("", "hidden")
+                .map_err(|e| GenerateError::Load(e.to_string()))?;
+            let required_role_id: Option<i64> = r
+                .try_get("", "required_role_id")
+                .map_err(|e| GenerateError::Load(e.to_string()))?;
             let required_role = match required_role_id {
                 Some(role_id) => Some(
                     roles
@@ -590,9 +654,15 @@ async fn load_source_in<C: ConnectionTrait>(
         .await?;
         let mut files = Vec::with_capacity(file_rows.len());
         for r in file_rows {
-            let src: String = r.try_get("", "src").map_err(|e| GenerateError::Load(e.to_string()))?;
-            let dest: String = r.try_get("", "dest").map_err(|e| GenerateError::Load(e.to_string()))?;
-            let required_role_id: Option<i64> = r.try_get("", "required_role_id").map_err(|e| GenerateError::Load(e.to_string()))?;
+            let src: String = r
+                .try_get("", "src")
+                .map_err(|e| GenerateError::Load(e.to_string()))?;
+            let dest: String = r
+                .try_get("", "dest")
+                .map_err(|e| GenerateError::Load(e.to_string()))?;
+            let required_role_id: Option<i64> = r
+                .try_get("", "required_role_id")
+                .map_err(|e| GenerateError::Load(e.to_string()))?;
             let required_role = match required_role_id {
                 Some(role_id) => Some(
                     roles
@@ -623,11 +693,18 @@ async fn load_source_in<C: ConnectionTrait>(
         .await?;
         let mut ui_screens = Vec::with_capacity(ui_rows.len());
         for r in ui_rows {
-            let screen_key: String = r.try_get("", "screen_key").map_err(|e| GenerateError::Load(e.to_string()))?;
-            let route: String = r.try_get("", "route").map_err(|e| GenerateError::Load(e.to_string()))?;
-            let doc_text: String = r.try_get("", "doc").map_err(|e| GenerateError::Load(e.to_string()))?;
-            let doc: serde_json::Value = serde_json::from_str(&doc_text)
-                .map_err(|e| GenerateError::Invalid(format!("tenant {tenant_id} ui[{screen_key}] doc JSON: {e}")))?;
+            let screen_key: String = r
+                .try_get("", "screen_key")
+                .map_err(|e| GenerateError::Load(e.to_string()))?;
+            let route: String = r
+                .try_get("", "route")
+                .map_err(|e| GenerateError::Load(e.to_string()))?;
+            let doc_text: String = r
+                .try_get("", "doc")
+                .map_err(|e| GenerateError::Load(e.to_string()))?;
+            let doc: serde_json::Value = serde_json::from_str(&doc_text).map_err(|e| {
+                GenerateError::Invalid(format!("tenant {tenant_id} ui[{screen_key}] doc JSON: {e}"))
+            })?;
             ui_screens.push(LoadedUiScreen {
                 screen_key,
                 route,
@@ -695,7 +772,10 @@ pub async fn load_bundle_source(
     source
 }
 
-fn compute_role_closure(roles: &[LoadedRole], tenant_id: i64) -> Result<BTreeMap<String, Vec<String>>> {
+fn compute_role_closure(
+    roles: &[LoadedRole],
+    tenant_id: i64,
+) -> Result<BTreeMap<String, Vec<String>>> {
     let mut by_id: HashMap<i64, &LoadedRole> = HashMap::new();
     let mut seen_names = HashSet::new();
     for role in roles {
@@ -812,8 +892,9 @@ fn assemble_with(
     let mut slug_owner: HashMap<String, i64> = HashMap::new();
 
     for loaded in &source.tenants {
-        tenant::validate_slug(&loaded.slug)
-            .map_err(|e| GenerateError::Invalid(format!("tenant {} slug: {e}", loaded.tenant_id)))?;
+        tenant::validate_slug(&loaded.slug).map_err(|e| {
+            GenerateError::Invalid(format!("tenant {} slug: {e}", loaded.tenant_id))
+        })?;
         if let Some(prev_id) = slug_owner.insert(loaded.slug.clone(), loaded.tenant_id)
             && prev_id != loaded.tenant_id
         {
@@ -947,12 +1028,13 @@ fn assemble_with(
         } else {
             let mut screens = BTreeMap::new();
             for row in &loaded.ui_screens {
-                let screen: bundle::Screen = serde_json::from_value(row.doc.clone()).map_err(|e| {
-                    GenerateError::Invalid(format!(
-                        "tenant {} ui screen \"{}\" doc: {e}",
-                        loaded.tenant_id, row.screen_key
-                    ))
-                })?;
+                let screen: bundle::Screen =
+                    serde_json::from_value(row.doc.clone()).map_err(|e| {
+                        GenerateError::Invalid(format!(
+                            "tenant {} ui screen \"{}\" doc: {e}",
+                            loaded.tenant_id, row.screen_key
+                        ))
+                    })?;
                 if screen.id != row.screen_key {
                     return Err(GenerateError::Invalid(format!(
                         "tenant {} ui screen_key \"{}\" != doc.id \"{}\"",
@@ -1174,8 +1256,8 @@ fn backup_existing(path: &Path) -> Result<()> {
 
 /// Write `bundle` to `path` atomically without creating backups.
 pub async fn write_bundle(bundle: &Bundle, path: &Path) -> Result<()> {
-    let json = serde_json::to_vec_pretty(bundle)
-        .map_err(|e| GenerateError::Serialize(e.to_string()))?;
+    let json =
+        serde_json::to_vec_pretty(bundle).map_err(|e| GenerateError::Serialize(e.to_string()))?;
     atomic_write(path, &json)
 }
 
@@ -1186,8 +1268,8 @@ pub async fn write_bundle_with_retention(
     path: &Path,
     retention: usize,
 ) -> Result<()> {
-    let json = serde_json::to_vec_pretty(bundle)
-        .map_err(|e| GenerateError::Serialize(e.to_string()))?;
+    let json =
+        serde_json::to_vec_pretty(bundle).map_err(|e| GenerateError::Serialize(e.to_string()))?;
     backup_existing(path)?;
     atomic_write(path, &json)?;
     prune_backups(path, retention)
@@ -1306,9 +1388,8 @@ pub fn spawn_export_loops(
 
         let mut pending_until: Option<tokio::time::Instant> = None;
         loop {
-            let deadline = pending_until.unwrap_or_else(|| {
-                tokio::time::Instant::now() + Duration::from_secs(24 * 60 * 60)
-            });
+            let deadline = pending_until
+                .unwrap_or_else(|| tokio::time::Instant::now() + Duration::from_secs(24 * 60 * 60));
             tokio::select! {
                 msg = rx.recv() => {
                     if msg.is_none() {
@@ -1391,8 +1472,7 @@ pub async fn ensure_bundle(path: &Path) -> Result<BundleState> {
     let mut last_err = None;
     for attempt in 1..=attempts {
         let result: Result<()> = async {
-            let master_key =
-                MasterKey::from_env().map_err(|_| GenerateError::MissingMasterKey)?;
+            let master_key = MasterKey::from_env().map_err(|_| GenerateError::MissingMasterKey)?;
             let db = connect(&database_url)
                 .await
                 .map_err(|e| GenerateError::Connect(e.to_string()))?;
@@ -1418,8 +1498,8 @@ pub async fn ensure_bundle(path: &Path) -> Result<BundleState> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
     use super::*;
+    use std::collections::BTreeSet;
 
     fn key() -> MasterKey {
         MasterKey::parse("0123456789abcdef0123456789abcdef").unwrap()
@@ -1490,17 +1570,28 @@ mod tests {
         assert_eq!(t.rules.len(), 1);
         assert_eq!(t.rules[0].prefix, "/blog");
         assert_eq!(t.rules[0].required_roles, vec!["viewer"]);
-        assert!(t.sitemap.as_ref().unwrap().entries.iter().any(|e| e.loc == "/"));
-        assert!(!t.sitemap.as_ref().unwrap().entries.iter().any(|e| e.loc == "/blog"));
+        assert!(
+            t.sitemap
+                .as_ref()
+                .unwrap()
+                .entries
+                .iter()
+                .any(|e| e.loc == "/")
+        );
+        assert!(
+            !t.sitemap
+                .as_ref()
+                .unwrap()
+                .entries
+                .iter()
+                .any(|e| e.loc == "/blog")
+        );
     }
 
     #[test]
     fn role_cycle_and_depth_are_rejected() {
         let mut t = tenant(2, "localhost", "petverse");
-        t.roles = vec![
-            role(1, "a", Some(2), &[]),
-            role(2, "b", Some(1), &[]),
-        ];
+        t.roles = vec![role(1, "a", Some(2), &[]), role(2, "b", Some(1), &[])];
         t.role_maps.clear();
         let err = assemble_bundle_at(&BundleSource::new(vec![t]), None, None, 1, "t0").unwrap_err();
         assert!(err.to_string().contains("cycle"), "{err}");
@@ -1556,12 +1647,7 @@ mod tests {
         let oidc = first.tenants["petverse"].oidc.as_ref().unwrap();
         let client = oidc.secrets.client_secret.as_ref().unwrap();
         let v = serde_json::to_value(client).unwrap();
-        let pt = open_bundle(
-            &key(),
-            b"2:oidc:default:client_secret",
-            &v,
-        )
-        .unwrap();
+        let pt = open_bundle(&key(), b"2:oidc:default:client_secret", &v).unwrap();
         assert_eq!(pt, b"client-secret-value");
         let session = oidc.secrets.session_secret.as_ref().unwrap();
         let pt = open_bundle(
@@ -1595,11 +1681,39 @@ mod tests {
             client_secret: Some(PlainSecret::from("old")),
             session_secret: None,
         });
-        let first = assemble_bundle_at(&BundleSource::new(vec![t.clone()]), Some(&key()), None, 1, "t0").unwrap();
+        let first = assemble_bundle_at(
+            &BundleSource::new(vec![t.clone()]),
+            Some(&key()),
+            None,
+            1,
+            "t0",
+        )
+        .unwrap();
         t.oidc.as_mut().unwrap().client_secret = Some(PlainSecret::from("new"));
-        let second = assemble_bundle_at(&BundleSource::new(vec![t]), Some(&key()), Some(&first), 2, "t1").unwrap();
-        let old = first.tenants["petverse"].oidc.as_ref().unwrap().secrets.client_secret.clone().unwrap();
-        let new = second.tenants["petverse"].oidc.as_ref().unwrap().secrets.client_secret.clone().unwrap();
+        let second = assemble_bundle_at(
+            &BundleSource::new(vec![t]),
+            Some(&key()),
+            Some(&first),
+            2,
+            "t1",
+        )
+        .unwrap();
+        let old = first.tenants["petverse"]
+            .oidc
+            .as_ref()
+            .unwrap()
+            .secrets
+            .client_secret
+            .clone()
+            .unwrap();
+        let new = second.tenants["petverse"]
+            .oidc
+            .as_ref()
+            .unwrap()
+            .secrets
+            .client_secret
+            .clone()
+            .unwrap();
         assert_ne!(old, new);
     }
 
@@ -1711,7 +1825,9 @@ mod tests {
                 "t",
             )
             .unwrap();
-            write_bundle_with_retention(&bundle, &path, 2).await.unwrap();
+            write_bundle_with_retention(&bundle, &path, 2)
+                .await
+                .unwrap();
         }
         // Keep 2 newest backups: v3 and v4 (v5 is current).
         let mut names: Vec<String> = std::fs::read_dir(&dir)

@@ -92,16 +92,17 @@ pub async fn run(
             eprintln!("backend: bundle reused ({})", cfg.bundle_file);
         }
         Ok(data::bundle_generate::BundleState::Generated) => {
-            eprintln!("backend: bundle generated from database ({})", cfg.bundle_file);
+            eprintln!(
+                "backend: bundle generated from database ({})",
+                cfg.bundle_file
+            );
         }
         Err(e) => {
             // Warm-start degraded mode (`docs/06 §8`): when the bundle is
             // missing/invalid and the exporter cannot rebuild it, keep the
             // public listener up (`/healthz` 200) and answer API requests with
             // 503 + `Retry-After` instead of crashing the process.
-            eprintln!(
-                "backend: bundle unavailable ({e}); starting in degraded mode (API 503)"
-            );
+            eprintln!("backend: bundle unavailable ({e}); starting in degraded mode (API 503)");
         }
     }
 
@@ -133,28 +134,26 @@ pub async fn run(
     // một trong hai thì không mount route nào (không crash listener).
     let investing_svc: Option<Arc<investing::InvestingService>> =
         match (std::env::var("DATABASE_URL"), crypto::MasterKey::from_env()) {
-            (Ok(url), Ok(master_key)) => {
-                match sea_orm::Database::connect(&url).await {
-                    Ok(db) => {
-                        let token_store = Arc::new(token::TokenStore::new(db.clone(), master_key, 300));
-                        let registry = Arc::new(admin::SysRegistryService::new(db.clone(), token_store.clone()));
-                        match investing::InvestingService::new(db, registry, token_store) {
-                            Ok(svc) => {
-                                eprintln!("investing: /api/<slug>/v1/investing enabled");
-                                Some(Arc::new(svc))
-                            }
-                            Err(e) => {
-                                eprintln!("investing: init failed ({e}); routes disabled");
-                                None
-                            }
+            (Ok(url), Ok(master_key)) => match sea_orm::Database::connect(&url).await {
+                Ok(db) => {
+                    let token_store = Arc::new(token::TokenStore::new(db.clone(), master_key, 300));
+                    let registry = Arc::new(dynapi::DynApiService::new(db.clone()));
+                    match investing::InvestingService::new(db, registry, token_store) {
+                        Ok(svc) => {
+                            eprintln!("investing: /api/<slug>/v1|v2/investing enabled");
+                            Some(Arc::new(svc))
+                        }
+                        Err(e) => {
+                            eprintln!("investing: init failed ({e}); routes disabled");
+                            None
                         }
                     }
-                    Err(e) => {
-                        eprintln!("investing: DB connect failed ({e}); routes disabled");
-                        None
-                    }
                 }
-            }
+                Err(e) => {
+                    eprintln!("investing: DB connect failed ({e}); routes disabled");
+                    None
+                }
+            },
             _ => None,
         };
 
@@ -177,7 +176,7 @@ pub async fn run(
     // Admin tenant lookup endpoints (/api/admin/v1/tenant/{host}/id and
     // /auth-config) used by nginx to resolve hosts. Registered globally so
     // they exist regardless of which tenants are in the bundle.
-    configures.push(std::sync::Arc::new(admin::admin::configure()));
+    configures.push(std::sync::Arc::new(admin::configure()));
 
     let mut bundle_loaded = false;
     // Bundle + its runtimes, kept alive so the X1.5 reload watcher can
@@ -216,7 +215,7 @@ pub async fn run(
                 }
 
                 if let Some(svc) = &investing_svc {
-                    configures.push(std::sync::Arc::new(investing::routes::configure(
+                    configures.push(std::sync::Arc::new(investing::configure(
                         &slug,
                         runtime.tenant_id,
                         svc.clone(),
@@ -251,10 +250,7 @@ pub async fn run(
                     image_tenants.insert(host.clone(), runtime.clone());
                 }
             }
-            bundle_and_runtimes = Some((
-                bundle,
-                runtimes_by_slug.values().cloned().collect(),
-            ));
+            bundle_and_runtimes = Some((bundle, runtimes_by_slug.values().cloned().collect()));
         }
         Err(e) => {
             eprintln!("backend: bundle load failed ({e}); API enters degraded mode (503)");
@@ -296,7 +292,7 @@ pub async fn run(
     let admin_runtime = build_admin_runtime(&cfg.bundle_file).await;
     let admin_listener = Listener::new(
         vec![Binding::Uds(PathBuf::from(admin_sock))],
-        vec![std::sync::Arc::new(admin::routes::configure(admin_runtime))],
+        vec![std::sync::Arc::new(admin::configure_routes(admin_runtime))],
     );
 
     let listener = Listener::new(
@@ -308,10 +304,7 @@ pub async fn run(
 
 fn degraded_configure() -> Configure {
     std::sync::Arc::new(|cfg: &mut actix_web::web::ServiceConfig| {
-        cfg.route(
-            "/api/{tail:.*}",
-            actix_web::web::route().to(degraded_api),
-        );
+        cfg.route("/api/{tail:.*}", actix_web::web::route().to(degraded_api));
     })
 }
 
@@ -321,9 +314,7 @@ async fn degraded_api() -> actix_web::HttpResponse {
         .json(serde_json::json!({ "error": "bundle unavailable" }))
 }
 
-async fn build_admin_runtime(
-    bundle_file: &str,
-) -> admin::AdminRuntime {
+async fn build_admin_runtime(bundle_file: &str) -> admin::AdminRuntime {
     let config = match admin::AdminConfig::from_env() {
         Ok(config) => config,
         Err(e) => {

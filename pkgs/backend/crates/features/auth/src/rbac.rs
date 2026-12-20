@@ -40,9 +40,7 @@ impl AdminRbac {
             }
         }
 
-        if !matched
-            && let Some(perms) = self.closure.get("*")
-        {
+        if !matched && let Some(perms) = self.closure.get("*") {
             matched = true;
             effective.extend(perms.iter().cloned());
         }

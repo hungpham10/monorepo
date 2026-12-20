@@ -6,7 +6,9 @@
 
 use std::path::PathBuf;
 
-use library_restapi::{AppState, Assembly, AssemblyContext, Component, Gate, Handler, Input, Output, Route};
+use library_restapi::{
+    AppState, Assembly, AssemblyContext, Component, Gate, Handler, Input, Output, Route,
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -80,7 +82,11 @@ fn fields(name: &str) -> Vec<&'static str> {
 fn valid_validates_and_instantiates() {
     let assembly = load("valid.yaml");
     let report = assembly.validate();
-    assert!(report.is_ok(), "errors: {:?}", report.all_errors().collect::<Vec<_>>());
+    assert!(
+        report.is_ok(),
+        "errors: {:?}",
+        report.all_errors().collect::<Vec<_>>()
+    );
 
     let state = AppState::stateless();
     let a = assembly
@@ -90,7 +96,10 @@ fn valid_validates_and_instantiates() {
         .iter()
         .flat_map(|m| m.routes.iter().map(|r| r.path.clone()))
         .collect();
-    assert!(paths_a.contains(&"/api/a/v1/health".to_string()), "{paths_a:?}");
+    assert!(
+        paths_a.contains(&"/api/a/v1/health".to_string()),
+        "{paths_a:?}"
+    );
 
     let b = assembly
         .instantiate("petverse", serde_json::json!({ "slug": "b" }), &state)
@@ -99,7 +108,10 @@ fn valid_validates_and_instantiates() {
         .iter()
         .flat_map(|m| m.routes.iter().map(|r| r.path.clone()))
         .collect();
-    assert!(paths_b.contains(&"/api/b/admin/v1/status".to_string()), "{paths_b:?}");
+    assert!(
+        paths_b.contains(&"/api/b/admin/v1/status".to_string()),
+        "{paths_b:?}"
+    );
     assert!(paths_a.iter().all(|p| !paths_b.contains(p)));
 
     // Component expansion: platform has the sample component's /ping route.
@@ -114,7 +126,11 @@ fn valid_validates_and_instantiates() {
 
     // `configure` resolves everything into actix configures without a socket.
     let configures = assembly.configure(&state).expect("configure");
-    assert_eq!(configures.len(), 3, "platform(1) + petverse public/admin(2)");
+    assert_eq!(
+        configures.len(),
+        3,
+        "platform(1) + petverse public/admin(2)"
+    );
 }
 
 #[test]

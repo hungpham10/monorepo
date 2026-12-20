@@ -88,5 +88,9 @@ describe('ExchangeRateTable', () => {
     const { findByText } = render(ExchangeRateTable, { props: { slug: 'findaily' } });
     expect(await findByText('USD')).toBeTruthy();
     expect(await findByText('26.368,00')).toBeTruthy();
+    const [url] = vi.mocked(fetch).mock.calls[0];
+    expect(String(url)).toContain(
+      '/api/findaily/v2/investing/api-map/get-exchange-rate-from-vcb',
+    );
   });
 });

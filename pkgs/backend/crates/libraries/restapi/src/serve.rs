@@ -171,11 +171,7 @@ async fn health() -> actix_web::HttpResponse {
 }
 
 #[actix_web::main]
-pub async fn serve(
-    path: String,
-    data: AppState,
-    configures: Vec<Configure>,
-) -> Result<(), Error> {
+pub async fn serve(path: String, data: AppState, configures: Vec<Configure>) -> Result<(), Error> {
     serve_all(
         vec![Listener::new(
             vec![Binding::Uds(PathBuf::from(path))],
@@ -192,18 +188,12 @@ mod tests {
 
     #[test]
     fn prepare_bindings_removes_stale_socket_file() {
-        let dir = std::env::temp_dir().join(format!(
-            "lazycat-restapi-test-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("lazycat-restapi-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("temp dir");
         let stale = dir.join("stale.sock");
         std::fs::write(&stale, b"stale").expect("write stale file");
 
-        let listeners = vec![Listener::new(
-            vec![Binding::Uds(stale.clone())],
-            Vec::new(),
-        )];
+        let listeners = vec![Listener::new(vec![Binding::Uds(stale.clone())], Vec::new())];
         prepare_bindings(&listeners).expect("prepare");
         assert!(!stale.exists(), "stale socket file must be removed");
 

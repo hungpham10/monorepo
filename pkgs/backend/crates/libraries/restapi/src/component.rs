@@ -3,7 +3,6 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
 
-
 use crate::{ApiError, AppState, Gate, Input, Output};
 
 /// Async request handler. Receives shared state and the deserialized input,
@@ -20,7 +19,10 @@ pub trait Handler: Send + Sync {
 pub struct FnHandler<F>(pub F);
 impl<F> Handler for FnHandler<F>
 where
-    F: Fn(&AppState, Box<dyn Input>) -> Pin<Box<dyn Future<Output = Result<Box<dyn Output>, ApiError>> + Send>>
+    F: Fn(
+            &AppState,
+            Box<dyn Input>,
+        ) -> Pin<Box<dyn Future<Output = Result<Box<dyn Output>, ApiError>> + Send>>
         + Send
         + Sync,
 {
@@ -35,7 +37,10 @@ where
 
 pub fn handler_fn<F>(f: F) -> Arc<dyn Handler>
 where
-    F: Fn(&AppState, Box<dyn Input>) -> Pin<Box<dyn Future<Output = Result<Box<dyn Output>, ApiError>> + Send>>
+    F: Fn(
+            &AppState,
+            Box<dyn Input>,
+        ) -> Pin<Box<dyn Future<Output = Result<Box<dyn Output>, ApiError>> + Send>>
         + Send
         + Sync
         + 'static,
@@ -115,8 +120,16 @@ pub struct Component {
 }
 
 impl Component {
-    pub fn new(name: impl Into<String>) -> Self { Self { name: name.into(), routes: Vec::new() } }
-    pub fn route(mut self, route: crate::Route) -> Self { self.routes.push(route); self }
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            routes: Vec::new(),
+        }
+    }
+    pub fn route(mut self, route: crate::Route) -> Self {
+        self.routes.push(route);
+        self
+    }
 }
 
 pub struct ComponentEntry {
@@ -126,7 +139,9 @@ pub struct ComponentEntry {
 inventory::collect!(ComponentEntry);
 
 pub fn component_names() -> Vec<&'static str> {
-    let mut names: Vec<&'static str> = inventory::iter::<ComponentEntry>().map(|e| e.name).collect();
+    let mut names: Vec<&'static str> = inventory::iter::<ComponentEntry>()
+        .map(|e| e.name)
+        .collect();
     names.sort_unstable();
     names.dedup();
     names
@@ -134,7 +149,9 @@ pub fn component_names() -> Vec<&'static str> {
 
 #[allow(clippy::result_large_err)]
 pub fn component(ctx: &AssemblyContext, name: &str) -> Option<Result<Component, AssemblyError>> {
-    inventory::iter::<ComponentEntry>().find(|e| e.name == name).map(|e| (e.build)(ctx))
+    inventory::iter::<ComponentEntry>()
+        .find(|e| e.name == name)
+        .map(|e| (e.build)(ctx))
 }
 
 pub struct AssemblyContext {
@@ -171,10 +188,18 @@ impl AssemblyError {
 impl std::fmt::Display for AssemblyError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}: {}", self.field, self.message)?;
-        if let Some(system) = &self.system { write!(f, " (system {system})")?; }
-        if let Some(module) = &self.module { write!(f, " (module {module})")?; }
-        if let Some(route) = &self.route { write!(f, " (route {route})")?; }
-        if let Some(file) = &self.file { write!(f, " ({file})")?; }
+        if let Some(system) = &self.system {
+            write!(f, " (system {system})")?;
+        }
+        if let Some(module) = &self.module {
+            write!(f, " (module {module})")?;
+        }
+        if let Some(route) = &self.route {
+            write!(f, " (route {route})")?;
+        }
+        if let Some(file) = &self.file {
+            write!(f, " ({file})")?;
+        }
         Ok(())
     }
 }

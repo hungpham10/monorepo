@@ -1,7 +1,7 @@
 use crate::config::AdminOidcConfig;
 use crate::error::{AuthError, Result};
 use crate::jwks::JwksCache;
-use jsonwebtoken::{decode, decode_header, Algorithm, TokenData, Validation};
+use jsonwebtoken::{Algorithm, TokenData, Validation, decode, decode_header};
 use serde::Deserialize;
 use std::str::FromStr;
 use std::sync::Arc;

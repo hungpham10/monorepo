@@ -93,8 +93,11 @@ impl ReloadState {
                     Arc::new(rebuilt)
                 }
                 None => Arc::new(TenantRuntime::from_bundle(
-                    DataConfig::with_data_dir(self.data_dir.clone())
-                        .tenant_config(slug, tenant.tenant_id, &tenant.brand),
+                    DataConfig::with_data_dir(self.data_dir.clone()).tenant_config(
+                        slug,
+                        tenant.tenant_id,
+                        &tenant.brand,
+                    ),
                     tenant,
                     tenant.ui.clone().map(Arc::new),
                     tenant.theme.tokens.clone(),
@@ -162,11 +165,7 @@ pub fn initial(bundle: Bundle, runtimes: Vec<Arc<TenantRuntime>>) -> ReloadState
 
 /// Poll `path` and swap when the version changes. Keeps the old bundle when a
 /// rewrite is malformed; logs "restart required" for slugs that have no route.
-pub async fn watch(
-    path: PathBuf,
-    state: Arc<RwLock<ReloadState>>,
-    interval: Duration,
-) {
+pub async fn watch(path: PathBuf, state: Arc<RwLock<ReloadState>>, interval: Duration) {
     let mut last: Option<Snapshot> = stat(&path).await;
     loop {
         tokio::time::sleep(interval).await;
@@ -184,7 +183,10 @@ pub async fn watch(
         let parsed = match crate::load_bundle(path.to_str().expect("utf8 bundle path")) {
             Ok(bundle) => bundle,
             Err(error) => {
-                eprintln!("reload: load {} failed ({error}); keeping old bundle", path.display());
+                eprintln!(
+                    "reload: load {} failed ({error}); keeping old bundle",
+                    path.display()
+                );
                 continue;
             }
         };
@@ -238,7 +240,10 @@ mod tests {
 
         let unknown = state.swap(next).await;
         assert!(unknown.is_empty(), "no new slugs in this fixture");
-        let swapped = state.runtime_for_host("petverse.vn").await.expect("host still maps");
+        let swapped = state
+            .runtime_for_host("petverse.vn")
+            .await
+            .expect("host still maps");
         assert_ne!(
             swapped.rules().first().map(|rule| rule.prefix.clone()),
             original_prefix,

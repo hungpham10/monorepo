@@ -1,12 +1,12 @@
 //! Actix routes port từ `services/src/api/investing/{v1,v2}.rs` (axum).
 //!
 //! Khác bản gốc:
-//! - Tenant lấy từ slug lúc mount (`/api/<slug>/v1/investing/...`), không
+//! - Tenant lấy từ slug lúc mount (`/api/<slug>/v{1,2}/investing/...`), không
 //!   đọc header `X-Tenant-Id` (chuẩn mono: slug không bao giờ từ request).
 //! - Bỏ Redis response-cache (`models::cache`) — gọi thẳng model.
-//! - `compile`/`compute` indicator, `heatmap`, `rrg`, SSE `last-price`,
-//!   `astra-render` GraphQL và `stores/search` (Redis index) chưa port:
-//!   trả 501 `error` rõ ràng thay vì 404.
+//! - `heatmap`, `rrg`, SSE `last-price`, `astra-render` GraphQL và
+//!   `stores/search` (Redis index) chưa port: trả 501 `error` rõ ràng
+//!   thay vì 404.
 //! - `MAP_INVESTING_API` env (JSON name→sys_api_map name) thay cho secret
 //!   store của algorithm; `BROKER` env cho v2 như bản gốc.
 
@@ -16,15 +16,18 @@ use std::sync::Arc;
 use actix_web::{HttpResponse, web};
 use serde::Deserialize;
 
-use admin::sys_registry::ApiType;
+use dynapi::ApiType;
 use sea_orm::DbErr;
 
-use crate::service::{Indicator, Investing, Price};
 use crate::InvestingService;
+use crate::service::{Investing, Price};
 
 type Resp = HttpResponse;
 
-fn json_resp(status: actix_web::http::StatusCode, mut obj: serde_json::Map<String, serde_json::Value>) -> Resp {
+fn json_resp(
+    status: actix_web::http::StatusCode,
+    mut obj: serde_json::Map<String, serde_json::Value>,
+) -> Resp {
     obj.retain(|_, v| !v.is_null());
     HttpResponse::build(status).json(serde_json::Value::Object(obj))
 }
@@ -38,11 +41,17 @@ fn ok(fields: Vec<(&str, serde_json::Value)>) -> Resp {
 }
 
 fn err(status: actix_web::http::StatusCode, msg: impl std::fmt::Display) -> Resp {
-    json_resp(status, serde_json::Map::from_iter([("error".to_string(), serde_json::json!(msg.to_string()))]))
+    json_resp(
+        status,
+        serde_json::Map::from_iter([("error".to_string(), serde_json::json!(msg.to_string()))]),
+    )
 }
 
 fn not_implemented(what: &str) -> Resp {
-    err(actix_web::http::StatusCode::NOT_IMPLEMENTED, format!("{what} not ported yet (needs schemas/pine/analysis)"))
+    err(
+        actix_web::http::StatusCode::NOT_IMPLEMENTED,
+        format!("{what} not ported yet (needs schemas/pine/analysis)"),
+    )
 }
 
 fn db_err(e: DbErr) -> Resp {
@@ -62,15 +71,6 @@ pub struct CandlesQuery {
     pub from: i64,
     pub to: i64,
     pub limit: Option<usize>,
-}
-
-#[derive(Deserialize, Default)]
-pub struct IndicatorBody {
-    pub name: Option<String>,
-    pub description: Option<String>,
-    pub source: Option<String>,
-    pub context: Option<serde_json::Value>,
-    pub compiled_ir: Option<serde_json::Value>,
 }
 
 struct Ctx {
@@ -93,25 +93,53 @@ async fn get_candles(
 ) -> Resp {
     let (broker, symbol) = path.into_inner();
     let broker = broker.to_lowercase();
-    let real = match ctx.inv().convert_to_real_broker(ctx.tenant_id, &broker).await {
+    let real = match ctx
+        .inv()
+        .convert_to_real_broker(ctx.tenant_id, &broker)
+        .await
+    {
         Ok(b) => b,
-        Err(e) => return err(actix_web::http::StatusCode::NOT_FOUND, format!("Failed to calculate OHCL: {e}")),
+        Err(e) => {
+            return err(
+                actix_web::http::StatusCode::NOT_FOUND,
+                format!("Failed to calculate OHCL: {e}"),
+            );
+        }
     };
     if let Err(e) = ctx
         .inv()
         .validate_broker_candlesticks_limit(ctx.tenant_id, &real, &None, q.from)
         .await
     {
-        return err(actix_web::http::StatusCode::NOT_FOUND, format!("Limit data access: {e}"));
+        return err(
+            actix_web::http::StatusCode::NOT_FOUND,
+            format!("Limit data access: {e}"),
+        );
     }
-    let resolution = match ctx.inv().convert_to_broker_resolution(ctx.tenant_id, &real, &q.resolution).await {
+    let resolution = match ctx
+        .inv()
+        .convert_to_broker_resolution(ctx.tenant_id, &real, &q.resolution)
+        .await
+    {
         Ok(r) => r,
-        Err(e) => return err(actix_web::http::StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to convert resolution: {e}")),
+        Err(e) => {
+            return err(
+                actix_web::http::StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to convert resolution: {e}"),
+            );
+        }
     };
     match ctx
         .svc
         .candles
-        .get_candlesticks(&real, &symbol.to_uppercase(), &resolution, q.from, q.to, q.limit.unwrap_or(0))
+        .get_candlesticks(
+            &real,
+            &symbol.to_uppercase(),
+            &resolution,
+            q.from,
+            q.to,
+            q.limit.unwrap_or(0),
+        )
         .await
     {
         Ok(candles) => ok(vec![("ohcl", serde_json::json!(candles))]),
@@ -136,7 +164,11 @@ async fn get_resolutions(ctx: web::Data<Ctx>) -> Resp {
 async fn get_brokers(ctx: web::Data<Ctx>, q: web::Query<Paging>) -> Resp {
     let after = q.after.unwrap_or(0) as i32;
     let limit = q.limit.unwrap_or(100);
-    match ctx.inv().list_brokers(ctx.tenant_id, after, limit, &None).await {
+    match ctx
+        .inv()
+        .list_brokers(ctx.tenant_id, after, limit, &None)
+        .await
+    {
         Ok((brokers, _)) => ok(vec![("brokers", serde_json::json!(brokers))]),
         Err(e) => db_err(e),
     }
@@ -144,7 +176,11 @@ async fn get_brokers(ctx: web::Data<Ctx>, q: web::Query<Paging>) -> Resp {
 
 async fn get_products(ctx: web::Data<Ctx>, path: web::Path<String>) -> Resp {
     let broker = path.into_inner().to_lowercase();
-    if let Err(e) = ctx.inv().validate_broker_listing_limit(ctx.tenant_id, &broker, &None).await {
+    if let Err(e) = ctx
+        .inv()
+        .validate_broker_listing_limit(ctx.tenant_id, &broker, &None)
+        .await
+    {
         return db_err(e);
     }
     match ctx.inv().list_products(ctx.tenant_id, &broker).await {
@@ -161,29 +197,52 @@ async fn get_symbols_all(
     let broker = path.into_inner();
     let after = q.after.unwrap_or(0);
     let limit = q.limit.unwrap_or(100);
-    if let Err(e) = ctx.inv().validate_broker_listing_limit(ctx.tenant_id, &broker, &None).await {
-        return err(actix_web::http::StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to get list of products: {e}"));
+    if let Err(e) = ctx
+        .inv()
+        .validate_broker_listing_limit(ctx.tenant_id, &broker, &None)
+        .await
+    {
+        return err(
+            actix_web::http::StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to get list of products: {e}"),
+        );
     }
     match ctx.inv().is_broker_enabled(ctx.tenant_id, &broker).await {
         Ok(true) => {}
-        Ok(false) => return err(actix_web::http::StatusCode::FORBIDDEN, format!("Broker {broker} is blocked")),
+        Ok(false) => {
+            return err(
+                actix_web::http::StatusCode::FORBIDDEN,
+                format!("Broker {broker} is blocked"),
+            );
+        }
         Err(e) => return db_err(e),
     }
     let broker_id = match ctx.inv().get_broker_id(ctx.tenant_id, &broker).await {
         Ok(id) => id,
         Err(e) => return err(actix_web::http::StatusCode::NOT_FOUND, e),
     };
-    let local = ctx.inv().list_symbols_by_broker(ctx.tenant_id, broker_id).await.unwrap_or_default();
+    let local = ctx
+        .inv()
+        .list_symbols_by_broker(ctx.tenant_id, broker_id)
+        .await
+        .unwrap_or_default();
     if !local.is_empty() {
         return ok(vec![("symbols", serde_json::json!(local))]);
     }
     // Fallback ngoài: sys_api_map qua MAP_INVESTING_API (như bản gốc).
     let Some(mapping_name) = ctx.svc.api_mapping.get("get_list_of_symbols") else {
-        return err(actix_web::http::StatusCode::INTERNAL_SERVER_ERROR, "API mapping configuration missing");
+        return err(
+            actix_web::http::StatusCode::INTERNAL_SERVER_ERROR,
+            "API mapping configuration missing",
+        );
     };
     let api_name = format!("{mapping_name}:{broker}");
     let mut headers = HashMap::new();
-    if let Ok(token) = ctx.svc.tokens.get_service_token(ctx.tenant_id, &broker).await
+    if let Ok(token) = ctx
+        .svc
+        .tokens
+        .get_service_token(ctx.tenant_id, &broker)
+        .await
         && let Ok(s) = String::from_utf8(token)
     {
         headers.insert("Authorization".to_string(), format!("Bearer {s}"));
@@ -191,24 +250,35 @@ async fn get_symbols_all(
     match ctx
         .svc
         .registry
-        .perform_api_by_api_name(ctx.tenant_id, &api_name, ApiType::Read, vec![after.to_string(), limit.to_string()], headers, None)
+        .perform_api_by_api_name(
+            ctx.tenant_id,
+            &api_name,
+            ApiType::Read,
+            vec![after.to_string(), limit.to_string()],
+            headers,
+            None,
+        )
         .await
     {
         Ok((data, _ttl)) => {
             let symbols: Vec<String> = data
                 .into_iter()
-                .map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()))
+                .map(|v| {
+                    v.as_str()
+                        .map(str::to_string)
+                        .unwrap_or_else(|| v.to_string())
+                })
                 .collect();
             ok(vec![("symbols", serde_json::json!(symbols))])
         }
-        Err(e) => err(actix_web::http::StatusCode::BAD_GATEWAY, format!("Broker query failed: {e}")),
+        Err(e) => err(
+            actix_web::http::StatusCode::BAD_GATEWAY,
+            format!("Broker query failed: {e}"),
+        ),
     }
 }
 
-async fn get_symbols_by_product(
-    ctx: web::Data<Ctx>,
-    path: web::Path<(String, String)>,
-) -> Resp {
+async fn get_symbols_by_product(ctx: web::Data<Ctx>, path: web::Path<(String, String)>) -> Resp {
     let (broker, product) = path.into_inner();
     let broker_id = match ctx.inv().get_broker_id(ctx.tenant_id, &broker).await {
         Ok(id) => id,
@@ -218,16 +288,17 @@ async fn get_symbols_by_product(
         Ok(id) => id,
         Err(e) => return err(actix_web::http::StatusCode::NOT_FOUND, e),
     };
-    match ctx.inv().list_symbols_by_product(ctx.tenant_id, broker_id, product_id).await {
+    match ctx
+        .inv()
+        .list_symbols_by_product(ctx.tenant_id, broker_id, product_id)
+        .await
+    {
         Ok(v) => ok(vec![("symbols", serde_json::json!(v))]),
         Err(e) => db_err(e),
     }
 }
 
-async fn upsert_symbol(
-    ctx: web::Data<Ctx>,
-    path: web::Path<(String, String, String)>,
-) -> Resp {
+async fn upsert_symbol(ctx: web::Data<Ctx>, path: web::Path<(String, String, String)>) -> Resp {
     let (broker, product, symbol_code) = path.into_inner();
     let broker_id = match ctx.inv().get_broker_id(ctx.tenant_id, &broker).await {
         Ok(id) => id,
@@ -237,10 +308,18 @@ async fn upsert_symbol(
         Ok(id) => id,
         Err(e) => return db_err(e),
     };
-    if let Err(e) = ctx.inv().upsert_symbol(ctx.tenant_id, broker_id, product_id, &symbol_code).await {
+    if let Err(e) = ctx
+        .inv()
+        .upsert_symbol(ctx.tenant_id, broker_id, product_id, &symbol_code)
+        .await
+    {
         return db_err(e);
     }
-    match ctx.inv().get_symbol_id(ctx.tenant_id, broker_id, None, &symbol_code).await {
+    match ctx
+        .inv()
+        .get_symbol_id(ctx.tenant_id, broker_id, None, &symbol_code)
+        .await
+    {
         Ok(id) => ok(vec![(
             "symbol",
             serde_json::json!({ "id": id, "name": symbol_code }),
@@ -249,19 +328,18 @@ async fn upsert_symbol(
     }
 }
 
-async fn latest_price(
-    ctx: &Ctx,
-    broker: &str,
-    symbol: &str,
-    product: &str,
-) -> Option<Price> {
+async fn latest_price(ctx: &Ctx, broker: &str, symbol: &str, product: &str) -> Option<Price> {
     let storing = ctx
         .inv()
         .is_product_storing_data(ctx.tenant_id, &product.to_string(), &broker.to_string())
         .await
         .unwrap_or(false);
     let symbol_id = if storing {
-        let broker_id = ctx.inv().get_broker_id(ctx.tenant_id, &broker.to_string()).await.ok()?;
+        let broker_id = ctx
+            .inv()
+            .get_broker_id(ctx.tenant_id, &broker.to_string())
+            .await
+            .ok()?;
         ctx.inv()
             .get_symbol_id(ctx.tenant_id, broker_id, None, &symbol.to_string())
             .await
@@ -279,7 +357,11 @@ async fn latest_price(
     let func = format!("get_price_of_{symbol}_in_{broker}");
     let api_name = ctx.svc.api_mapping.get(&func)?;
     let mut headers = HashMap::new();
-    if let Ok(token) = ctx.svc.tokens.get_service_token(ctx.tenant_id, broker).await
+    if let Ok(token) = ctx
+        .svc
+        .tokens
+        .get_service_token(ctx.tenant_id, broker)
+        .await
         && let Ok(s) = String::from_utf8(token)
     {
         headers.insert("Authorization".to_string(), format!("Bearer {s}"));
@@ -287,7 +369,14 @@ async fn latest_price(
     let (data, _) = ctx
         .svc
         .registry
-        .perform_api_by_api_name(ctx.tenant_id, api_name, ApiType::Read, vec![], headers, None)
+        .perform_api_by_api_name(
+            ctx.tenant_id,
+            api_name,
+            ApiType::Read,
+            vec![],
+            headers,
+            None,
+        )
         .await
         .ok()?;
     let first = data.first()?;
@@ -298,78 +387,14 @@ async fn latest_price(
     })
 }
 
-async fn get_symbol_price(
-    ctx: web::Data<Ctx>,
-    path: web::Path<(String, String, String)>,
-) -> Resp {
+async fn get_symbol_price(ctx: web::Data<Ctx>, path: web::Path<(String, String, String)>) -> Resp {
     let (broker, product, symbol) = path.into_inner();
     match latest_price(&ctx, &broker, &symbol, &product).await {
         Some(price) => ok(vec![("price", serde_json::json!(price))]),
-        None => err(actix_web::http::StatusCode::NOT_FOUND, format!("No price for {symbol}")),
-    }
-}
-
-// ─── v1: indicators (CRUD metadata; compile/compute phase sau) ─────────────
-
-async fn list_indicators(ctx: web::Data<Ctx>, q: web::Query<Paging>) -> Resp {
-    match ctx
-        .inv()
-        .list_paginated_indicators(ctx.tenant_id, q.after.unwrap_or(0), q.limit.unwrap_or(100))
-        .await
-    {
-        Ok(v) => ok(vec![("indicators", serde_json::json!(v))]),
-        Err(e) => db_err(e),
-    }
-}
-
-async fn submit_indicator(ctx: web::Data<Ctx>, body: web::Json<IndicatorBody>) -> Resp {
-    let name = match &body.name {
-        Some(n) => n.clone(),
-        None => return err(actix_web::http::StatusCode::BAD_REQUEST, "`name` is missing"),
-    };
-    let source = body.source.clone().unwrap_or_default();
-    let context = body.context.clone().unwrap_or(serde_json::Value::Object(Default::default()));
-    match ctx.inv().do_create_indicator(ctx.tenant_id, name, source, context).await {
-        Ok(ind) => ok(vec![("indicator", serde_json::json!(ind))]),
-        Err(e) => db_err(e),
-    }
-}
-
-async fn get_indicator(ctx: web::Data<Ctx>, path: web::Path<i64>) -> Resp {
-    match ctx.inv().find_indicator_by_id(ctx.tenant_id, path.into_inner() as i32).await {
-        Ok(m) => ok(vec![("indicator", serde_json::json!(Indicator::from(m)))]),
-        Err(e) => err(actix_web::http::StatusCode::NOT_FOUND, e),
-    }
-}
-
-async fn update_indicator(
-    ctx: web::Data<Ctx>,
-    path: web::Path<i64>,
-    body: web::Json<IndicatorBody>,
-) -> Resp {
-    let id = path.into_inner();
-    match ctx
-        .inv()
-        .do_update_indicator(ctx.tenant_id, id as i32, body.name.clone(), body.source.clone(), body.context.clone())
-        .await
-    {
-        Ok(ind) => ok(vec![("indicator", serde_json::json!(ind))]),
-        Err(e) => db_err(e),
-    }
-}
-
-async fn finalize_indicator(
-    ctx: web::Data<Ctx>,
-    path: web::Path<i64>,
-    body: web::Json<IndicatorBody>,
-) -> Resp {
-    let compiled = body
-        .compiled_ir
-        .clone()
-        .unwrap_or(serde_json::Value::Object(Default::default()));
-    match ctx.inv().do_finalize_indicator(ctx.tenant_id, path.into_inner() as i32, compiled).await {
-        Ok(ind) => ok(vec![("indicator", serde_json::json!(ind))]),
-        Err(e) => db_err(e),
+        None => err(
+            actix_web::http::StatusCode::NOT_FOUND,
+            format!("No price for {symbol}"),
+        ),
     }
 }
 
@@ -389,8 +414,15 @@ async fn list_symbols_v2(ctx: web::Data<Ctx>, q: web::Query<Paging>) -> Resp {
         .await
     {
         Ok(data) => {
-            let next_after = if data.len() as u64 == limit { data.last().and_then(|s| s.id) } else { None };
-            ok(vec![("symbols", serde_json::json!({ "data": data, "next_after": next_after }))])
+            let next_after = if data.len() as u64 == limit {
+                data.last().and_then(|s| s.id)
+            } else {
+                None
+            };
+            ok(vec![(
+                "symbols",
+                serde_json::json!({ "data": data, "next_after": next_after }),
+            )])
         }
         Err(e) => db_err(e),
     }
@@ -399,22 +431,35 @@ async fn list_symbols_v2(ctx: web::Data<Ctx>, q: web::Query<Paging>) -> Resp {
 async fn list_stores(ctx: web::Data<Ctx>, q: web::Query<Paging>) -> Resp {
     match ctx
         .inv()
-        .list_paginated_stores(ctx.tenant_id, q.after.unwrap_or(0) as i32, q.limit.unwrap_or(100), q.detail.unwrap_or(false))
+        .list_paginated_stores(
+            ctx.tenant_id,
+            q.after.unwrap_or(0) as i32,
+            q.limit.unwrap_or(100),
+            q.detail.unwrap_or(false),
+        )
         .await
     {
         Ok(data) => {
-            let next_after = if data.len() as u64 == q.limit.unwrap_or(100) { data.last().and_then(|s| s.id) } else { None };
-            ok(vec![("stores", serde_json::json!({ "data": data, "next_after": next_after }))])
+            let next_after = if data.len() as u64 == q.limit.unwrap_or(100) {
+                data.last().and_then(|s| s.id)
+            } else {
+                None
+            };
+            ok(vec![(
+                "stores",
+                serde_json::json!({ "data": data, "next_after": next_after }),
+            )])
         }
         Err(e) => db_err(e),
     }
 }
 
-async fn create_stores(
-    ctx: web::Data<Ctx>,
-    body: web::Json<Vec<crate::service::Store>>,
-) -> Resp {
-    match ctx.inv().create_stores(ctx.tenant_id, body.into_inner()).await {
+async fn create_stores(ctx: web::Data<Ctx>, body: web::Json<Vec<crate::service::Store>>) -> Resp {
+    match ctx
+        .inv()
+        .create_stores(ctx.tenant_id, body.into_inner())
+        .await
+    {
         Ok(stores) => ok(vec![("stores", serde_json::json!(stores))]),
         Err(e) => db_err(e),
     }
@@ -422,14 +467,27 @@ async fn create_stores(
 
 async fn list_price_of_store(ctx: web::Data<Ctx>, path: web::Path<String>) -> Resp {
     let store = path.into_inner();
-    let store_id = match ctx.inv().get_store_detail(ctx.tenant_id, &store, 0, 0, false).await {
+    let store_id = match ctx
+        .inv()
+        .get_store_detail(ctx.tenant_id, &store, 0, 0, false)
+        .await
+    {
         Ok(s) => match s.id {
             Some(id) => id,
-            None => return err(actix_web::http::StatusCode::NOT_FOUND, format!("store '{store}' not found")),
+            None => {
+                return err(
+                    actix_web::http::StatusCode::NOT_FOUND,
+                    format!("store '{store}' not found"),
+                );
+            }
         },
         Err(e) => return db_err(e),
     };
-    match ctx.inv().list_current_price_of_store(ctx.tenant_id, store_id).await {
+    match ctx
+        .inv()
+        .list_current_price_of_store(ctx.tenant_id, store_id)
+        .await
+    {
         Ok(map) => ok(vec![("prices", serde_json::json!({ "data": map }))]),
         Err(e) => db_err(e),
     }
@@ -448,10 +506,21 @@ async fn prices_by_province(
     path: web::Path<String>,
     q: web::Query<PricePaging>,
 ) -> Resp {
-    let provinces: Vec<String> = path.into_inner().split(',').map(str::trim).map(str::to_string).collect();
+    let provinces: Vec<String> = path
+        .into_inner()
+        .split(',')
+        .map(str::trim)
+        .map(str::to_string)
+        .collect();
     match ctx
         .inv()
-        .list_paginated_product_ids_by_provinces(ctx.tenant_id, &provinces, vec![], q.after.unwrap_or(0), q.limit.unwrap_or(100))
+        .list_paginated_product_ids_by_provinces(
+            ctx.tenant_id,
+            &provinces,
+            vec![],
+            q.after.unwrap_or(0),
+            q.limit.unwrap_or(100),
+        )
         .await
     {
         Ok(data) => ok(vec![("prices", serde_json::json!(data))]),
@@ -475,8 +544,15 @@ async fn prices_by_product_id(
                 .into_iter()
                 .map(|(k, v)| (k.to_string(), serde_json::json!(v)))
                 .collect();
-            let next_after = if data.len() as u64 == q.limit.unwrap_or(0) { ids.last().copied() } else { None };
-            ok(vec![("prices", serde_json::json!({ "data": data, "next_after": next_after }))])
+            let next_after = if data.len() as u64 == q.limit.unwrap_or(0) {
+                ids.last().copied()
+            } else {
+                None
+            };
+            ok(vec![(
+                "prices",
+                serde_json::json!({ "data": data, "next_after": next_after }),
+            )])
         }
         Err(e) => db_err(e),
     }
@@ -490,7 +566,13 @@ async fn list_store_products(
     let store = path.into_inner();
     match ctx
         .inv()
-        .get_store_detail(ctx.tenant_id, &store, q.after.unwrap_or(0) as i32, q.limit.unwrap_or(100), q.detail.unwrap_or(false))
+        .get_store_detail(
+            ctx.tenant_id,
+            &store,
+            q.after.unwrap_or(0) as i32,
+            q.limit.unwrap_or(100),
+            q.detail.unwrap_or(false),
+        )
         .await
     {
         Ok(store) => ok(vec![("store", serde_json::json!(store))]),
@@ -508,22 +590,31 @@ async fn create_store_products(
         Ok(id) => id,
         Err(e) => return db_err(e),
     };
-    match ctx.inv().create_products(ctx.tenant_id, broker_id, &store, body.into_inner()).await {
+    match ctx
+        .inv()
+        .create_products(ctx.tenant_id, broker_id, &store, body.into_inner())
+        .await
+    {
         Ok(products) => ok(vec![("products", serde_json::json!(products))]),
         Err(e) => db_err(e),
     }
 }
 
-async fn price_of_store_product(
-    ctx: web::Data<Ctx>,
-    path: web::Path<(String, String)>,
-) -> Resp {
+async fn price_of_store_product(ctx: web::Data<Ctx>, path: web::Path<(String, String)>) -> Resp {
     let (store, product) = path.into_inner();
-    let product_id = match ctx.inv().get_product_id_from_website(ctx.tenant_id, &store, &product).await {
+    let product_id = match ctx
+        .inv()
+        .get_product_id_from_website(ctx.tenant_id, &store, &product)
+        .await
+    {
         Ok(id) => id,
         Err(e) => return err(actix_web::http::StatusCode::NOT_FOUND, e),
     };
-    match ctx.inv().get_price(ctx.tenant_id, &[product_id], None).await {
+    match ctx
+        .inv()
+        .get_price(ctx.tenant_id, &[product_id], None)
+        .await
+    {
         Ok(map) => ok(vec![("price", serde_json::json!(map.get(&product_id)))]),
         Err(e) => db_err(e),
     }
@@ -535,7 +626,11 @@ async fn ingest_price(
     body: web::Json<Price>,
 ) -> Resp {
     let (store, product) = path.into_inner();
-    let product_id = match ctx.inv().get_product_id_from_website(ctx.tenant_id, &store, &product).await {
+    let product_id = match ctx
+        .inv()
+        .get_product_id_from_website(ctx.tenant_id, &store, &product)
+        .await
+    {
         Ok(id) => id,
         Err(e) => return err(actix_web::http::StatusCode::NOT_FOUND, e),
     };
@@ -545,112 +640,154 @@ async fn ingest_price(
     }
 }
 
-async fn symbol_of_store_product(
-    ctx: web::Data<Ctx>,
-    path: web::Path<(String, String)>,
-) -> Resp {
+async fn symbol_of_store_product(ctx: web::Data<Ctx>, path: web::Path<(String, String)>) -> Resp {
     let (store, product) = path.into_inner();
-    match ctx.inv().store_product_name_to_symbol(ctx.tenant_id, &store, &product).await {
+    match ctx
+        .inv()
+        .store_product_name_to_symbol(ctx.tenant_id, &store, &product)
+        .await
+    {
         Ok(symbol) => ok(vec![("symbol", serde_json::json!(symbol))]),
         Err(e) => err(actix_web::http::StatusCode::NOT_FOUND, e),
     }
 }
 
+// ─── sys_api_map reads (algorithm `/seo/schemas/:id/query` contract) ────────
 
-// ─── bank-rates / exchange-rate (finpathvn contract) ─────────────────────────
-
-#[derive(Deserialize, Default)]
-pub struct BankRatesBody {
-    pub channel: Option<i32>,
-    pub limit: Option<u64>,
-}
-
-/// Tương đương nginx proxy cũ: POST /bank-rates → generic table query.
-async fn list_bank_rates(ctx: web::Data<Ctx>, body: web::Json<BankRatesBody>) -> Resp {
-    match ctx.inv().list_bank_rates(body.channel.unwrap_or(0), body.limit.unwrap_or(15)).await {
-        Ok(rows) => ok(vec![("query", serde_json::json!(rows))]),
-        Err(e) => db_err(e),
-    }
-}
-
-#[derive(Deserialize)]
-pub struct ExchangeRateQuery {
-    pub date: Option<String>,
-}
-
-/// Tương đương nginx proxy cũ: GET /exchange-rate?date= → sys_api_map
-/// `get-exchange-rate-from-vcb` (Vietcombank) qua SysRegistryService.
-async fn get_exchange_rate(ctx: web::Data<Ctx>, q: web::Query<ExchangeRateQuery>) -> Resp {
-    let date = q.date.clone().unwrap_or_default();
+/// Perform a `sys_api_map` entry by name. Query params are sorted by key and
+/// passed positionally into the configured URL template (`{}`), matching the
+/// algorithm's schema-query proxy: the row owns URL/parser/ttl, so this route
+/// carries no API-specific code.
+async fn perform_api_map(
+    ctx: web::Data<Ctx>,
+    path: web::Path<String>,
+    q: web::Query<HashMap<String, String>>,
+) -> Resp {
+    let name = path.into_inner();
+    let mut keys: Vec<&String> = q.keys().collect();
+    keys.sort();
+    let args: Vec<String> = keys.iter().filter_map(|k| q.get(*k).cloned()).collect();
     match ctx
         .svc
         .registry
         .perform_api_by_api_name(
             ctx.tenant_id,
-            "get-exchange-rate-from-vcb",
-            crate::routes::api_read(),
-            vec![date],
+            &name,
+            ApiType::Read,
+            args,
             HashMap::new(),
             None,
         )
         .await
     {
         Ok((data, _)) => ok(vec![("query", serde_json::json!(data))]),
-        Err(e) => err(actix_web::http::StatusCode::BAD_GATEWAY, format!("exchange-rate upstream failed: {e}")),
+        Err(e) => err(
+            actix_web::http::StatusCode::BAD_GATEWAY,
+            format!("api `{name}` failed: {e}"),
+        ),
     }
 }
 
-fn api_read() -> ApiType {
-    ApiType::Read
-}
-
-/// Mount `/api/<slug>/v1/investing` (pattern `ingest_configure` của cmds).
+/// Mount `/api/<slug>/v1/investing` (OHCL candles) and
+/// `/api/<slug>/v2/investing` (stores/prices/symbols, sys_api_map reads),
+/// matching the original `api/investing/{v1,v2}.rs` split.
 pub fn configure(
     slug: &str,
     tenant_id: i64,
     svc: Arc<InvestingService>,
 ) -> impl Fn(&mut web::ServiceConfig) + Send + Sync + 'static {
-    let base = format!("/api/{slug}/v1/investing");
+    let v1 = format!("/api/{slug}/v1/investing");
+    let v2 = format!("/api/{slug}/v2/investing");
     let ctx = web::Data::new(Ctx { tenant_id, svc });
     move |cfg: &mut web::ServiceConfig| {
-        cfg.app_data(ctx.clone()).service(
-            web::scope(&base)
-                // v1 ohcl
-                .route("/ohcl/candles/{broker}/{symbol}", web::get().to(get_candles))
-                .route("/ohcl/resolution", web::get().to(get_resolutions))
-                .route("/ohcl/brokers", web::get().to(get_brokers))
-                .route("/ohcl/brokers/{broker}/all", web::get().to(get_symbols_all))
-                .route("/ohcl/products/{broker}", web::get().to(get_products))
-                .route("/ohcl/symbols/{broker}/{product}", web::get().to(get_symbols_by_product))
-                .route("/ohcl/symbols/{broker}/{product}/{symbol}", web::get().to(get_symbol_price))
-                .route("/ohcl/symbols/{broker}/{product}/{symbol}", web::post().to(upsert_symbol))
-                .route("/ohcl/heatmap/{broker}/{symbol}", web::get().to(|_: web::Path<(String, String)>| async { not_implemented("heatmap") }))
-                .route("/ohcl/rrg/{broker}/{symbol}", web::get().to(|_: web::Path<(String, String)>| async { not_implemented("rrg") }))
-                .route("/ohcl/last-price/{broker}/{symbol}", web::get().to(|_: web::Path<(String, String)>| async { not_implemented("SSE last-price") }))
-                // v1 indicators
-                .route("/indicators", web::get().to(list_indicators))
-                .route("/indicators", web::post().to(submit_indicator))
-                .route("/indicators/{id}", web::get().to(get_indicator))
-                .route("/indicators/{id}", web::post().to(update_indicator))
-                .route("/indicators/{id}/finalize", web::post().to(finalize_indicator))
-                .route("/indicators/{id}/compile", web::post().to(|_: web::Path<i64>| async { not_implemented("pine compile") }))
-                .route("/indicators/{id}/compute", web::post().to(|_: web::Path<i64>| async { not_implemented("pine compute") }))
-                // v2 stores/prices/symbols
-                .route("/symbols", web::get().to(list_symbols_v2))
-                .route("/stores", web::get().to(list_stores))
-                .route("/stores", web::post().to(create_stores))
-                .route("/stores/{store}/price", web::get().to(list_price_of_store))
-                .route("/stores/{store}/products", web::get().to(list_store_products))
-                .route("/stores/{store}/products", web::post().to(create_store_products))
-                .route("/stores/{store}/products/{product}/price", web::get().to(price_of_store_product))
-                .route("/stores/{store}/products/{product}/price", web::post().to(ingest_price))
-                .route("/stores/{store}/products/{product}/symbol", web::get().to(symbol_of_store_product))
-                .route("/prices/by-province/{provinces}", web::get().to(prices_by_province))
-                .route("/prices/by-products/{ids}", web::get().to(prices_by_product_id))
-                .route("/astra-render", web::post().to(|_: web::Json<serde_json::Value>| async { not_implemented("astra-render GraphQL") }))
-                .route("/bank-rates", web::post().to(list_bank_rates))
-                .route("/exchange-rate", web::get().to(get_exchange_rate))
-                .route("/stores/search", web::get().to(|_: web::Query<serde_json::Value>| async { not_implemented("store search (Redis index)") })),
-        );
+        cfg.app_data(ctx.clone())
+            .service(
+                web::scope(&v1)
+                    .route(
+                        "/ohcl/candles/{broker}/{symbol}",
+                        web::get().to(get_candles),
+                    )
+                    .route("/ohcl/resolution", web::get().to(get_resolutions))
+                    .route("/ohcl/brokers", web::get().to(get_brokers))
+                    .route("/ohcl/brokers/{broker}/all", web::get().to(get_symbols_all))
+                    .route("/ohcl/products/{broker}", web::get().to(get_products))
+                    .route(
+                        "/ohcl/symbols/{broker}/{product}",
+                        web::get().to(get_symbols_by_product),
+                    )
+                    .route(
+                        "/ohcl/symbols/{broker}/{product}/{symbol}",
+                        web::get().to(get_symbol_price),
+                    )
+                    .route(
+                        "/ohcl/symbols/{broker}/{product}/{symbol}",
+                        web::post().to(upsert_symbol),
+                    )
+                    .route(
+                        "/ohcl/heatmap/{broker}/{symbol}",
+                        web::get().to(|_: web::Path<(String, String)>| async {
+                            not_implemented("heatmap")
+                        }),
+                    )
+                    .route(
+                        "/ohcl/rrg/{broker}/{symbol}",
+                        web::get()
+                            .to(|_: web::Path<(String, String)>| async { not_implemented("rrg") }),
+                    )
+                    .route(
+                        "/ohcl/last-price/{broker}/{symbol}",
+                        web::get().to(|_: web::Path<(String, String)>| async {
+                            not_implemented("SSE last-price")
+                        }),
+                    ),
+            )
+            .service(
+                web::scope(&v2)
+                    .route("/symbols", web::get().to(list_symbols_v2))
+                    .route("/stores", web::get().to(list_stores))
+                    .route("/stores", web::post().to(create_stores))
+                    .route("/stores/{store}/price", web::get().to(list_price_of_store))
+                    .route(
+                        "/stores/{store}/products",
+                        web::get().to(list_store_products),
+                    )
+                    .route(
+                        "/stores/{store}/products",
+                        web::post().to(create_store_products),
+                    )
+                    .route(
+                        "/stores/{store}/products/{product}/price",
+                        web::get().to(price_of_store_product),
+                    )
+                    .route(
+                        "/stores/{store}/products/{product}/price",
+                        web::post().to(ingest_price),
+                    )
+                    .route(
+                        "/stores/{store}/products/{product}/symbol",
+                        web::get().to(symbol_of_store_product),
+                    )
+                    .route(
+                        "/prices/by-province/{provinces}",
+                        web::get().to(prices_by_province),
+                    )
+                    .route(
+                        "/prices/by-products/{ids}",
+                        web::get().to(prices_by_product_id),
+                    )
+                    .route(
+                        "/astra-render",
+                        web::post().to(|_: web::Json<serde_json::Value>| async {
+                            not_implemented("astra-render GraphQL")
+                        }),
+                    )
+                    .route("/api-map/{name}", web::get().to(perform_api_map))
+                    .route(
+                        "/stores/search",
+                        web::get().to(|_: web::Query<serde_json::Value>| async {
+                            not_implemented("store search (Redis index)")
+                        }),
+                    ),
+            );
     }
 }

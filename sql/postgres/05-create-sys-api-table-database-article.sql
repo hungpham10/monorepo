@@ -1,5 +1,7 @@
 -- Bảng sys_*: API/table registry + article map, port từ algorithm/sql (trừ streams/sinks).
--- Logic: crates/features/admin/src/sys_registry.rs
+-- Logic: crates/features/dynapi (sys_api_map),
+--        crates/features/dyntables (sys_table_map/sys_database_map),
+--        crates/features/admin/src/content.rs (sys_articlemap/sys_sitemap)
 --   sys_api_map       -> Api schema + perform (HTTP + jq Operator parser)
 --   sys_table_map     -> Table schema (RDBMS động theo tenant)
 --   sys_database_map  -> nối TableMap tới DSN đã mã hoá trong sys_token_map

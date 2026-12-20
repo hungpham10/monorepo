@@ -218,18 +218,19 @@ fn make_module() -> Module {
                     })
                 })),
         )
-        .route(Route::new("/query", "query.user", Method::GET).default_branch(
-            library_restapi::handler_fn(|_state, input| {
-                let user = library_restapi::downcast::<QueryUser>(input.as_ref()).expect("downcast");
-                let name = user.name.clone();
-                Box::pin(async move {
-                    Ok(Box::new(UserCreated { id: 5, name }) as Box<dyn Output>)
-                })
-            }),
-        ))
         .route(
-            Route::new("/status", "status.input", Method::POST).default_branch(status_handler()),
+            Route::new("/query", "query.user", Method::GET).default_branch(
+                library_restapi::handler_fn(|_state, input| {
+                    let user =
+                        library_restapi::downcast::<QueryUser>(input.as_ref()).expect("downcast");
+                    let name = user.name.clone();
+                    Box::pin(
+                        async move { Ok(Box::new(UserCreated { id: 5, name }) as Box<dyn Output>) },
+                    )
+                }),
+            ),
         )
+        .route(Route::new("/status", "status.input", Method::POST).default_branch(status_handler()))
 }
 
 #[actix_web::test]
@@ -329,9 +330,7 @@ async fn query_string_decodes_for_get() {
     let body: UserCreated = test::read_body_json(test::call_service(&app, ok).await).await;
     assert_eq!(body.name, "ada");
 
-    let missing = test::TestRequest::get()
-        .uri("/query?name=ada")
-        .to_request();
+    let missing = test::TestRequest::get().uri("/query?name=ada").to_request();
     let response = test::call_service(&app, missing).await;
     assert_eq!(response.status(), 400);
 }
@@ -607,10 +606,7 @@ async fn nested_if_else_flat() {
     let module = Module::new("test").route(
         Route::new("/nested", "CreateUser", Method::POST)
             .branch(Gate::all(vec![abc.clone(), xyz.clone()]), do_a)
-            .branch(
-                Gate::all(vec![abc.clone(), Gate::not(xyz.clone())]),
-                do_b,
-            )
+            .branch(Gate::all(vec![abc.clone(), Gate::not(xyz.clone())]), do_b)
             .branch(Gate::not(abc), do_c),
     );
     let configure = module.configure();
@@ -669,9 +665,7 @@ async fn nested_inside_handler() {
         } else {
             "external".into()
         };
-        Box::pin(async move {
-            Ok(Box::new(AdminInternal { role }) as Box<dyn Output>)
-        })
+        Box::pin(async move { Ok(Box::new(AdminInternal { role }) as Box<dyn Output>) })
     });
     let do_c = user_handler();
 
@@ -749,7 +743,10 @@ async fn shared_predicate_evaluated_once() {
     let module = Module::new("test").route(
         Route::new("/shared", "CreateUser", Method::POST)
             .branch(Gate::all(vec![abc.clone(), xyz]), do_a)
-            .branch(Gate::all(vec![abc.clone(), Gate::not(Gate::Always(false))]), do_b)
+            .branch(
+                Gate::all(vec![abc.clone(), Gate::not(Gate::Always(false))]),
+                do_b,
+            )
             .branch(Gate::not(abc), do_c),
     );
     let configure = module.configure();
@@ -808,7 +805,10 @@ async fn shared_sync_predicate_runs_per_branch() {
     let module = Module::new("test").route(
         Route::new("/shared-sync", "CreateUser", Method::POST)
             .branch(Gate::all(vec![abc.clone(), xyz]), admin_handler())
-            .branch(Gate::all(vec![abc.clone(), Gate::Always(false)]), user_handler())
+            .branch(
+                Gate::all(vec![abc.clone(), Gate::Always(false)]),
+                user_handler(),
+            )
             .branch(Gate::not(abc), user_handler()),
     );
     let configure = module.configure();

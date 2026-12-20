@@ -8,7 +8,8 @@ repository = { workspace = true }
 authors = { workspace = true }
 
 [dependencies]
-admin = { path = "../admin" }
+dynapi = { path = "../dynapi" }
+jq = { path = "../../libraries/jq" }
 token = { path = "../token" }
 actix-web = { workspace = true }
 sea-orm = { workspace = true, features = ["sqlx-postgres", "runtime-tokio-rustls", "with-chrono"] }

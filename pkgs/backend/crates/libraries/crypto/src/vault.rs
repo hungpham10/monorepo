@@ -1,11 +1,11 @@
-use aes_gcm::{
-    aead::{Aead, AeadCore, KeyInit, OsRng},
-    Aes256Gcm, Nonce,
-};
-use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
-use base64::Engine;
 use crate::error::{CryptoError, Result};
 use crate::master_key::MasterKey;
+use aes_gcm::{
+    Aes256Gcm, Nonce,
+    aead::{Aead, AeadCore, KeyInit, OsRng},
+};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use hex::encode as hex_encode;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
@@ -22,7 +22,13 @@ pub fn seal(master: &MasterKey, aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>>
 
     let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
     let ciphertext = cipher
-        .encrypt(&nonce, aes_gcm::aead::Payload { msg: plaintext, aad })
+        .encrypt(
+            &nonce,
+            aes_gcm::aead::Payload {
+                msg: plaintext,
+                aad,
+            },
+        )
         .map_err(|e| CryptoError::Encrypt(e.to_string()))?;
 
     let mut blob = Vec::with_capacity(1 + 12 + ciphertext.len());
@@ -49,7 +55,10 @@ pub fn open(master: &MasterKey, aad: &[u8], blob: &[u8]) -> Result<Vec<u8>> {
         cipher
             .decrypt(
                 Nonce::from_slice(nonce),
-                aes_gcm::aead::Payload { msg: ciphertext, aad },
+                aes_gcm::aead::Payload {
+                    msg: ciphertext,
+                    aad,
+                },
             )
             .ok()
     };
@@ -83,7 +92,13 @@ pub fn seal_bundle(master: &MasterKey, aad: &[u8], plaintext: &[u8]) -> Result<s
 
     let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
     let ciphertext = cipher
-        .encrypt(&nonce, aes_gcm::aead::Payload { msg: plaintext, aad })
+        .encrypt(
+            &nonce,
+            aes_gcm::aead::Payload {
+                msg: plaintext,
+                aad,
+            },
+        )
         .map_err(|e| CryptoError::Encrypt(e.to_string()))?;
 
     Ok(serde_json::json!({
@@ -96,16 +111,29 @@ pub fn seal_bundle(master: &MasterKey, aad: &[u8], plaintext: &[u8]) -> Result<s
 /// Decrypt bundle secret format JSON.
 /// Expects: `{ "v": 1, "nonce": "base64...", "ct": "base64..." }`
 pub fn open_bundle(master: &MasterKey, aad: &[u8], secret: &serde_json::Value) -> Result<Vec<u8>> {
-    let version = secret.get("v").and_then(|v| v.as_u64()).ok_or(CryptoError::Decrypt("missing version".into()))?;
+    let version = secret
+        .get("v")
+        .and_then(|v| v.as_u64())
+        .ok_or(CryptoError::Decrypt("missing version".into()))?;
     if version != 1 {
         return Err(CryptoError::UnsupportedVersion(version as u8));
     }
 
-    let nonce_b64 = secret.get("nonce").and_then(|v| v.as_str()).ok_or(CryptoError::Decrypt("missing nonce".into()))?;
-    let ct_b64 = secret.get("ct").and_then(|v| v.as_str()).ok_or(CryptoError::Decrypt("missing ciphertext".into()))?;
+    let nonce_b64 = secret
+        .get("nonce")
+        .and_then(|v| v.as_str())
+        .ok_or(CryptoError::Decrypt("missing nonce".into()))?;
+    let ct_b64 = secret
+        .get("ct")
+        .and_then(|v| v.as_str())
+        .ok_or(CryptoError::Decrypt("missing ciphertext".into()))?;
 
-    let nonce = BASE64_STANDARD.decode(nonce_b64).map_err(CryptoError::Base64Decode)?;
-    let ciphertext = BASE64_STANDARD.decode(ct_b64).map_err(CryptoError::Base64Decode)?;
+    let nonce = BASE64_STANDARD
+        .decode(nonce_b64)
+        .map_err(CryptoError::Base64Decode)?;
+    let ciphertext = BASE64_STANDARD
+        .decode(ct_b64)
+        .map_err(CryptoError::Base64Decode)?;
 
     if nonce.len() != 12 {
         return Err(CryptoError::Decrypt("invalid nonce length".into()));
@@ -115,7 +143,13 @@ pub fn open_bundle(master: &MasterKey, aad: &[u8], secret: &serde_json::Value) -
         .map_err(|e| CryptoError::Decrypt(e.to_string()))?;
 
     let plaintext = cipher
-        .decrypt(Nonce::from_slice(&nonce), aes_gcm::aead::Payload { msg: &ciphertext, aad })
+        .decrypt(
+            Nonce::from_slice(&nonce),
+            aes_gcm::aead::Payload {
+                msg: &ciphertext,
+                aad,
+            },
+        )
         .map_err(|_| CryptoError::InvalidTag)?;
 
     Ok(plaintext)
@@ -168,7 +202,10 @@ mod tests {
         let ciphertext = cipher
             .encrypt(
                 &nonce,
-                aes_gcm::aead::Payload { msg: plaintext, aad },
+                aes_gcm::aead::Payload {
+                    msg: plaintext,
+                    aad,
+                },
             )
             .unwrap();
         let mut raw = Vec::new();
@@ -271,7 +308,10 @@ mod tests {
     fn test_sha256_hex() {
         let hash = sha256_hex(b"test");
         assert_eq!(hash.len(), 64);
-        assert_eq!(hash, "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08");
+        assert_eq!(
+            hash,
+            "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        );
     }
 
     #[test]
@@ -283,9 +323,13 @@ mod tests {
 
     #[test]
     fn test_master_key_from_env() {
-        unsafe { std::env::set_var("MASTER_KEY", "0123456789abcdef0123456789abcdef"); }
+        unsafe {
+            std::env::set_var("MASTER_KEY", "0123456789abcdef0123456789abcdef");
+        }
         let key = MasterKey::from_env().unwrap();
         assert_eq!(key.as_bytes().len(), 32);
-        unsafe { std::env::remove_var("MASTER_KEY"); }
+        unsafe {
+            std::env::remove_var("MASTER_KEY");
+        }
     }
 }

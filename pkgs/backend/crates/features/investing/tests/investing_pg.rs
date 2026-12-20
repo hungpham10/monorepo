@@ -2,7 +2,7 @@
 //! không có DATABASE_URL. Cần schema ohcl_* (sql/postgres/08) + bảng
 //! ohcl_bank_interest_rate; seed brokers không bắt buộc (skip nếu trống).
 
-use investing::service::Investing;
+use investing::Investing;
 use std::env;
 
 async fn get_db() -> Option<sea_orm::DatabaseConnection> {
@@ -39,7 +39,10 @@ async fn bank_rates_roundtrip_and_broker_resolution() {
     .unwrap();
 
     let rows = inv.list_bank_rates(0, 5).await.unwrap();
-    assert!(rows.iter().any(|r| r.bank == bank && r.rate_12 == Some(4.8)));
+    assert!(
+        rows.iter()
+            .any(|r| r.bank == bank && r.rate_12 == Some(4.8))
+    );
 
     sea_orm::ConnectionTrait::execute(
         &db,

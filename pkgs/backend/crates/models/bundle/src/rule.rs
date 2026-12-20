@@ -75,11 +75,26 @@ mod tests {
             rule("/blog", RuleMode::Protected),
             rule("/blog/public", RuleMode::Public),
         ];
-        assert_eq!(resolve_rule(&rules, "/blog").unwrap().mode, RuleMode::Protected);
-        assert_eq!(resolve_rule(&rules, "/blog/").unwrap().mode, RuleMode::Protected);
-        assert_eq!(resolve_rule(&rules, "/blog/a").unwrap().mode, RuleMode::Protected);
-        assert_eq!(resolve_rule(&rules, "/blog/public").unwrap().mode, RuleMode::Public);
-        assert_eq!(resolve_rule(&rules, "/blog/public/x").unwrap().mode, RuleMode::Public);
+        assert_eq!(
+            resolve_rule(&rules, "/blog").unwrap().mode,
+            RuleMode::Protected
+        );
+        assert_eq!(
+            resolve_rule(&rules, "/blog/").unwrap().mode,
+            RuleMode::Protected
+        );
+        assert_eq!(
+            resolve_rule(&rules, "/blog/a").unwrap().mode,
+            RuleMode::Protected
+        );
+        assert_eq!(
+            resolve_rule(&rules, "/blog/public").unwrap().mode,
+            RuleMode::Public
+        );
+        assert_eq!(
+            resolve_rule(&rules, "/blog/public/x").unwrap().mode,
+            RuleMode::Public
+        );
         assert!(resolve_rule(&rules, "/other").is_none());
     }
 
@@ -89,7 +104,10 @@ mod tests {
             rule("/staff", RuleMode::Public),
             rule("/staff", RuleMode::Protected),
         ];
-        assert_eq!(resolve_rule(&rules, "//staff//x").unwrap().mode, RuleMode::Protected);
+        assert_eq!(
+            resolve_rule(&rules, "//staff//x").unwrap().mode,
+            RuleMode::Protected
+        );
     }
 
     #[test]

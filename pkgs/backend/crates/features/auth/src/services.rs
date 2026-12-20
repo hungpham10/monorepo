@@ -1,7 +1,7 @@
-use crate::store::AuthStore;
 use crate::error::Result;
-use std::sync::Arc;
+use crate::store::AuthStore;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// AuthServices wraps AuthStore and provides higher-level authentication operations
 /// including JWT verification, RBAC permission mapping, and admin token management.
@@ -16,7 +16,9 @@ impl AuthServices {
 
     /// Create AuthServices from TenantStore
     pub fn from_tenant_store(tenant_store: Arc<crate::store::AuthStore>) -> Self {
-        Self { store: tenant_store }
+        Self {
+            store: tenant_store,
+        }
     }
 
     /// Load OIDC configuration for a tenant by name
@@ -24,12 +26,12 @@ impl AuthServices {
         &self,
         tenant_id: i64,
         name: &str,
-    ) -> Result<Option<crate::entity::oidc::Model>> {
+    ) -> Result<Option<crate::entity::OidcModel>> {
         self.store.oidc_config(tenant_id, name).await
     }
 
     /// List roles for a tenant
-    pub async fn list_roles(&self, tenant_id: i64) -> Result<Vec<crate::entity::role::Model>> {
+    pub async fn list_roles(&self, tenant_id: i64) -> Result<Vec<crate::entity::RoleModel>> {
         self.store.list_roles(tenant_id).await
     }
 
@@ -39,7 +41,7 @@ impl AuthServices {
     }
 
     /// List role mappings for a tenant
-    pub async fn list_role_maps(&self, tenant_id: i64) -> Result<Vec<crate::entity::role_map::Model>> {
+    pub async fn list_role_maps(&self, tenant_id: i64) -> Result<Vec<crate::entity::RoleMapModel>> {
         self.store.list_role_maps(tenant_id).await
     }
 }

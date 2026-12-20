@@ -84,11 +84,12 @@ impl JwksCache {
         alg: Algorithm,
     ) -> Result<DecodingKey> {
         let jwks = self.get_jwks(jwks_url).await?;
-        let jwk = jwks
-            .find(kid)
-            .ok_or_else(|| AuthError::JwtVerificationFailed(format!("kid '{}' not in JWKS", kid)))?;
+        let jwk = jwks.find(kid).ok_or_else(|| {
+            AuthError::JwtVerificationFailed(format!("kid '{}' not in JWKS", kid))
+        })?;
 
-        DecodingKey::from_jwk(jwk)
-            .map_err(|e| AuthError::JwtVerificationFailed(format!("invalid JWK for alg {alg:?}: {e}")))
+        DecodingKey::from_jwk(jwk).map_err(|e| {
+            AuthError::JwtVerificationFailed(format!("invalid JWK for alg {alg:?}: {e}"))
+        })
     }
 }

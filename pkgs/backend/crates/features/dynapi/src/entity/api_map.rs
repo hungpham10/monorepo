@@ -1,6 +1,6 @@
 use sea_orm::entity::prelude::*;
 
-/// `sys_api_map` — `parser` lưu `Vec<crate::jq::Operator>` dạng JSONB.
+/// `sys_api_map` — `parser` lưu `Vec<jq::Operator>` dạng JSONB.
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq)]
 #[sea_orm(table_name = "sys_api_map")]
 pub struct Model {

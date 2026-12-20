@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use bundle::{normalize_host, validate, Bundle, RuleMode};
+use bundle::{Bundle, RuleMode, normalize_host, validate};
 
 fn load_fixture() -> Bundle {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/bundle.json");
@@ -72,7 +72,9 @@ fn reserved_and_invalid_slugs_are_rejected() {
 #[test]
 fn protected_rule_without_roles_is_rejected() {
     let mut bundle = load_fixture();
-    bundle.tenants.get_mut("petverse").unwrap().rules[0].required_roles.clear();
+    bundle.tenants.get_mut("petverse").unwrap().rules[0]
+        .required_roles
+        .clear();
     let f = fields(&bundle);
     assert!(f.contains(&"rules".to_string()), "{f:?}");
 }
@@ -89,7 +91,12 @@ fn bad_filemap_src_is_rejected() {
 fn role_closure_gaps_cycles_and_unknown_roles_are_rejected() {
     // Missing entry.
     let mut bundle = load_fixture();
-    bundle.tenants.get_mut("petverse").unwrap().role_closure.remove("staff");
+    bundle
+        .tenants
+        .get_mut("petverse")
+        .unwrap()
+        .role_closure
+        .remove("staff");
     assert!(fields(&bundle).contains(&"role_closure".to_string()));
 
     // Unknown member.
@@ -107,7 +114,8 @@ fn role_closure_gaps_cycles_and_unknown_roles_are_rejected() {
     // Cycle: staff <-> viewer (other than self edges).
     let mut bundle = load_fixture();
     let t = bundle.tenants.get_mut("petverse").unwrap();
-    t.role_closure.insert("viewer".into(), vec!["viewer".into(), "staff".into()]);
+    t.role_closure
+        .insert("viewer".into(), vec!["viewer".into(), "staff".into()]);
     assert!(fields(&bundle).contains(&"role_closure".to_string()));
 }
 

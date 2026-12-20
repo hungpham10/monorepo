@@ -9,7 +9,7 @@ pub mod site;
 
 pub use filter::{FilterCategory, FilterOption};
 pub use product::{
-    Comparison, ComparisonItem, FeedbackMessage, LifeStage, NutritionProfile, Product,
-    ProductType, Species,
+    Comparison, ComparisonItem, FeedbackMessage, LifeStage, NutritionProfile, Product, ProductType,
+    Species,
 };
 pub use site::{NavigationItem, SiteInfo};

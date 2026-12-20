@@ -20,10 +20,7 @@ pub type Test = Arc<
 
 /// Synchronous predicate: `Fn(&AppState, &dyn Input) -> Result<bool, ApiError>`
 pub type SyncTest = Arc<
-    dyn for<'a> Fn(&'a AppState, &'a dyn Input) -> Result<bool, ApiError>
-        + Send
-        + Sync
-        + 'static,
+    dyn for<'a> Fn(&'a AppState, &'a dyn Input) -> Result<bool, ApiError> + Send + Sync + 'static,
 >;
 
 /// Predicate results computed during one request.
@@ -205,9 +202,7 @@ impl Gate {
                 .map(|child| child.resolve_names())
                 .collect::<Result<Vec<_>, _>>()
                 .map(Gate::any),
-            Gate::Not(child) => child
-                .resolve_names()
-                .map(Gate::not),
+            Gate::Not(child) => child.resolve_names().map(Gate::not),
             Gate::Xor(a, b) => Ok(Gate::xor(a.resolve_names()?, b.resolve_names()?)),
         }
     }
@@ -306,7 +301,9 @@ impl Gate {
     ) -> BoxFuture<'a, Result<bool, ApiError>> {
         let fut = async move {
             match self {
-                Gate::Named(name) => Err(ApiError::internal(format!("unresolved gate name: {name}"))),
+                Gate::Named(name) => {
+                    Err(ApiError::internal(format!("unresolved gate name: {name}")))
+                }
                 Gate::Always(v) => Ok(*v),
                 Gate::Sync(test) => test(state, input),
                 Gate::Test(test) => memo.verdict(state, input, test).await,
@@ -341,10 +338,6 @@ impl Gate {
     }
 }
 
-
-
-
-
 impl std::fmt::Debug for Gate {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -355,7 +348,7 @@ impl std::fmt::Debug for Gate {
             Gate::All(v) => write!(f, "All({v:?})"),
             Gate::Any(v) => write!(f, "Any({v:?})"),
             Gate::Not(v) => write!(f, "Not({v:?})"),
-            Gate::Xor(a,b) => write!(f, "Xor({a:?}, {b:?})"),
+            Gate::Xor(a, b) => write!(f, "Xor({a:?}, {b:?})"),
         }
     }
 }
@@ -400,7 +393,10 @@ impl<'de> Deserialize<'de> for Gate {
                             if array.len() != 2 {
                                 return Err("`xor` must have two items".into());
                             }
-                            Ok(Gate::xor(convert(array[0].clone())?, convert(array[1].clone())?))
+                            Ok(Gate::xor(
+                                convert(array[0].clone())?,
+                                convert(array[1].clone())?,
+                            ))
                         }
                         other => Err(format!("unknown gate key: {other}")),
                     }

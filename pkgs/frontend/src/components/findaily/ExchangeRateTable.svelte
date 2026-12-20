@@ -1,11 +1,12 @@
 <script lang="ts">
   import {
-    clientInvestingFetch,
+    clientInvestingApiFetch,
     formatMoney,
     type ExchangeRateRow,
   } from '../../lib/investing';
 
-  // Tỷ giá Vietcombank hôm nay qua endpoint investing `/exchange-rate`
+  // Tỷ giá Vietcombank hôm nay đọc qua `sys_api_map`
+  // (`get-exchange-rate-from-vcb`: URL/parser/ttl cấu hình trong DB).
   // (bản gốc finpathvn tải 30 ngày cho sparkline; ở đây chỉ bảng hiện tại,
   // lịch sử 30 ngày để phase sau khi có endpoint thật ở mono).
   export let slug: string;
@@ -17,9 +18,10 @@
   async function load() {
     const d = new Date();
     const date = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-    const res = await clientInvestingFetch<{ query?: ExchangeRateRow[] }>(
+    const res = await clientInvestingApiFetch<{ query?: ExchangeRateRow[] }>(
       slug,
-      `/exchange-rate?date=${encodeURIComponent(date)}`,
+      'get-exchange-rate-from-vcb',
+      { date },
     );
     loading = false;
     if (res?.query) {

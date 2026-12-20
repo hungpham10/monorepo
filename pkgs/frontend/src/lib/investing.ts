@@ -1,19 +1,23 @@
-//! Client cho API investing của tenant findaily (`/api/<slug>/v1/investing/*`).
+//! Client cho API investing của tenant findaily
+//! (`/api/<slug>/v{1,2}/investing/*`): v1 là OHCL candles, v2 là
+//! stores/prices/symbols và các bản ghi `sys_api_map`.
 //!
 //! SSR: gọi thẳng backend qua internal base (pattern `lib/graphql.ts`:
 //! base-only env runtime, Host header = host tenant để nginx resolve đúng
 //! tenant) — không qua origin công khai. Island (browser): gọi same-origin
-//! qua `tenantApiBase(slug)` như các feature khác.
+//! `/api/<slug>/<version>/investing/*` (version do feature quyết định).
 //!
 //! Shape response giữ contract của algorithm (`{ohcl|stores|prices|query}`)
 //! để port component từ finpathvn ít thay đổi nhất.
 
-import { tenantApiBase } from './api';
 import { graphqlFetch } from './graphql';
 
 const runtimeEnv = (
   globalThis as { process?: { env?: Record<string, string | undefined> } }
 ).process?.env;
+
+/** Major của investing API: v1 = OHCL candles, v2 = stores/prices + rates. */
+export type InvestingApiVersion = 'v1' | 'v2';
 
 export interface Price {
   buy: number;
@@ -110,9 +114,10 @@ export async function serverInvestingFetch<T = unknown>(
   host: string,
   path: string,
   init?: RequestInit,
+  version: InvestingApiVersion = 'v1',
 ): Promise<T | null> {
   try {
-    const res = await fetch(`${internalBase()}/api/${slug}/v1/investing${path}`, {
+    const res = await fetch(`${internalBase()}/api/${slug}/${version}/investing${path}`, {
       ...init,
       headers: { Host: host, ...(init?.headers ?? {}) },
     });
@@ -224,8 +229,43 @@ export async function clientInvestingFetch<T = unknown>(
   path: string,
   init?: RequestInit,
 ): Promise<T | null> {
+  return clientInvestingFetchVersioned<T>(slug, 'v1', path, init);
+}
+
+/** Browser island fetch cho endpoint v2 (`/api/<slug>/v2/investing/*`). */
+export async function clientInvestingV2Fetch<T = unknown>(
+  slug: string,
+  path: string,
+  init?: RequestInit,
+): Promise<T | null> {
+  return clientInvestingFetchVersioned<T>(slug, 'v2', path, init);
+}
+
+/**
+ * Đọc một bản ghi `sys_api_map` theo tên (URL/parser/ttl nằm trong DB).
+ * Query params được backend truyền positionally vào template URL.
+ */
+export async function clientInvestingApiFetch<T = unknown>(
+  slug: string,
+  apiName: string,
+  params: Record<string, string> = {},
+): Promise<T | null> {
+  const qs = new URLSearchParams(params).toString();
+  const suffix = qs ? `?${qs}` : '';
+  return clientInvestingV2Fetch<T>(
+    slug,
+    `/api-map/${encodeURIComponent(apiName)}${suffix}`,
+  );
+}
+
+async function clientInvestingFetchVersioned<T>(
+  slug: string,
+  version: InvestingApiVersion,
+  path: string,
+  init?: RequestInit,
+): Promise<T | null> {
   try {
-    const res = await fetch(`${tenantApiBase(slug)}/investing${path}`, init);
+    const res = await fetch(`/api/${slug}/${version}/investing${path}`, init);
     if (!res.ok) return null;
     return (await res.json()) as T;
   } catch {

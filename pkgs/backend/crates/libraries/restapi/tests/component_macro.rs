@@ -3,8 +3,8 @@ use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
 use library_restapi::{
-    AppState, AssemblyContext, Component, Gate, Handler, Input, Output, Route,
-    component_names, gate, handler, handler_names,
+    AppState, AssemblyContext, Component, Gate, Handler, Input, Output, Route, component_names,
+    gate, handler, handler_names,
 };
 use serde::{Deserialize, Serialize};
 

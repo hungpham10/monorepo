@@ -1,17 +1,15 @@
-use crate::error::{TenantError, Result};
+use crate::error::{Result, TenantError};
 
 /// Reserved slugs that cannot be used by tenants
-pub const RESERVED_SLUGS: &[&str] = &[
-    "admin", "webhook", "healthz", "metrics", "s", "img", "api"
-];
+pub const RESERVED_SLUGS: &[&str] = &["admin", "webhook", "healthz", "metrics", "s", "img", "api"];
 
 /// Normalize host: lowercase, strip port, strip trailing dot
 pub fn normalize_host(input: &str) -> String {
     let mut host = input.trim().to_lowercase();
-    
+
     // Strip trailing dot first
     host = host.trim_end_matches('.').to_string();
-    
+
     // Strip port (everything after last :)
     if let Some(colon_pos) = host.rfind(':') {
         // Only strip if it looks like a port (digits after colon)
@@ -20,7 +18,7 @@ pub fn normalize_host(input: &str) -> String {
             host = host[..colon_pos].to_string();
         }
     }
-    
+
     host
 }
 
@@ -32,7 +30,10 @@ pub fn validate_slug(slug: &str) -> Result<()> {
     if slug.len() > 63 {
         return Err(TenantError::InvalidSlug(format!("{} (too long)", slug)));
     }
-    if !slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+    if !slug
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    {
         return Err(TenantError::InvalidSlug(slug.to_string()));
     }
     if slug.starts_with('-') || slug.ends_with('-') {

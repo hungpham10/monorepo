@@ -5,5 +5,5 @@ mod vault;
 pub use error::{CryptoError, Result};
 pub use master_key::MasterKey;
 pub use vault::{
-    constant_time_eq, open, open_bundle, seal, seal_bundle, sha256_hex, VAULT_VERSION,
+    VAULT_VERSION, constant_time_eq, open, open_bundle, seal, seal_bundle, sha256_hex,
 };

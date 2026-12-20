@@ -240,12 +240,14 @@ CREATE TABLE sys_filemap (
 
 ### 3.11b `sys_api_map` / `sys_table_map` / `sys_database_map` / `sys_articlemap` *(ported)*
 
-Ported from `algorithm/sql/*/03` (logic: `crates/features/admin/src/sys_registry.rs`,
+Ported from `algorithm/sql/*/03` (logic: `crates/features/dynapi` for `sys_api_map`,
+`crates/features/dyntables` for `sys_table_map`/`sys_database_map`, and
+`crates/features/admin/src/content.rs` for `sys_articlemap`/`sys_sitemap`;
 SQL: `sql/*/05-create-sys-api-table-database-article.sql`). The streams/sinks
 tables (`sys_streams`, `sys_sinks`, `sys_link_streams_to_sinks`) were **not** ported.
 
 - `sys_api_map(tenant_id, name, mode)` unique; `parser` is a JSONB `Vec<Operator>`
-  (jq subset: `Match`/`Access`/`Iter`/`Select`, `crates/features/admin/src/jq.rs`)
+  (jq subset: `Match`/`Access`/`Iter`/`Select`, `crates/libraries/jq/src/lib.rs`)
   applied to the HTTP JSON response by `perform_api_*`. `mode`: 0 Unknown, 1 Create,
   2 Delete, 3 Update, 4 Read.
 - `sys_table_map(tenant_id, name)` unique; `schema` is `{"columns":[{"name","kind"}]}`
@@ -372,9 +374,11 @@ CREATE TABLE sys_ui_meta (
 
 SQL: `sql/*/08-create-ohcl-tables.sql`; seed findaily: `sql/postgres/52-seed-findaily.sql`
 (tenant `findaily.vn` id=4, brokers/products/resolutions, `sys_api_map` tenant 4,
-sitemap `/gia-vang`, `/lai-suat`, ...). Logic: crate `features/investing`
-(actix, mount `/api/<slug>/v1/investing/...` khi có `DATABASE_URL`+`MASTER_KEY`):
-v1 candles/brokers/resolutions/products/symbols + indicators CRUD, v2 stores/prices.
+sitemap `/gia-vang`, ...). Logic: crate `features/investing`
+(actix, mount `/api/<slug>/v1|v2/investing/...` khi có `DATABASE_URL`+`MASTER_KEY`):
+v1 candles/brokers/resolutions/products/symbols, v2 stores/prices.
+`GET /api/<slug>/v2/investing/api-map/{name}` performs a `sys_api_map` row
+(tỷ giá: `get-exchange-rate-from-vcb`); URL/parser/ttl nằm trong DB.
 Chưa port: pine compile/compute, heatmap/rrg, SSE, WS v3, astra-render, store search.
 
 ### 3.16 `sys_catalog_batch`

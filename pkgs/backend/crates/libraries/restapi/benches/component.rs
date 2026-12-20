@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use library_restapi::{AppState, Branch, Gate, Handler, Input, Output, Route, handler, gate};
+use library_restapi::{AppState, Branch, Gate, Handler, Input, Output, Route, gate, handler};
 use serde::{Deserialize, Serialize};
 use std::hint::black_box;
 
@@ -35,7 +35,13 @@ impl Handler for EchoHandler {
         &self,
         _state: &AppState,
         input: Box<dyn Input>,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Box<dyn Output>, library_restapi::ApiError>> + Send + '_>> {
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<Output = Result<Box<dyn Output>, library_restapi::ApiError>>
+                + Send
+                + '_,
+        >,
+    > {
         Box::pin(async move {
             let input = library_restapi::downcast::<BenchInput>(input.as_ref()).expect("downcast");
             let value = input.value;
