@@ -15,6 +15,7 @@ members = [
 	"crates/features/data",
 	"crates/features/feedback",
 	"crates/features/storefront",
+	"crates/features/investing",
 	"crates/models/bundle",
 	"crates/models/catalog",
 	"crates/macros/typetag",

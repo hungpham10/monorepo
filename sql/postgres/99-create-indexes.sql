@@ -13,3 +13,7 @@ CREATE INDEX IF NOT EXISTS idx_cat_doc_price           ON sys_catalog_doc(versio
 CREATE INDEX IF NOT EXISTS idx_cat_doc_product         ON sys_catalog_doc(product_id);
 CREATE INDEX IF NOT EXISTS idx_cat_ver_tenant          ON sys_catalog_version(tenant_id, active);
 CREATE INDEX IF NOT EXISTS idx_cat_ver_product         ON sys_catalog_doc(version_id, product_id);
+CREATE INDEX IF NOT EXISTS idx_sys_api_map_tenant      ON sys_api_map(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_sys_table_map_tenant    ON sys_table_map(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_sys_database_map_tenant ON sys_database_map(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_sys_articlemap_tenant   ON sys_articlemap(tenant_id);

@@ -30,4 +30,6 @@ export interface SiteConfig {
   };
   rules: import('./sites/bundle').Rule[];
   files: import('./sites/bundle').FileRule[];
+  /** Public sitemap entries đã lọc hidden ở backend exporter (xem bundle.ts). */
+  sitemap: import('./sites/bundle').SitemapEntry[];
 }

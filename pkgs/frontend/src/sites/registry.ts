@@ -34,6 +34,7 @@ function toSiteConfig(slug: string, tenant: Tenant, hosts: string[]): SiteConfig
     theme: { tokens: tenant.theme?.tokens ?? {} },
     rules: tenant.rules ?? [],
     files: tenant.files ?? [],
+    sitemap: tenant.sitemap?.entries ?? [],
   };
 }
 

@@ -3,7 +3,8 @@
   "generated_at": "2026-12-05T00:00:00Z",
   "hosts": {
     "petverse.vn": "petverse",
-    "localhost": "petverse"
+    "localhost": "petverse",
+    "findaily.vn": "findaily"
   },
   "tenants": {
     "petverse": {
@@ -137,6 +138,30 @@
           }
         }
       }
+    },
+    "findaily": {
+      "tenant_id": 4,
+      "brand": "Findaily",
+      "theme": {
+        "tokens": {
+          "--lc-primary": "#0069A8",
+          "--lc-accent": "#155DFC"
+        }
+      },
+      "rules": [],
+      "roles": {},
+      "role_closure": {},
+      "files": [],
+      "sitemap": {
+        "entries": [
+          { "loc": "/", "freq": "daily", "priority": 1.0 },
+          { "loc": "/gia-vang", "freq": "hourly", "priority": 0.9 },
+          { "loc": "/gia-vang-the-gioi", "freq": "hourly", "priority": 0.8 },
+          { "loc": "/lai-suat", "freq": "daily", "priority": 0.7 }
+        ]
+      },
+      "ui": null
     }
+
   }
 }

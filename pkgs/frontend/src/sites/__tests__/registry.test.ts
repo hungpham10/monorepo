@@ -80,8 +80,10 @@ describe('sites/registry (Host → tenant qua bundle)', () => {
   it('lists each tenant once', async () => {
     const { listTenants } = await loadRegistry();
     const tenants = listTenants();
-    expect(tenants).toHaveLength(1);
+    expect(tenants).toHaveLength(2);
     expect(tenants[0].slug).toBe('petverse');
+    expect(tenants[1].slug).toBe('findaily');
+    expect(new Set(tenants[1].hosts)).toEqual(new Set(['findaily.vn']));
     expect(new Set(tenants[0].hosts)).toEqual(new Set(['localhost', 'petverse.vn']));
   });
 

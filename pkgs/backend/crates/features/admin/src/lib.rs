@@ -6,6 +6,9 @@
 
 pub mod admin;
 pub mod config;
+pub mod entity;
+pub mod jq;
+pub mod sys_registry;
 pub mod routes;
 pub mod ui;
 
@@ -19,9 +22,12 @@ use token::{TokenError, TokenServices, TokenStore};
 
 pub use config::AdminConfig;
 pub use routes::AdminRuntime;
+pub use sys_registry::SysRegistryService;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AdminError {
+    #[error("sys registry: {0}")]
+    SysRegistry(#[from] sys_registry::SysError),
     #[error("tenant: {0}")]
     Tenant(#[from] TenantError),
     #[error("token: {0}")]
@@ -43,6 +49,8 @@ pub struct AdminServices {
     pub db: DatabaseConnection,
     pub auth_store: Arc<auth::store::AuthStore>,
     pub master_key: MasterKey,
+    /// API/table/article registry port từ algorithm (`sys_api_map`, `sys_table_map`, `sys_database_map`, `sys_articlemap`).
+    pub sys_registry: Arc<SysRegistryService>,
     pub jwks_cache_ttl_secs: u64,
     pub clock_skew_secs: u64,
 }
@@ -57,11 +65,13 @@ impl AdminServices {
         let store = Arc::new(TenantStore::new(db.clone()));
 
         let master_key = MasterKey::parse(&config.master_key)?;
-        let tokens = TokenServices::new(Arc::new(TokenStore::new(
+        let token_store = Arc::new(TokenStore::new(
             db.clone(),
             master_key.clone(),
             config.service_token_cache_ttl_secs,
-        )));
+        ));
+        let sys_registry = Arc::new(SysRegistryService::new(db.clone(), token_store.clone()));
+        let tokens = TokenServices::new(token_store);
 
         let auth_store = Arc::new(auth::store::AuthStore::new(db.clone()));
         let auth = AuthServices::new(auth_store.clone());
@@ -73,6 +83,7 @@ impl AdminServices {
             db,
             auth_store,
             master_key,
+            sys_registry,
             jwks_cache_ttl_secs: config.jwks_cache_ttl_secs,
             clock_skew_secs: config.clock_skew_secs,
         })

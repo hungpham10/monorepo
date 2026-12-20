@@ -22,6 +22,8 @@ library-typetag = { path = "../libraries/typetag" }
 data = { path = "../features/data" }
 bundle = { path = "../models/bundle" }
 admin = { path = "../features/admin" }
+token = { path = "../features/token" }
+investing = { path = "../features/investing" }
 feedback = { path = "../features/feedback" }
 storefront = { path = "../features/storefront" }
 search = { path = "../libraries/search" }
@@ -30,6 +32,7 @@ catalog = { path = "../models/catalog" }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 actix-web = { workspace = true }
+sea-orm = { workspace = true, features = ["sqlx-postgres", "runtime-tokio-rustls"] }
 actix-rt = { workspace = true }
 hmac = { workspace = true }
 sha2 = { workspace = true }

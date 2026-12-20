@@ -129,6 +129,35 @@ pub async fn run(
 
     let mut configures: Vec<Configure> = Vec::new();
 
+    // Investing (OHCL/gold) — cần DB + MASTER_KEY (seal DSN/token). Thiếu
+    // một trong hai thì không mount route nào (không crash listener).
+    let investing_svc: Option<Arc<investing::InvestingService>> =
+        match (std::env::var("DATABASE_URL"), crypto::MasterKey::from_env()) {
+            (Ok(url), Ok(master_key)) => {
+                match sea_orm::Database::connect(&url).await {
+                    Ok(db) => {
+                        let token_store = Arc::new(token::TokenStore::new(db.clone(), master_key, 300));
+                        let registry = Arc::new(admin::SysRegistryService::new(db.clone(), token_store.clone()));
+                        match investing::InvestingService::new(db, registry, token_store) {
+                            Ok(svc) => {
+                                eprintln!("investing: /api/<slug>/v1/investing enabled");
+                                Some(Arc::new(svc))
+                            }
+                            Err(e) => {
+                                eprintln!("investing: init failed ({e}); routes disabled");
+                                None
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("investing: DB connect failed ({e}); routes disabled");
+                        None
+                    }
+                }
+            }
+            _ => None,
+        };
+
     // S3 object store for `/img/<src>`. When S3_BUCKET is unset the route
     // stays mounted and serves the default image so product images never 404.
     let image_store: Option<Arc<dyn crate::api::s3::ObjectStore>> =
@@ -184,6 +213,14 @@ pub async fn run(
                         source,
                         cfg.clone(),
                     ));
+                }
+
+                if let Some(svc) = &investing_svc {
+                    configures.push(std::sync::Arc::new(investing::routes::configure(
+                        &slug,
+                        runtime.tenant_id,
+                        svc.clone(),
+                    )) as Configure);
                 }
 
                 if let Some(store) = &store {

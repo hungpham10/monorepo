@@ -238,6 +238,24 @@ CREATE TABLE sys_filemap (
 
 `sys_device_code`, `sys_long_sessions`, `sys_short_sessions` are **not part of the lazycat schema**. Delete the `07-*` bootstrap files and their triggers; sessions live at the edge (`shm`, later Redis).
 
+### 3.11b `sys_api_map` / `sys_table_map` / `sys_database_map` / `sys_articlemap` *(ported)*
+
+Ported from `algorithm/sql/*/03` (logic: `crates/features/admin/src/sys_registry.rs`,
+SQL: `sql/*/05-create-sys-api-table-database-article.sql`). The streams/sinks
+tables (`sys_streams`, `sys_sinks`, `sys_link_streams_to_sinks`) were **not** ported.
+
+- `sys_api_map(tenant_id, name, mode)` unique; `parser` is a JSONB `Vec<Operator>`
+  (jq subset: `Match`/`Access`/`Iter`/`Select`, `crates/features/admin/src/jq.rs`)
+  applied to the HTTP JSON response by `perform_api_*`. `mode`: 0 Unknown, 1 Create,
+  2 Delete, 3 Update, 4 Read.
+- `sys_table_map(tenant_id, name)` unique; `schema` is `{"columns":[{"name","kind"}]}`
+  with `kind` in `i32|i64|string|real`. `backend`: 0 Unknown, 1 Rdbms, 2 Duckdb
+  (only Rdbms is implemented).
+- `sys_database_map(tenant_id, table_id)` unique; `token` is the **service name** in
+  `sys_token_map` holding the sealed DSN — not the DSN itself.
+- `sys_articlemap(tenant_id, loc)` unique. (The algorithm entity misnamed the table
+  `sys_article_map`; the SQL name `sys_articlemap` wins.)
+
 ### 3.12 `sys_catalog_version`
 
 ```sql
@@ -349,6 +367,15 @@ CREATE TABLE sys_ui_meta (
 - Writes go through the admin API (RG4), **not** `/v1/ingest` — ingest is
   the sheet values-grid path; a UI doc is JSON validated by `validate_ui`
   (publish gate). Same staging discipline, different payload.
+
+### 3.15b `ohcl_*` (investing, port từ algorithm)
+
+SQL: `sql/*/08-create-ohcl-tables.sql`; seed findaily: `sql/postgres/52-seed-findaily.sql`
+(tenant `findaily.vn` id=4, brokers/products/resolutions, `sys_api_map` tenant 4,
+sitemap `/gia-vang`, `/lai-suat`, ...). Logic: crate `features/investing`
+(actix, mount `/api/<slug>/v1/investing/...` khi có `DATABASE_URL`+`MASTER_KEY`):
+v1 candles/brokers/resolutions/products/symbols + indicators CRUD, v2 stores/prices.
+Chưa port: pine compile/compute, heatmap/rrg, SSE, WS v3, astra-render, store search.
 
 ### 3.16 `sys_catalog_batch`
 

@@ -224,12 +224,14 @@ dependencies = [
  "chrono",
  "crypto",
  "data",
+ "reqwest",
  "sea-orm",
  "serde",
  "serde_json",
  "tenant",
  "thiserror 1.0.69",
  "token",
+ "tokio",
 ]
 
 [[package]]
@@ -1375,15 +1377,18 @@ dependencies = [
  "feedback",
  "hex",
  "hmac 0.12.1",
+ "investing",
  "library-restapi",
  "library-typetag",
  "regex",
+ "sea-orm",
  "search",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "storefront",
  "tempfile",
+ "token",
 ]
 
 [[package]]
@@ -2785,6 +2790,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6928282826c822ad91bf1c9a1cb90a30ba1c26770749929b4656cd6be829cd7c"
 dependencies = [
  "rustversion",
+]
+
+[[package]]
+name = "investing"
+version = "1.0.41"
+dependencies = [
+ "actix-web",
+ "admin",
+ "chrono",
+ "reqwest",
+ "sea-orm",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "token",
 ]
 
 [[package]]
