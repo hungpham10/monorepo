@@ -122,12 +122,11 @@ jobs:
           IMAGE_TAG: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
-          # A plain build leaves the image in the local daemon; --push does
-          # not publish a SAVE IMAGE whose name comes from
-          # --IMAGE_NAME/--IMAGE_TAG (builds are cached, so a second --push
-          # run has nothing to upload and pushes nothing). Push explicitly
-          # so the tag exists before the alias step resolves it.
-          earthly --ci +image --IMAGE_NAME="$IMAGE_NAME" --IMAGE_TAG="$IMAGE_TAG"
+          # Earthly builds into its own BuildKit daemon, so a plain build leaves
+          # no image in the runner's Docker daemon and `docker push` fails with
+          # "tag does not exist". --image exports the built image to the host
+          # daemon; --push would skip exporting and only push.
+          earthly --ci --image +image --IMAGE_NAME="$IMAGE_NAME" --IMAGE_TAG="$IMAGE_TAG"
           docker push "$IMAGE_NAME:$IMAGE_TAG"
 
       - name: Verify image tag exists in registry
