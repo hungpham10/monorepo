@@ -1,0 +1,63 @@
+---
+import FindailyLayout from '../../components/findaily/FindailyLayout.astro';
+import StoreDirectory from '../../components/findaily/StoreDirectory.svelte';
+import { fetchStores } from '../../lib/investing';
+import type { SiteConfig } from '../../env.d.ts';
+
+// Trang investing của tenant findaily (port từ finpathvn `gia-vang/index`):
+// dữ liệu lấy SSR từ API investing của chính tenant, không qua GraphQL
+// astra-render như bản gốc (endpoint đó chưa port).
+const site = Astro.locals.site as SiteConfig | null;
+if (!site || site.slug !== 'findaily') {
+  return new Response('Not found', { status: 404 });
+}
+const host = Astro.request.headers.host ?? site.hosts[0] ?? 'localhost';
+const stores = await fetchStores(site.slug, host);
+const provinces = [...new Set(stores.flatMap((s) => (s.locations ?? []).map((l) => l.province).filter(Boolean) as string[]))].sort();
+---
+
+<FindailyLayout
+  site={site}
+  title="Thông tin các Tiệm Vàng uy tín toàn quốc - Findaily"
+  description="Danh sách các thương hiệu vàng, tiệm vàng lớn uy tín toàn quốc như SJC, DOJI, Bảo Tín Minh Châu, Ancarat... Tra cứu địa chỉ chi nhánh và bảng giá vàng trực tuyến."
+>
+  <div class="py-8">
+    <div class="mb-10">
+      <p class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-50 text-amber-800 text-xs font-semibold mb-4">
+        <span class="text-amber-600 font-bold">✦</span> Hệ thống dữ liệu UAT công khai
+      </p>
+      <h1 class="text-4xl md:text-5xl font-black tracking-tight">
+        Thông tin các <span class="text-amber-600">Tiệm Vàng</span>
+      </h1>
+      <p class="mt-4 text-sm md:text-base text-text-secondary max-w-2xl leading-relaxed">
+        Tra cứu hệ thống chi nhánh cửa hàng, mạng lưới giao dịch và bảng
+        giá vàng chi tiết của các thương hiệu kim hoàn uy tín hàng đầu tại Việt Nam.
+      </p>
+    </div>
+
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-10">
+      <div class="bg-white border border-border rounded-2xl p-5 shadow-sm">
+        <span class="text-[10px] uppercase tracking-wider font-semibold text-text-secondary block mb-1">Thương hiệu</span>
+        <span class="text-2xl md:text-3xl font-black font-mono">{stores.length}</span>
+        <span class="text-xs text-text-secondary block mt-1">Đang hoạt động</span>
+      </div>
+      <div class="bg-white border border-border rounded-2xl p-5 shadow-sm">
+        <span class="text-[10px] uppercase tracking-wider font-semibold text-text-secondary block mb-1">Mạng lưới</span>
+        <span class="text-2xl md:text-3xl font-black font-mono">{provinces.length}</span>
+        <span class="text-xs text-text-secondary block mt-1">Tỉnh thành toàn quốc</span>
+      </div>
+      <div class="bg-white border border-border rounded-2xl p-5 shadow-sm">
+        <span class="text-[10px] uppercase tracking-wider font-semibold text-text-secondary block mb-1">Dữ liệu</span>
+        <span class="text-2xl md:text-3xl font-black text-emerald-600 font-mono">LIVE</span>
+        <span class="text-xs text-text-secondary block mt-1">Cập nhật tức thời</span>
+      </div>
+      <div class="bg-white border border-border rounded-2xl p-5 shadow-sm">
+        <span class="text-[10px] uppercase tracking-wider font-semibold text-text-secondary block mb-1">Độ chính xác</span>
+        <span class="text-2xl md:text-3xl font-black font-mono">100%</span>
+        <span class="text-xs text-text-secondary block mt-1">Minh bạch thị trường</span>
+      </div>
+    </div>
+
+    <StoreDirectory client:visible stores={stores} provinces={provinces} />
+  </div>
+</FindailyLayout>

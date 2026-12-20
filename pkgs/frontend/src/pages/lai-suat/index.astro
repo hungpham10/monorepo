@@ -1,0 +1,99 @@
+---
+import FindailyLayout from '../../components/findaily/FindailyLayout.astro';
+import ExchangeRateTable from '../../components/findaily/ExchangeRateTable.svelte';
+import { fetchBankRates, formatRate, type BankRate } from '../../lib/investing';
+import type { SiteConfig } from '../../env.d.ts';
+
+// Lãi suất ngân hàng (port từ finpathvn `lai-suat` + `bank/BankRates`):
+// SSR hai kênh online (0) / tại quầy (1) từ endpoint investing mới
+// `/bank-rates`; phần tỷ giá ngoại tệ nằm ở island cuối trang.
+const site = Astro.locals.site as SiteConfig | null;
+if (!site || site.slug !== 'findaily') {
+  return new Response('Not found', { status: 404 });
+}
+const host = Astro.request.headers.host ?? site.hosts[0] ?? 'localhost';
+const [onlineRates, counterRates] = await Promise.all([
+  fetchBankRates(site.slug, host, 0),
+  fetchBankRates(site.slug, host, 1),
+]);
+const currentDate = new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+
+function initials(bank: string): string {
+  return bank.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase();
+}
+---
+
+<FindailyLayout
+  site={site}
+  title="Lãi suất ngân hàng hôm nay - So sánh lãi suất gửi tiết kiệm mới nhất"
+  description="Bảng so sánh lãi suất gửi tiết kiệm Online và tại quầy của tất cả ngân hàng thương mại Việt Nam. Cập nhật dữ liệu mới nhất từ các ngân hàng."
+>
+  <div class="py-6 max-w-[1200px]">
+    <nav class="flex text-xs text-text-secondary font-semibold mb-6 gap-1.5 items-center" aria-label="Breadcrumb">
+      <a href="/gia-vang" class="hover:underline">Trang chủ</a>
+      <span>/</span>
+      <span>Lãi suất ngân hàng</span>
+    </nav>
+
+    <div class="flex flex-col md:flex-row md:items-center justify-between mb-6 gap-2">
+      <h1 class="text-2xl md:text-3xl font-bold tracking-tight">Lãi suất ngân hàng hôm nay</h1>
+      <p class="text-xs text-text-secondary bg-slate-100 px-3 py-1.5 rounded-md self-start">Cập nhật: {currentDate}</p>
+    </div>
+
+    {onlineRates.length === 0 && counterRates.length === 0 ? (
+      <p class="text-sm text-text-secondary bg-slate-50 border border-border rounded-2xl px-4 py-6 text-center">
+        Chưa có dữ liệu lãi suất. Vui lòng thử lại sau.
+      </p>
+    ) : (
+      <div class="grid lg:grid-cols-2 gap-8 items-start">
+        {([
+          { title: 'Gửi tiết kiệm Online', rows: onlineRates },
+          { title: 'Gửi tiết kiệm tại quầy', rows: counterRates },
+        ] as { title: string; rows: BankRate[] }[]).map(
+          ({ title, rows }) =>
+            rows.length > 0 && (
+              <section class="bg-white rounded-2xl border border-border shadow-sm overflow-hidden">
+                <h2 class="px-5 py-4 font-bold border-b border-border">{title}</h2>
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left border-collapse min-w-[440px]">
+                    <thead>
+                      <tr class="bg-slate-50/70 text-[11px] font-bold uppercase tracking-wider text-text-secondary">
+                        <th class="py-3 px-5">Ngân hàng</th>
+                        <th class="py-3 px-3 text-center">1T</th>
+                        <th class="py-3 px-3 text-center">3T</th>
+                        <th class="py-3 px-3 text-center">6T</th>
+                        <th class="py-3 px-3 text-center">9T</th>
+                        <th class="py-3 px-5 text-center">12T</th>
+                      </tr>
+                    </thead>
+                    <tbody class="text-sm divide-y divide-border">
+                      {rows.map((r) => (
+                        <tr class="hover:bg-amber-50/40">
+                          <td class="py-3 px-5">
+                            <span class="inline-flex w-7 h-7 rounded-full bg-slate-100 font-bold text-[10px] items-center justify-center mr-2 align-middle">
+                              {initials(r.bank)}
+                            </span>
+                            <span class="font-semibold">{r.bank}</span>
+                          </td>
+                          <td class="py-3 px-3 text-center">{formatRate(r.rate_1)}</td>
+                          <td class="py-3 px-3 text-center">{formatRate(r.rate_3)}</td>
+                          <td class="py-3 px-3 text-center font-semibold">{formatRate(r.rate_6)}</td>
+                          <td class="py-3 px-3 text-center">{formatRate(r.rate_9)}</td>
+                          <td class="py-3 px-5 text-center font-bold">{formatRate(r.rate_12)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            ),
+        )}
+      </div>
+    )}
+
+    <section id="exchange-rates" class="mt-14">
+      <h2 class="text-xl md:text-2xl font-bold tracking-tight mb-4">Tỷ giá ngoại tệ</h2>
+      <ExchangeRateTable client:visible slug={site.slug} />
+    </section>
+  </div>
+</FindailyLayout>

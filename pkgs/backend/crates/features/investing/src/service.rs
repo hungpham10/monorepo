@@ -2097,3 +2097,46 @@ impl Investing {
 
 }
 
+
+// ─── Bank interest rates (bản gốc đi qua generic table-query ở nginx) ───────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BankRateRow {
+    pub bank: String,
+    pub channel: i32,
+    pub rate_1: Option<f32>,
+    pub rate_3: Option<f32>,
+    pub rate_6: Option<f32>,
+    pub rate_9: Option<f32>,
+    pub rate_12: Option<f32>,
+}
+
+impl Investing {
+    /// Lãi suất ngân hàng theo kênh (0=online, 1=tại quầy), cao nhất trước.
+    pub async fn list_bank_rates(&self, channel: i32, limit: u64) -> Result<Vec<BankRateRow>, DbErr> {
+        use sea_orm::{ConnectionTrait, DatabaseBackend, QueryResult, Statement};
+        let rows: Vec<QueryResult> = self
+            .db
+            .query_all(Statement::from_sql_and_values(
+                DatabaseBackend::Postgres,
+                "SELECT bank, channel, rate_1, rate_3, rate_6, rate_9, rate_12 \
+                 FROM ohcl_bank_interest_rate WHERE channel = $1 \
+                 ORDER BY rate_12 DESC NULLS LAST LIMIT $2".to_string(),
+                vec![sea_orm::Value::Int(Some(channel)), sea_orm::Value::BigInt(Some(limit as i64))],
+            ))
+            .await?;
+        rows.iter()
+            .map(|r| {
+                Ok(BankRateRow {
+                    bank: r.try_get("", "bank")?,
+                    channel: r.try_get("", "channel")?,
+                    rate_1: r.try_get("", "rate_1")?,
+                    rate_3: r.try_get("", "rate_3")?,
+                    rate_6: r.try_get("", "rate_6")?,
+                    rate_9: r.try_get("", "rate_9")?,
+                    rate_12: r.try_get("", "rate_12")?,
+                })
+            })
+            .collect()
+    }
+}

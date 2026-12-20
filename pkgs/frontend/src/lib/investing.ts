@@ -1,0 +1,242 @@
+//! Client cho API investing của tenant findaily (`/api/<slug>/v1/investing/*`).
+//!
+//! SSR: gọi thẳng backend qua internal base (pattern `lib/graphql.ts`:
+//! base-only env runtime, Host header = host tenant để nginx resolve đúng
+//! tenant) — không qua origin công khai. Island (browser): gọi same-origin
+//! qua `tenantApiBase(slug)` như các feature khác.
+//!
+//! Shape response giữ contract của algorithm (`{ohcl|stores|prices|query}`)
+//! để port component từ finpathvn ít thay đổi nhất.
+
+import { tenantApiBase } from './api';
+
+const runtimeEnv = (
+  globalThis as { process?: { env?: Record<string, string | undefined> } }
+).process?.env;
+
+export interface Price {
+  buy: number;
+  sell: number;
+  diff?: [number, number] | null;
+  timestamp?: number | null;
+}
+
+export interface StoreLocation {
+  address?: string | null;
+  district?: string | null;
+  province?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+}
+
+export interface StoreProduct {
+  id?: number | null;
+  name?: string | null;
+  price?: Price | null;
+  symbol?: string | null;
+}
+
+export interface Store {
+  id?: number | null;
+  name?: string | null;
+  price?: Price | null;
+  locations?: StoreLocation[] | null;
+  products?: { data?: StoreProduct[]; next_after?: number | null } | null;
+}
+
+export interface Candle {
+  t: number;
+  o: number;
+  h: number;
+  l: number;
+  c: number;
+  v: number;
+}
+
+export interface BankRate {
+  bank: string;
+  channel: number;
+  rate_1?: number | null;
+  rate_3?: number | null;
+  rate_6?: number | null;
+  rate_9?: number | null;
+  rate_12?: number | null;
+}
+
+export interface ExchangeRateRow {
+  currencyCode?: string;
+  cash?: string | number;
+  sell?: string | number;
+  [key: string]: unknown;
+}
+
+/** `1000000` → `1.000.000` (giá vàng Việt Nam không lấy phần thập phân). */
+export function formatPrice(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '—';
+  const n = Number(value);
+  return Number.isNaN(n) ? '—' : n.toLocaleString('vi-VN');
+}
+
+/** Tỷ giá ngoại tệ: 2 số lẻ như bản gốc (`formatMoney` bên finpathvn). */
+export function formatMoney(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '—';
+  const n = Number(value);
+  return Number.isNaN(n)
+    ? String(value)
+    : n.toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+export function formatRate(value?: number | null): string {
+  return value === null || value === undefined ? '—' : `${Number(value).toFixed(2)}%`;
+}
+
+// ─── SSR fetch ───────────────────────────────────────────────────────────────
+
+function internalBase(): string {
+  return (
+    runtimeEnv?.INTERNAL_API_URL ??
+    runtimeEnv?.INTERNAL_GRAPHQL_URL ??
+    'http://127.0.0.1:80'
+  ).replace(/\/+$/, '');
+}
+
+/**
+ * Fetch investing API ở server. Lỗi mạng/HTTP → `null` để page render
+ * empty-state (không throw làm hỏng SSR như pattern Header/Footer).
+ */
+export async function serverInvestingFetch<T = unknown>(
+  slug: string,
+  host: string,
+  path: string,
+  init?: RequestInit,
+): Promise<T | null> {
+  try {
+    const res = await fetch(`${internalBase()}/api/${slug}/v1/investing${path}`, {
+      ...init,
+      headers: { Host: host, ...(init?.headers ?? {}) },
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchStores(
+  slug: string,
+  host: string,
+  limit = 100,
+): Promise<Store[]> {
+  const res = await serverInvestingFetch<{ stores?: { data?: Store[] } }>(
+    slug,
+    host,
+    `/stores?limit=${limit}&detail=true`,
+  );
+  return res?.stores?.data ?? [];
+}
+
+export async function fetchStoreDetail(
+  slug: string,
+  host: string,
+  store: string,
+): Promise<Store | null> {
+  const res = await serverInvestingFetch<{ store?: Store }>(
+    slug,
+    host,
+    `/stores/${encodeURIComponent(store)}/products?limit=100&detail=true`,
+  );
+  return res?.store ?? null;
+}
+
+export async function fetchCandles(
+  slug: string,
+  host: string,
+  broker: string,
+  symbol: string,
+  resolution: string,
+  from: number,
+  to: number,
+): Promise<Candle[]> {
+  const qs = new URLSearchParams({
+    resolution,
+    from: String(from),
+    to: String(to),
+    limit: '500',
+  });
+  const res = await serverInvestingFetch<{ ohcl?: Candle[] }>(
+    slug,
+    host,
+    `/ohcl/candles/${encodeURIComponent(broker)}/${encodeURIComponent(symbol)}?${qs}`,
+  );
+  return res?.ohcl ?? [];
+}
+
+export async function fetchBankRates(
+  slug: string,
+  host: string,
+  channel: number,
+  limit = 50,
+): Promise<BankRate[]> {
+  const res = await serverInvestingFetch<{ query?: BankRate[] }>(slug, host, '/bank-rates', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ channel, limit }),
+  });
+  return res?.query ?? [];
+}
+
+// ─── Client (browser island) ─────────────────────────────────────────────────
+
+export async function clientInvestingFetch<T = unknown>(
+  slug: string,
+  path: string,
+  init?: RequestInit,
+): Promise<T | null> {
+  try {
+    const res = await fetch(`${tenantApiBase(slug)}/investing${path}`, init);
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+// ─── Candle chart geometry (thuần, có test) ──────────────────────────────────
+
+export interface CandleRect {
+  x: number;
+  bodyY: number;
+  bodyH: number;
+  wickY1: number;
+  wickY2: number;
+  up: boolean;
+  t: number;
+}
+
+/** Layout nến SVG: padding đều hai trục, thân nến rộng 60% bước. */
+export function candleLayout(
+  candles: Candle[],
+  width: number,
+  height: number,
+  pad = 8,
+): CandleRect[] {
+  if (!candles.length) return [];
+  const lo = Math.min(...candles.map((c) => c.l));
+  const hi = Math.max(...candles.map((c) => c.h));
+  const span = hi - lo || 1;
+  const y = (v: number) => pad + ((hi - v) / span) * (height - pad * 2);
+  const step = (width - pad * 2) / candles.length;
+  return candles.map((c, i) => {
+    const bodyTop = y(Math.max(c.o, c.c));
+    const bodyBot = y(Math.min(c.o, c.c));
+    return {
+      x: pad + i * step + step * 0.2,
+      bodyY: bodyTop,
+      bodyH: Math.max(1, bodyBot - bodyTop),
+      wickY1: y(c.h),
+      wickY2: y(c.l),
+      up: c.c >= c.o,
+      t: c.t,
+    };
+  });
+}

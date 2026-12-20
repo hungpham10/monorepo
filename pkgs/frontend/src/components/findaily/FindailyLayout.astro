@@ -1,0 +1,65 @@
+---
+import '../../styles/global.css';
+import ThemeVars from '../ThemeVars.astro';
+import { findailyNav } from '../../sites/findaily/config';
+import { tenantApiBase } from '../../lib/api';
+import type { SiteConfig } from '../../env.d.ts';
+
+// Layout riêng cho tenant findaily: Header/Footer dùng chung của mono
+// fetch navigation/siteInfo của petverse qua GraphQL (sai tenant), nên
+// findaily dùng header/footer tĩnh theo brand trong bundle + theme tokens
+// (`--lc-primary` từ DESIGN.md của findaily, render bởi ThemeVars).
+
+interface Props {
+  site: SiteConfig;
+  title: string;
+  description: string;
+}
+
+const { site, title, description } = Astro.props;
+const apiBase = tenantApiBase(site.slug);
+const year = new Date().getFullYear();
+---
+
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <ThemeVars site={site} />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="lc-api-base" content={apiBase} />
+    <link rel="canonical" href={new URL(Astro.url.pathname, Astro.url.origin).href} />
+  </head>
+  <body class="bg-background text-text">
+    <header class="border-b border-border bg-white/90 backdrop-blur sticky top-0 z-40">
+      <div class="max-w-[1200px] mx-auto px-4 h-16 flex items-center justify-between gap-4">
+        <a href="/gia-vang" class="flex items-center gap-2 font-black text-lg tracking-tight" style="color:var(--lc-primary,#0069A8)">
+          <span aria-hidden="true">✦</span>{site.brand}
+        </a>
+        <nav class="flex items-center gap-1 sm:gap-2 text-sm font-semibold overflow-x-auto">
+          {findailyNav.map((item) => (
+            <a
+              href={item.href}
+              class="px-3 py-2 rounded-full hover:bg-amber-50 whitespace-nowrap"
+              aria-current={Astro.url.pathname.startsWith(item.href) ? 'page' : undefined}
+            >
+              {item.label}
+            </a>
+          ))}
+        </nav>
+      </div>
+    </header>
+    <main class="lc-page px-4">
+      <slot />
+    </main>
+    <footer class="border-t border-border mt-16">
+      <div class="max-w-[1200px] mx-auto px-4 py-8 text-sm text-text-secondary flex flex-col sm:flex-row justify-between gap-2">
+        <p>© {year} {site.brand}. Dữ liệu giá vàng/lãi suất mang tính tham khảo.</p>
+        <p>
+          <a class="hover:underline" href="/sitemap.xml">Sitemap</a>
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

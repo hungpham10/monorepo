@@ -16,6 +16,12 @@ import type { SiteConfig } from '../env.d.ts';
 const site = Astro.locals.site as SiteConfig | null;
 const apiBase = site ? tenantApiBase(site.slug) : '';
 
+// Tenant findaily không dùng storefront petverse: trang chủ của họ là
+// danh mục tiệm vàng. Redirect ở đây thay vì render ScreenRenderer sai tenant.
+if (site?.slug === 'findaily') {
+  return Astro.redirect('/gia-vang');
+}
+
 // Layer 0 (docs/10): screen `home` qua GraphQL → bundle.ui → static (fallback dưới).
 // Figma Home: chỉ ô tìm kiếm (submit → /search), chips, feedback, footer.
 // KHÔNG có lưới sản phẩm / thanh so sánh ở home.

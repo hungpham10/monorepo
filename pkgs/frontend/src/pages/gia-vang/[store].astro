@@ -1,0 +1,74 @@
+---
+import FindailyLayout from '../../components/findaily/FindailyLayout.astro';
+import PriceTable from '../../components/findaily/PriceTable.astro';
+import { fetchStoreDetail } from '../../lib/investing';
+import type { SiteConfig } from '../../env.d.ts';
+
+// Chi tiết một tiệm vàng (port từ finpathvn `gia-vang/[store]`): SSR theo
+// param store (không getStaticPaths như bản gốc static — route này phải
+// resolve tenant theo Host nên giữ SSR như mọi trang mono).
+const site = Astro.locals.site as SiteConfig | null;
+if (!site || site.slug !== 'findaily') {
+  return new Response('Not found', { status: 404 });
+}
+const storeName = decodeURIComponent(Astro.params.store ?? '');
+const host = Astro.request.headers.host ?? site.hosts[0] ?? 'localhost';
+const store = await fetchStoreDetail(site.slug, host, storeName);
+const products = store?.products?.data ?? [];
+const locations = store?.locations ?? [];
+const branchesByProvince = locations.reduce<Record<string, typeof locations>>((acc, loc) => {
+  const prov = loc.province || 'Tỉnh thành khác';
+  (acc[prov] ??= []).push(loc);
+  return acc;
+}, {});
+const provinceList = Object.keys(branchesByProvince).sort();
+---
+
+<FindailyLayout
+  site={site}
+  title={`Giá vàng ${storeName} hôm nay - Bảng giá trực tuyến chi tiết`}
+  description={`Cập nhật liên tục giá vàng mua vào - bán ra của tiệm vàng ${storeName} hôm nay. Tra cứu mạng lưới chi nhánh, địa chỉ cửa hàng giao dịch.`}
+>
+  <nav class="flex text-xs text-text-secondary font-semibold mb-6 gap-1.5 items-center py-6" aria-label="Breadcrumb">
+    <a href="/gia-vang" class="hover:underline">Trang chủ</a>
+    <span>/</span>
+    <a href="/gia-vang" class="hover:underline">Tiệm vàng</a>
+    <span>/</span>
+    <span class="line-clamp-1">{storeName}</span>
+  </nav>
+
+  <h1 class="text-3xl md:text-4xl font-bold tracking-tight mb-2">Giá vàng {storeName} hôm nay</h1>
+  <p class="text-sm text-text-secondary max-w-2xl mb-8">
+    Cập nhật trực tuyến bảng giá mua vào - bán ra của {storeName}. Tra cứu địa
+    chỉ chi nhánh, thông tin giao dịch vàng miếng, vàng nhẫn, trang sức mới nhất.
+  </p>
+
+  <div class="grid lg:grid-cols-3 gap-8 items-start">
+    <div class="lg:col-span-2">
+      <PriceTable products={products} storeName={storeName} />
+      <div class="mt-8 bg-slate-50 border border-border rounded-2xl p-6">
+        <h2 class="font-bold text-sm uppercase tracking-wider mb-3">Hướng dẫn giao dịch</h2>
+        <p class="text-sm text-text-secondary leading-relaxed">
+          Giá mua vào/bán ra hiển thị là giá niêm yết của {storeName} tại thời
+          điểm dữ liệu được cập nhật. Vui lòng liên hệ chi nhánh gần nhất để
+          xác nhận giá trước khi giao dịch.
+        </p>
+      </div>
+    </div>
+
+    <aside class="bg-white border border-border rounded-2xl p-6 shadow-sm">
+      <h2 class="font-bold text-sm uppercase tracking-wider mb-4">Chi nhánh theo tỉnh thành</h2>
+      {provinceList.length === 0 && <p class="text-sm text-text-secondary">Chưa có thông tin chi nhánh.</p>}
+      {provinceList.map((prov) => (
+        <div class="mb-4">
+          <h3 class="font-semibold text-sm mb-1">{prov}</h3>
+          <ul class="text-sm text-text-secondary space-y-1">
+            {branchesByProvince[prov].map((loc) => (
+              <li>{[loc.address, loc.district].filter(Boolean).join(', ')}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </aside>
+  </div>
+</FindailyLayout>

@@ -556,6 +556,54 @@ async fn symbol_of_store_product(
     }
 }
 
+
+// ─── bank-rates / exchange-rate (finpathvn contract) ─────────────────────────
+
+#[derive(Deserialize, Default)]
+pub struct BankRatesBody {
+    pub channel: Option<i32>,
+    pub limit: Option<u64>,
+}
+
+/// Tương đương nginx proxy cũ: POST /bank-rates → generic table query.
+async fn list_bank_rates(ctx: web::Data<Ctx>, body: web::Json<BankRatesBody>) -> Resp {
+    match ctx.inv().list_bank_rates(body.channel.unwrap_or(0), body.limit.unwrap_or(15)).await {
+        Ok(rows) => ok(vec![("query", serde_json::json!(rows))]),
+        Err(e) => db_err(e),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct ExchangeRateQuery {
+    pub date: Option<String>,
+}
+
+/// Tương đương nginx proxy cũ: GET /exchange-rate?date= → sys_api_map
+/// `get-exchange-rate-from-vcb` (Vietcombank) qua SysRegistryService.
+async fn get_exchange_rate(ctx: web::Data<Ctx>, q: web::Query<ExchangeRateQuery>) -> Resp {
+    let date = q.date.clone().unwrap_or_default();
+    match ctx
+        .svc
+        .registry
+        .perform_api_by_api_name(
+            ctx.tenant_id,
+            "get-exchange-rate-from-vcb",
+            crate::routes::api_read(),
+            vec![date],
+            HashMap::new(),
+            None,
+        )
+        .await
+    {
+        Ok((data, _)) => ok(vec![("query", serde_json::json!(data))]),
+        Err(e) => err(actix_web::http::StatusCode::BAD_GATEWAY, format!("exchange-rate upstream failed: {e}")),
+    }
+}
+
+fn api_read() -> ApiType {
+    ApiType::Read
+}
+
 /// Mount `/api/<slug>/v1/investing` (pattern `ingest_configure` của cmds).
 pub fn configure(
     slug: &str,
@@ -600,6 +648,8 @@ pub fn configure(
                 .route("/prices/by-province/{provinces}", web::get().to(prices_by_province))
                 .route("/prices/by-products/{ids}", web::get().to(prices_by_product_id))
                 .route("/astra-render", web::post().to(|_: web::Json<serde_json::Value>| async { not_implemented("astra-render GraphQL") }))
+                .route("/bank-rates", web::post().to(list_bank_rates))
+                .route("/exchange-rate", web::get().to(get_exchange_rate))
                 .route("/stores/search", web::get().to(|_: web::Query<serde_json::Value>| async { not_implemented("store search (Redis index)") })),
         );
     }
