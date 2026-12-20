@@ -122,12 +122,11 @@ jobs:
           IMAGE_TAG: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
-          # Earthly builds into its own BuildKit daemon, so a plain build leaves
-          # no image in the runner's Docker daemon and `docker push` fails with
-          # "tag does not exist". --image exports the built image to the host
-          # daemon; --push would skip exporting and only push.
-          earthly --ci --image +image --IMAGE_NAME="$IMAGE_NAME" --IMAGE_TAG="$IMAGE_TAG"
-          docker push "$IMAGE_NAME:$IMAGE_TAG"
+          # Push directly from Earthly's BuildKit to GHCR (credentials come from
+          # the docker/login-action step above). Avoids exporting the image to
+          # the runner's Docker daemon, which relies on Earthly's local pullping
+          # registry and can fail mid-export (EOF).
+          earthly --ci --push +image --IMAGE_NAME="$IMAGE_NAME" --IMAGE_TAG="$IMAGE_TAG"
 
       - name: Verify image tag exists in registry
         env:

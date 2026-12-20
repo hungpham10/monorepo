@@ -164,4 +164,4 @@ image:
 
     ENTRYPOINT ["/app/entrypoint.sh", "/usr/bin/supervisord", "-n"]
 
-    SAVE IMAGE $IMAGE_NAME:$IMAGE_TAG
+    SAVE IMAGE --push $IMAGE_NAME:$IMAGE_TAG
