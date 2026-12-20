@@ -3,7 +3,7 @@ VERSION 0.8
 # =============================================================================
 # Lazy Cat Petverse — monoserver image (nginx + backend + astro + alloy)
 # Build:  earthly +image
-# Push:   earthly +image --push --IMAGE_NAME=ghcr.io/<owner>/lazycat-monoserver
+# Push:   earthly +image --push --IMAGE_NAME=ghcr.io/<owner>/<repo>
 #
 # Mirrors opsense-rs/Earthfile:serve pattern - single fat OpenResty image with
 # lua-resty modules cloned directly. No separate lualib stage, no cjson build.
@@ -49,7 +49,7 @@ frontend:
 # Uses entrypoint.sh + supervisord like opsense.
 # -----------------------------------------------------------------------------
 image:
-    ARG IMAGE_NAME=lazycat-monoserver
+    ARG IMAGE_NAME=monorepo
     ARG IMAGE_TAG=latest
     # Fat base: prebuilt cjson.so + lua-resty core modules; arm64+amd64.
     FROM openresty/openresty:1.27.1.2-4-bookworm-fat

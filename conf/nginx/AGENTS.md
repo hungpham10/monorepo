@@ -125,11 +125,11 @@ The following lua-resty modules are cloned into `/usr/local/openresty/lualib/res
 
 ```bash
 # Using Earthly (preferred)
-earthly +image --push --IMAGE_NAME=ghcr.io/hungpham10/lazycat-monoserver --IMAGE_TAG=vX.Y.Z
+earthly +image --push --IMAGE_NAME=ghcr.io/hungpham10/monorepo --IMAGE_TAG=vX.Y.Z
 
 # Using Docker (multi-platform)
 docker buildx build --platform linux/amd64,linux/arm64 \
-  -t ghcr.io/hungpham10/lazycat-monoserver:vX.Y.Z --push .
+  -t ghcr.io/hungpham10/monorepo:vX.Y.Z --push .
 ```
 
 ## Testing Locally

@@ -6,12 +6,12 @@
 # Pipeline:
 #   1. verify  — reuse ci.yml (clippy, cargo test, frontend test/build)
 #   2. image   — Earthly `+image` (nginx + backend + Astro SSR + alloy) pushed
-#                to GHCR as ghcr.io/<owner>/lazycat-monoserver, with semver
+#                to GHCR as ghcr.io/<owner>/<repo>, with semver
 #                aliases (`1.2.3`, `1.2`, `1`, `latest` for stable releases)
 #   3. release — GitHub Release with the image ref + digest in the notes
 #
 # Override the image repository with a repository variable `IMAGE_NAME`
-# (defaults to ghcr.io/<owner>/lazycat-monoserver).
+# (defaults to ghcr.io/<owner>/<repo>, e.g. ghcr.io/hungpham10/monorepo).
 name: Release image
 
 on:
@@ -76,7 +76,8 @@ jobs:
 
           version="${tag#v}"
           owner="$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
-          image="${IMAGE_NAME_OVERRIDE:-ghcr.io/$owner/lazycat-monoserver}"
+          repo="${GITHUB_REPOSITORY#*/}"
+          image="${IMAGE_NAME_OVERRIDE:-ghcr.io/$owner/$repo}"
 
           aliases="$version"
           prerelease="false"
