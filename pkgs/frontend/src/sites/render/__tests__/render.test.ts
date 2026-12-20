@@ -25,9 +25,9 @@ describe('render registry coverage', () => {
     for (const k of keys) expect(isRegistered(k), `key ${k}`).toBe(true);
   });
 
-  it('Rust and TS registries agree on the 9 keys', () => {
+  it('Rust and TS registries agree on the 12 keys', () => {
     expect([...registeredKeys()].sort()).toEqual(
-      ['CompareBar', 'EmptyState', 'FeedbackForm', 'FilterChips', 'FilterPanel', 'Footer', 'Header', 'ProductGrid', 'SearchHero'].sort(),
+      ['CompareBar', 'EmptyState', 'ExchangeRateTable', 'FeedbackForm', 'FilterChips', 'FilterPanel', 'Footer', 'GoldCandleChart', 'GoldStoreDirectory', 'Header', 'ProductGrid', 'SearchHero'].sort(),
     );
   });
 });

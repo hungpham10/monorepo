@@ -36,7 +36,7 @@ fn ready_snapshot(version: &str) -> Arc<data::Snapshot> {
 }
 
 fn configure_for(rt: Arc<TenantRuntime>, dir: &Path) -> Configure {
-    cmds::api::tenant_module("petverse", rt, dir.to_path_buf(), true).configure()
+    cmds::api::tenant_module("petverse", rt, dir.to_path_buf(), true, None).configure()
 }
 
 macro_rules! make_app {
@@ -530,6 +530,7 @@ async fn every_tenant_route_is_versioned() {
         runtime(),
         std::path::PathBuf::from("/tmp/lazycat-test"),
         true,
+        None,
     );
     assert!(!module.routes.is_empty());
     for route in &module.routes {
@@ -551,6 +552,7 @@ async fn unknown_version_has_no_route() {
         runtime(),
         std::path::PathBuf::from("/tmp/lazycat-test"),
         true,
+        None,
     );
     assert!(
         module
@@ -585,7 +587,7 @@ async fn ingest_happy_path_publishes_and_health_shows_ingest() {
     let cfg = data::DataConfig::with_data_dir(dir.path().to_path_buf());
     let ingest = cmds::api::ingest_configure("petverse".into(), rt.clone(), store, cfg);
     let tenant =
-        cmds::api::tenant_module("petverse", rt, dir.path().to_path_buf(), true).configure();
+        cmds::api::tenant_module("petverse", rt, dir.path().to_path_buf(), true, None).configure();
     let app = test::init_service(
         App::new()
             .app_data(web::Data::new(AppState::stateless()))

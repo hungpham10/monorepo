@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import {
     candleLayout,
     clientInvestingFetch,
@@ -25,6 +26,10 @@
 
   $: rects = candleLayout(candles, 960, 420);
   $: last = candles[candles.length - 1];
+
+  onMount(() => {
+    if (candles.length === 0) reload();
+  });
 
   async function reload() {
     loading = true;

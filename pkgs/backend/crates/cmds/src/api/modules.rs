@@ -25,6 +25,7 @@ pub fn tenant_module(
     runtime: Arc<TenantRuntime>,
     data_dir: PathBuf,
     introspection: bool,
+    investing: Option<Arc<investing::InvestingService>>,
 ) -> Module {
     let mut composed = Module::new(format!("tenant-{slug}"));
     let routes = crate::api::v1::module_v1(
@@ -32,6 +33,7 @@ pub fn tenant_module(
         runtime.clone(),
         data_dir.clone(),
         introspection,
+        investing,
     )
     .routes;
     for route in routes {

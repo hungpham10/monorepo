@@ -1,0 +1,92 @@
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, fireEvent, cleanup } from '@testing-library/svelte';
+import StoreDirectory from '../StoreDirectory.svelte';
+import CandleChart from '../CandleChart.svelte';
+import ExchangeRateTable from '../ExchangeRateTable.svelte';
+
+const stores = [
+  {
+    id: 1,
+    name: 'SJC',
+    locations: [{ province: 'Hồ Chí Minh' }, { province: 'Hà Nội' }],
+    products: { data: [{ id: 1, name: 'Vàng SJC', price: { buy: 100, sell: 120 } }] },
+  },
+  {
+    id: 2,
+    name: 'DOJI',
+    locations: [{ province: 'Hà Nội' }],
+    products: { data: [] },
+  },
+];
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe('StoreDirectory', () => {
+  it('renders SSR stores and filters by search + province', async () => {
+    const { container, findByText } = render(StoreDirectory, {
+      props: { stores, provinces: ['Hà Nội', 'Hồ Chí Minh'] },
+    });
+    expect(await findByText('SJC')).toBeTruthy();
+    expect(container.textContent).toContain('DOJI');
+
+    const input = container.querySelector('#store-search') as HTMLInputElement;
+    await fireEvent.input(input, { target: { value: 'doji' } });
+    expect(container.textContent).not.toContain('SJC');
+    expect(container.textContent).toContain('DOJI');
+
+    await fireEvent.input(input, { target: { value: '' } });
+    const select = container.querySelector('#province-filter') as HTMLSelectElement;
+    await fireEvent.change(select, { target: { value: 'Hồ Chí Minh' } });
+    expect(container.textContent).toContain('SJC');
+    expect(container.textContent).not.toContain('DOJI');
+  });
+});
+
+describe('CandleChart', () => {
+  it('renders SSR candles as SVG rects without fetching', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const { container, findByText } = render(CandleChart, {
+      props: {
+        slug: 'findaily',
+        initialCandles: [
+          { t: 1, o: 10, h: 20, l: 0, c: 15, v: 1 },
+          { t: 2, o: 15, h: 18, l: 5, c: 8, v: 1 },
+        ],
+      },
+    });
+    expect(await findByText(/Đóng:/)).toBeTruthy();
+    expect(container.querySelectorAll('svg rect').length).toBe(2);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('reloads via investing REST when resolution changes', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({ ohcl: [{ t: 3, o: 5, h: 9, l: 4, c: 7, v: 2 }] }),
+    } as Response);
+    const { container, findByText } = render(CandleChart, {
+      props: { slug: 'findaily', initialCandles: [{ t: 1, o: 10, h: 20, l: 0, c: 15, v: 1 }] },
+    });
+    const select = container.querySelectorAll('select')[1] as HTMLSelectElement;
+    await fireEvent.change(select, { target: { value: '1D' } });
+    expect(await findByText(/Đóng:/)).toBeTruthy();
+    const [url] = vi.mocked(fetch).mock.calls[0];
+    expect(String(url)).toContain('/api/findaily/v1/investing/ohcl/candles/simplefx/XAUUSD');
+    expect(String(url)).toContain('resolution=1D');
+  });
+});
+
+describe('ExchangeRateTable', () => {
+  it('loads rates from investing endpoint and renders rows', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({ query: [{ currencyCode: 'USD', cash: '26000', sell: '26368' }] }),
+    } as Response);
+    const { findByText } = render(ExchangeRateTable, { props: { slug: 'findaily' } });
+    expect(await findByText('USD')).toBeTruthy();
+    expect(await findByText('26.368,00')).toBeTruthy();
+  });
+});

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { render, fireEvent } from '@testing-library/svelte';
 import FeedbackForm from '../FeedbackForm.svelte';
-import { mockFetch } from '../../test/mockApi';
+import { mockFetch } from '../../../test/mockApi';
 
 describe('FeedbackForm', () => {
   it('chỉ có 1 ô nhập (Figma: không tách ô tên sản phẩm)', async () => {

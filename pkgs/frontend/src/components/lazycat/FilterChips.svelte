@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { homeChips, homeChipSearchQuery } from '../lib/homeChips';
-  import { imageUrl } from '../lib/images';
-  import type { FilterOption } from '../lib/mocks/filters';
+  import { homeChips, homeChipSearchQuery } from '../../lib/homeChips';
+  import { imageUrl } from '../../lib/images';
+  import type { FilterOption } from '../../lib/mocks/filters';
 
   // Không truyền function qua Astro island được (props phải serialize):
   // có onSelect (test/host) thì gọi; ngược lại tự điều hướng sang /search.

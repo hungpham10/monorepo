@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { createApiClient, fetchProducts, fetchSearch } from '../lib/api';
-  import { searchStore } from '../stores/searchStore';
+  import { createApiClient, fetchProducts, fetchSearch } from '../../lib/api';
+  import { searchStore } from '../../stores/searchStore';
   import {
     filterStore,
     toggleFilter,
@@ -9,9 +9,9 @@
     setFilterOpen,
     parseFilterQuery,
     selectedFromQuery,
-  } from '../stores/filterStore';
-  import { filterCatalog, loadFilters } from '../stores/filterCatalogStore';
-  import { labelFor, priceRangeFor, searchPageUrl, selectedByCategory, mergeUrlFilters, activeSelectionForDisplay } from '../lib/filterLogic';
+  } from '../../stores/filterStore';
+  import { filterCatalog, loadFilters } from '../../stores/filterCatalogStore';
+  import { labelFor, priceRangeFor, searchPageUrl, selectedByCategory, mergeUrlFilters, activeSelectionForDisplay } from '../../lib/filterLogic';
   import FilterPanel from './FilterPanel.svelte';
 
   /** Chỉ trang /search mới hiện nút Lọc + panel lọc */

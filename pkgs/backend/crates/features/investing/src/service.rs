@@ -117,10 +117,10 @@ pub struct Store {
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct ListProduct {
-    data: Vec<Product>,
+    pub data: Vec<Product>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
-    next_after: Option<i32>,
+    pub next_after: Option<i32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -224,7 +224,8 @@ impl Investing {
         tenant_id: i64,
         broker: &String,
     ) -> Result<String, DbErr> {
-        match self.cache_real_broker.read().unwrap().get(broker) {
+        let cached_broker = self.cache_real_broker.read().unwrap().get(broker);
+        match cached_broker {
             Some(real) => Ok(real),
             None => {
                 let alias_table = Alias::new("real_broker");
@@ -268,11 +269,12 @@ impl Investing {
         broker: &String,
         resolution: &String,
     ) -> Result<String, DbErr> {
-        match self
+        let cached_resolution = self
             .cache_broker_resolution
             .read()
             .unwrap()
-            .get(&(broker.to_string(), resolution.to_string()))
+            .get(&(broker.to_string(), resolution.to_string()));
+        match cached_resolution
         {
             Some(resolution) => Ok(resolution),
             None => {
@@ -480,7 +482,8 @@ impl Investing {
         from: i64,
     ) -> Result<(), DbErr> {
         if user_id.is_none() {
-            match self.cache_broker_candlesticks_limit.read().unwrap().get(broker) {
+            let cached_limit = self.cache_broker_candlesticks_limit.read().unwrap().get(broker);
+            match cached_limit {
                 Some(Some(limit)) => {
                     if from < Utc::now().timestamp() - limit as i64 * 24 * 60 * 60 {
                         Err(DbErr::Query(RuntimeErr::Internal(format!(

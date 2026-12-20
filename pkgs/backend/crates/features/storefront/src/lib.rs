@@ -26,10 +26,11 @@ use data::TenantRuntime;
 pub fn schema_for(
     runtime: Arc<TenantRuntime>,
     introspection: bool,
+    investing: Option<Arc<investing::InvestingService>>,
 ) -> async_graphql::Schema<
     query::Query,
     async_graphql::EmptyMutation,
     async_graphql::EmptySubscription,
 > {
-    schema::build_schema(runtime, introspection)
+    schema::build_schema(runtime, introspection, investing)
 }

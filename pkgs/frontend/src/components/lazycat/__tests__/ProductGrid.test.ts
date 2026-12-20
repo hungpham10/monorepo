@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { render } from '@testing-library/svelte';
 import ProductGrid from '../ProductGrid.svelte';
-import { searchStore } from '../../stores/searchStore';
-import type { Product } from '../../lib/mocks/products';
+import { searchStore } from '../../../stores/searchStore';
+import type { Product } from '../../../lib/mocks/products';
 
 const mockProduct: Product = {
   id: 'p1',

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { compareUiStore, closeCompareUi } from '../stores/compareUiStore';
+  import { compareUiStore, closeCompareUi } from '../../stores/compareUiStore';
 </script>
 
 {#if $compareUiStore.conflictOpen}

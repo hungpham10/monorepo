@@ -2,7 +2,7 @@
 // Embeds the demo snapshot JSON so browser islands can read it without a
 // fetch (`lib/demoSnapshot.ts` → `clientSnapshot()`). Rendered only in
 // demo mode; null snapshot → no tag (islands fall back to TS mocks).
-import { serverSnapshot } from '../lib/demoSnapshot.server';
+import { serverSnapshot } from '../../lib/demoSnapshot.server';
 
 const snap = serverSnapshot();
 ---

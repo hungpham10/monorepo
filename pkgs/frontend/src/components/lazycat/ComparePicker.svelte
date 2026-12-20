@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { compareStore } from '../stores/compareStore';
-  import { compareUiStore, closeCompareUi } from '../stores/compareUiStore';
-  import { createApiClient, fetchProducts, type ApiClient } from '../lib/api';
-  import { imageUrl } from '../lib/images';
-  import type { Product } from '../lib/mocks/products';
+  import { compareStore } from '../../stores/compareStore';
+  import { compareUiStore, closeCompareUi } from '../../stores/compareUiStore';
+  import { createApiClient, fetchProducts, type ApiClient } from '../../lib/api';
+  import { imageUrl } from '../../lib/images';
+  import type { Product } from '../../lib/mocks/products';
 
   /** Base API theo tenant; rỗng → đọc meta lc-api-base của trang */
   export let apiBase = '';

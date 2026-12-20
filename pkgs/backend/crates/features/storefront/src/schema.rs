@@ -19,6 +19,7 @@ pub fn variables_from_json(v: &serde_json::Value) -> async_graphql::Variables {
 pub fn build_schema(
     runtime: Arc<TenantRuntime>,
     introspection: bool,
+    investing: Option<Arc<investing::InvestingService>>,
 ) -> Schema<Query, EmptyMutation, EmptySubscription> {
     let loader = match runtime.snapshot() {
         Some(snap) => DataLoader::new(NutritionLoader(snap), tokio::spawn),
@@ -40,7 +41,8 @@ pub fn build_schema(
     };
     let mut builder = Schema::build(Query, EmptyMutation, EmptySubscription)
         .data(runtime)
-        .data(loader);
+        .data(loader)
+        .data(investing);
     if !introspection {
         builder = builder.disable_introspection();
     }

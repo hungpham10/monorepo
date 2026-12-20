@@ -427,6 +427,7 @@ pub fn module_v1(
     runtime: Arc<TenantRuntime>,
     data_dir: PathBuf,
     introspection: bool,
+    investing: Option<std::sync::Arc<investing::InvestingService>>,
 ) -> Module {
     let health_runtime = runtime.clone();
     let health = handler_fn(move |_state, input| {
@@ -473,15 +474,27 @@ pub fn module_v1(
 
     // Storefront GraphQL (data + render) on the single endpoint.
     let storefront_runtime = runtime.clone();
+    let graphql_investing = investing.clone();
     let graphql = handler_fn(move |_state, input| {
         let input = downcast::<GraphqlRequest>(input.as_ref()).expect("input is GraphqlRequest");
         let runtime = storefront_runtime.clone();
         let query = input.query.clone();
         let variables = input.variables.clone();
         let operation_name = input.operation_name.clone();
+        let investing_for_req = graphql_investing.clone();
         Box::pin(async move {
-            let snap = snapshot_or_503(&runtime)?;
-            let schema = storefront::schema_for(runtime.clone(), introspection);
+            // Snapshot gate (503 khi chưa warm) giữ cho catalog queries;
+            // query investing thuần (findaily không có catalog snapshot)
+            // được qua gate vì resolver investing tự trả rỗng khi thiếu svc.
+            let is_investing_query = ["goldStores", "goldStore", "bankRates", "candles", "exchangeRate"]
+                .iter()
+                .any(|f| query.contains(f));
+            let snap = match runtime.snapshot() {
+                Some(s) => Some(s),
+                None if is_investing_query && investing_for_req.is_some() => None,
+                None => return Err(snapshot_or_503(&runtime).unwrap_err()),
+            };
+            let schema = storefront::schema_for(runtime.clone(), introspection, investing_for_req);
             let mut request = async_graphql::Request::new(query);
             if let Some(v) = &variables {
                 request = request.variables(storefront::schema::variables_from_json(v));
@@ -494,7 +507,7 @@ pub fn module_v1(
                 serde_json::to_value(&response).map_err(|e| ApiError::internal(e.to_string()))?;
             Ok(Box::new(GraphqlOutput {
                 value,
-                data_version: Some(snap.data_version.clone()),
+                data_version: Some(snap.as_ref().map(|s| s.data_version.clone()).unwrap_or_default()),
                 api_version: Some(V1.to_string()),
             }) as Box<dyn Output>)
         })

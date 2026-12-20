@@ -6,12 +6,15 @@
 //! The client never builds an import path from bundle data.
 
 import type { ComponentType } from 'svelte';
-import SearchBox from '../../components/SearchBox.svelte';
-import FilterChips from '../../components/FilterChips.svelte';
-import FeedbackForm from '../../components/FeedbackForm.svelte';
-import ProductGrid from '../../components/ProductGrid.svelte';
-import FilterPanel from '../../components/FilterPanel.svelte';
-import CompareBar from '../../components/CompareBar.svelte';
+import SearchBox from '../../components/lazycat/SearchBox.svelte';
+import FilterChips from '../../components/lazycat/FilterChips.svelte';
+import FeedbackForm from '../../components/lazycat/FeedbackForm.svelte';
+import ProductGrid from '../../components/lazycat/ProductGrid.svelte';
+import FilterPanel from '../../components/lazycat/FilterPanel.svelte';
+import CompareBar from '../../components/lazycat/CompareBar.svelte';
+import StoreDirectory from '../../components/findaily/StoreDirectory.svelte';
+import CandleChart from '../../components/findaily/CandleChart.svelte';
+import ExchangeRateTable from '../../components/findaily/ExchangeRateTable.svelte';
 import type { Hydration } from '../bundle';
 
 export interface RegistryEntry {
@@ -23,6 +26,11 @@ export interface RegistryEntry {
 
 function withBase(props: Record<string, unknown>): Record<string, unknown> {
   return { ...props };
+}
+
+function slugFromApiBase(apiBase: unknown): string {
+  const m = typeof apiBase === 'string' ? apiBase.match(/^\/api\/([a-z0-9-]+)\//) : null;
+  return m ? m[1] : '';
 }
 
 export const svelteRegistry: Record<string, RegistryEntry> = {
@@ -74,6 +82,31 @@ export const svelteRegistry: Record<string, RegistryEntry> = {
     Component: CompareBar,
     hydration: 'idle',
     adapt: (p) => withBase({ apiBase: p.apiBase ?? '' }),
+  },
+  // -- findaily (investing) --
+  GoldStoreDirectory: {
+    Component: StoreDirectory,
+    hydration: 'visible',
+    adapt: (p) => ({
+      stores: Array.isArray(p.stores) ? p.stores : [],
+      provinces: Array.isArray(p.provinces) ? p.provinces : [],
+    }),
+  },
+  GoldCandleChart: {
+    Component: CandleChart,
+    hydration: 'load',
+    adapt: (p) => ({
+      slug: slugFromApiBase(p.apiBase),
+      broker: typeof p.broker === 'string' ? p.broker : 'simplefx',
+      symbol: typeof p.symbol === 'string' ? p.symbol : 'XAUUSD',
+      resolution: typeof p.resolution === 'string' ? p.resolution : '1H',
+      initialCandles: Array.isArray(p.initialCandles) ? p.initialCandles : [],
+    }),
+  },
+  ExchangeRateTable: {
+    Component: ExchangeRateTable,
+    hydration: 'visible',
+    adapt: (p) => ({ slug: slugFromApiBase(p.apiBase) }),
   },
 };
 

@@ -2,9 +2,9 @@
 // Renders one resolved section: picks the static wrapper by `hydration`
 // (docs/10 §7), spreads `{ ...content, ...style, apiBase }`, drops unknown
 // keys with one log line. Slots render after the parent section.
-import Header from '../../components/Header.astro';
-import Footer from '../../components/Footer.astro';
-import EmptyState from '../../components/EmptyState.astro';
+import Header from '../../components/lazycat/Header.astro';
+import Footer from '../../components/lazycat/Footer.astro';
+import EmptyState from '../../components/lazycat/EmptyState.astro';
 import IslandLoad from './IslandLoad.astro';
 import IslandVisible from './IslandVisible.astro';
 import IslandIdle from './IslandIdle.astro';

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, fireEvent } from '@testing-library/svelte';
 import FilterCheckbox from '../FilterCheckbox.svelte';
-import type { FilterOption } from '../../lib/mocks/filters';
+import type { FilterOption } from '../../../lib/mocks/filters';
 
 const options: FilterOption[] = [
   { label: 'Hỗ trợ thận', value: 'kidney' },

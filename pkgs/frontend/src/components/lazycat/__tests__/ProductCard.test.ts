@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { render, fireEvent } from '@testing-library/svelte';
 import ProductCard from '../ProductCard.svelte';
-import { compareStore } from '../../stores/compareStore';
+import { compareStore } from '../../../stores/compareStore';
 
 const product = {
   id: 'p1',

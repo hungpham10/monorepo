@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { compareStore } from '../stores/compareStore';
-  import { imageUrl } from '../lib/images';
-  import { createApiClient, fetchCompare } from '../lib/api';
-  import type { CompareItem } from '../lib/api';
+  import { compareStore } from '../../stores/compareStore';
+  import { imageUrl } from '../../lib/images';
+  import { createApiClient, fetchCompare } from '../../lib/api';
+  import type { CompareItem } from '../../lib/api';
 
   /** Base API theo tenant; rỗng → đọc meta lc-api-base của trang */
   export let apiBase = '';

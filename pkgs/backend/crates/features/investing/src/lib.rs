@@ -18,6 +18,7 @@ use admin::SysRegistryService;
 use service::Investing;
 use token::TokenStore;
 
+pub use admin::sys_registry::ApiType;
 pub use ohcl::QueryCandleSticks;
 pub use service::{Indicator, Price, Product, Store, Symbol};
 

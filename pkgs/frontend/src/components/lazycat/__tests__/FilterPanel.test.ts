@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { render, fireEvent, screen } from '@testing-library/svelte';
 import SearchBox from '../SearchBox.svelte';
-import { filterStore } from '../../stores/filterStore';
-import { resetFilterCatalog } from '../../stores/filterCatalogStore';
+import { filterStore } from '../../../stores/filterStore';
+import { resetFilterCatalog } from '../../../stores/filterCatalogStore';
 
 describe('Sidebar bộ lọc (trang /search)', () => {
   beforeEach(() => {

@@ -238,6 +238,7 @@ pub async fn run(
                         runtime,
                         cfg.data_dir.clone(),
                         cfg.graphql_introspection,
+                        investing_svc.clone(),
                     )
                     .configure(),
                 );

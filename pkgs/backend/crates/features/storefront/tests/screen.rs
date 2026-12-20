@@ -66,7 +66,7 @@ fn runtime_with(ui: Option<bundle::UiDoc>, theme: BTreeMap<String, String>) -> A
 }
 
 async fn exec(rt: Arc<TenantRuntime>, q: &str, vars: serde_json::Value) -> serde_json::Value {
-    let schema = storefront::schema_for(rt, true);
+    let schema = storefront::schema_for(rt, true, None);
     let resp = schema
         .execute(Request::new(q).variables(storefront::schema::variables_from_json(&vars)))
         .await;

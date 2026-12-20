@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { compareStore } from '../stores/compareStore';
-  import { openComparePicker } from '../stores/compareUiStore';
-  import { createApiClient, fetchCompare, type ApiClient, type CompareItem } from '../lib/api';
-  import { imageUrl } from '../lib/images';
+  import { compareStore } from '../../stores/compareStore';
+  import { openComparePicker } from '../../stores/compareUiStore';
+  import { createApiClient, fetchCompare, type ApiClient, type CompareItem } from '../../lib/api';
+  import { imageUrl } from '../../lib/images';
   import CompareConflict from './CompareConflict.svelte';
   import ComparePicker from './ComparePicker.svelte';
 

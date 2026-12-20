@@ -2,6 +2,9 @@
 import FindailyLayout from '../../components/findaily/FindailyLayout.astro';
 import CandleChart from '../../components/findaily/CandleChart.svelte';
 import { fetchCandles } from '../../lib/investing';
+import { fetchScreen } from '../../sites/render/fetchScreen';
+import ScreenRenderer from '../../sites/render/ScreenRenderer.astro';
+import { tenantApiBase } from '../../lib/api';
 import type { SiteConfig } from '../../env.d.ts';
 
 // Biểu đồ vàng thế giới XAUUSD (port từ finpathvn `gia-vang-the-gioi`):
@@ -14,6 +17,9 @@ const host = Astro.request.headers.host ?? site.hosts[0] ?? 'localhost';
 const to = Math.floor(Date.now() / 1000);
 const from = to - 7 * 24 * 3600;
 const initialCandles = await fetchCandles(site.slug, host, 'simplefx', 'XAUUSD', '1H', from, to);
+// Render surface: screen `gold-chart` từ GraphQL/bundle nếu có, fallback
+// render trực tiếp CandleChart (cùng island, cùng props mặc định).
+const screen = await fetchScreen({ slug: site.slug, host }, 'gold-chart', {});
 ---
 
 <FindailyLayout
@@ -34,13 +40,19 @@ const initialCandles = await fetchCandles(site.slug, host, 'simplefx', 'XAUUSD',
       Biểu đồ nến XAUUSD — phân tích xu hướng giá vàng thế giới. Hỗ trợ đa
       khung thời gian từ 1 phút đến 1 tuần.
     </p>
-    <CandleChart
-      client:load
-      slug={site.slug}
-      broker="simplefx"
-      symbol="XAUUSD"
-      resolution="1H"
-      initialCandles={initialCandles}
-    />
+    {
+      screen ? (
+        <ScreenRenderer screen={screen} site={site} apiBase={tenantApiBase(site.slug)} />
+      ) : (
+        <CandleChart
+          client:load
+          slug={site.slug}
+          broker="simplefx"
+          symbol="XAUUSD"
+          resolution="1H"
+          initialCandles={initialCandles}
+        />
+      )
+    }
   </div>
 </FindailyLayout>

@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { createApiClient, fetchProduct, fetchProducts, type ApiClient } from '../lib/api';
-  import { imageUrl } from '../lib/images';
-  import { dmb } from '../lib/demoSnapshot';
-  import type { Product } from '../lib/mocks/products';
+  import { createApiClient, fetchProduct, fetchProducts, type ApiClient } from '../../lib/api';
+  import { imageUrl } from '../../lib/images';
+  import { dmb } from '../../lib/demoSnapshot';
+  import type { Product } from '../../lib/mocks/products';
 
   /** Id sản phẩm từ route `/product/[id]` (CSR: island tự fetch detail). */
   export let id = '';

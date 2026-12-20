@@ -2805,6 +2805,7 @@ dependencies = [
  "serde_json",
  "thiserror 1.0.69",
  "token",
+ "tokio",
 ]
 
 [[package]]
@@ -4919,6 +4920,7 @@ dependencies = [
  "catalog",
  "chrono",
  "data",
+ "investing",
  "search",
  "serde",
  "serde_json",

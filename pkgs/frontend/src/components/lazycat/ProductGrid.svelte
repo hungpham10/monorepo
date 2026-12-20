@@ -1,7 +1,7 @@
 <script lang="ts">
   import ProductCard from './ProductCard.svelte';
-  import { searchStore } from '../stores/searchStore';
-  import type { Product } from '../lib/mocks/products';
+  import { searchStore } from '../../stores/searchStore';
+  import type { Product } from '../../lib/mocks/products';
 
   /** Nhận từ page để giữ prop contract (`/category/[slug]` truyền base theo tenant). */
   export let apiBase = '';

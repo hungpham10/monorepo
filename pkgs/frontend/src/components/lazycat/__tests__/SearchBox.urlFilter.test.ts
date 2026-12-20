@@ -1,15 +1,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render } from '@testing-library/svelte';
 import SearchBox from '../SearchBox.svelte';
-import { searchStore } from '../../stores/searchStore';
-import { filterStore } from '../../stores/filterStore';
-import { resetFilterCatalog } from '../../stores/filterCatalogStore';
-import { fetchProducts, fetchFilters } from '../../lib/api';
+import { searchStore } from '../../../stores/searchStore';
+import { filterStore } from '../../../stores/filterStore';
+import { resetFilterCatalog } from '../../../stores/filterCatalogStore';
+import { fetchProducts, fetchFilters } from '../../../lib/api';
 
 // Catalog thật không có `appetite`, nhưng URL có health_need=appetite:
 // runSearch phải vẫn gửi health_need='appetite' tới fetchProducts.
-vi.mock('../../lib/api', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../lib/api')>();
+vi.mock('../../../lib/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../lib/api')>();
   return {
     ...actual,
     fetchFilters: vi.fn(async () => [

@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { filterStore, toggleFilter, setFilterOpen } from '../stores/filterStore';
-  import type { FilterCategory } from '../lib/mocks/filters';
-  import { filterCatalog, loadFilters } from '../stores/filterCatalogStore';
-  import { createApiClient } from '../lib/api';
-  import { imageUrl } from '../lib/images';
+  import { filterStore, toggleFilter, setFilterOpen } from '../../stores/filterStore';
+  import type { FilterCategory } from '../../lib/mocks/filters';
+  import { filterCatalog, loadFilters } from '../../stores/filterCatalogStore';
+  import { createApiClient } from '../../lib/api';
+  import { imageUrl } from '../../lib/images';
 
   /** Base API theo tenant; rỗng → FilterPanel tự đọc meta lc-api-base của trang */
   export let apiBase = '';

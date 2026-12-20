@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createApiClient, submitFeedback } from '../lib/api';
+  import { createApiClient, submitFeedback } from '../../lib/api';
 
   /** Base API theo tenant; rỗng → đọc meta lc-api-base của trang */
   export let apiBase = '';

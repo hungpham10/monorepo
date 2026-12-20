@@ -9,6 +9,7 @@
 //! để port component từ finpathvn ít thay đổi nhất.
 
 import { tenantApiBase } from './api';
+import { graphqlFetch } from './graphql';
 
 const runtimeEnv = (
   globalThis as { process?: { env?: Record<string, string | undefined> } }
@@ -122,17 +123,42 @@ export async function serverInvestingFetch<T = unknown>(
   }
 }
 
+const GOLD_STORE_FIELDS = `
+  id name
+  products { id name symbol price { buy sell timestamp } }
+  locations { address district province }
+`;
+
+function gqlStore(raw: any): Store {
+  return {
+    id: raw?.id ?? null,
+    name: raw?.name ?? null,
+    products: {
+      data: (raw?.products ?? []).map((pr: any) => ({
+        id: pr.id ?? null,
+        name: pr.name ?? null,
+        symbol: pr.symbol ?? null,
+        price: pr.price ?? null,
+      })),
+    },
+    locations: raw?.locations ?? [],
+  };
+}
+
+/** SSR qua GraphQL data surface (`goldStores`) — cùng transport với
+ *  Header/fetchScreen; island phía client vẫn dùng REST same-origin. */
 export async function fetchStores(
   slug: string,
   host: string,
   limit = 100,
 ): Promise<Store[]> {
-  const res = await serverInvestingFetch<{ stores?: { data?: Store[] } }>(
-    slug,
-    host,
-    `/stores?limit=${limit}&detail=true`,
+  const res = await graphqlFetch(
+    `query GoldStores($limit: Int) { goldStores(limit: $limit) { ${GOLD_STORE_FIELDS} } }`,
+    { limit },
+    { slug, host },
   );
-  return res?.stores?.data ?? [];
+  const rows = (res?.data?.goldStores ?? []) as any[];
+  return rows.map(gqlStore);
 }
 
 export async function fetchStoreDetail(
@@ -140,12 +166,12 @@ export async function fetchStoreDetail(
   host: string,
   store: string,
 ): Promise<Store | null> {
-  const res = await serverInvestingFetch<{ store?: Store }>(
-    slug,
-    host,
-    `/stores/${encodeURIComponent(store)}/products?limit=100&detail=true`,
+  const res = await graphqlFetch(
+    `query GoldStore($name: String!) { goldStore(name: $name) { ${GOLD_STORE_FIELDS} } }`,
+    { name: store },
+    { slug, host },
   );
-  return res?.store ?? null;
+  return res?.data?.goldStore ? gqlStore(res.data.goldStore) : null;
 }
 
 export async function fetchCandles(
@@ -157,18 +183,14 @@ export async function fetchCandles(
   from: number,
   to: number,
 ): Promise<Candle[]> {
-  const qs = new URLSearchParams({
-    resolution,
-    from: String(from),
-    to: String(to),
-    limit: '500',
-  });
-  const res = await serverInvestingFetch<{ ohcl?: Candle[] }>(
-    slug,
-    host,
-    `/ohcl/candles/${encodeURIComponent(broker)}/${encodeURIComponent(symbol)}?${qs}`,
+  const res = await graphqlFetch(
+    `query Candles($broker: String!, $symbol: String!, $resolution: String!, $from: Int!, $to: Int!, $limit: Int) {
+       candles(broker: $broker, symbol: $symbol, resolution: $resolution, from: $from, to: $to, limit: $limit) { t o h l c v }
+     }`,
+    { broker, symbol, resolution, from, to, limit: 500 },
+    { slug, host },
   );
-  return res?.ohcl ?? [];
+  return (res?.data?.candles ?? []) as Candle[];
 }
 
 export async function fetchBankRates(
@@ -177,12 +199,22 @@ export async function fetchBankRates(
   channel: number,
   limit = 50,
 ): Promise<BankRate[]> {
-  const res = await serverInvestingFetch<{ query?: BankRate[] }>(slug, host, '/bank-rates', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ channel, limit }),
-  });
-  return res?.query ?? [];
+  const res = await graphqlFetch(
+    `query BankRates($channel: Int, $limit: Int) {
+       bankRates(channel: $channel, limit: $limit) { bank channel rate1 rate3 rate6 rate9 rate12 }
+     }`,
+    { channel, limit },
+    { slug, host },
+  );
+  return ((res?.data?.bankRates ?? []) as any[]).map((r) => ({
+    bank: r.bank,
+    channel: r.channel,
+    rate_1: r.rate1 ?? null,
+    rate_3: r.rate3 ?? null,
+    rate_6: r.rate6 ?? null,
+    rate_9: r.rate9 ?? null,
+    rate_12: r.rate12 ?? null,
+  }));
 }
 
 // ─── Client (browser island) ─────────────────────────────────────────────────

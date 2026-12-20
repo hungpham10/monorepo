@@ -70,6 +70,24 @@ pub static REGISTRY: &[ComponentSpec] = &[
         content_fields: &[],
     },
     ComponentSpec {
+        key: "GoldStoreDirectory",
+        default_hydration: Hydration::Visible,
+        variants: &["default"],
+        content_fields: &["stores", "provinces"],
+    },
+    ComponentSpec {
+        key: "GoldCandleChart",
+        default_hydration: Hydration::Load,
+        variants: &["default"],
+        content_fields: &["broker", "symbol", "resolution", "initial_candles"],
+    },
+    ComponentSpec {
+        key: "ExchangeRateTable",
+        default_hydration: Hydration::Visible,
+        variants: &["default"],
+        content_fields: &[],
+    },
+    ComponentSpec {
         key: "EmptyState",
         default_hydration: Hydration::None,
         variants: &["default"],
@@ -164,8 +182,60 @@ pub fn validate_content(key: &str, content: &Value) -> Result<(), String> {
         "EmptyState" => {
             de::<EmptyStateContent>(content)?;
         }
-        "Header" | "Footer" | "FilterPanel" | "CompareBar" => {
+        "Header" | "Footer" | "FilterPanel" | "CompareBar" | "ExchangeRateTable" => {
             de::<EmptyContent>(content)?;
+        }
+        "GoldStoreDirectory" => {
+            let obj = content
+                .as_object()
+                .ok_or_else(|| "GoldStoreDirectory content must be an object".to_string())?;
+            for k in obj.keys() {
+                if k != "stores" && k != "provinces" {
+                    return Err(format!("unknown content field \"{k}\" for GoldStoreDirectory"));
+                }
+            }
+            if let Some(stores) = obj.get("stores") {
+                let arr = stores
+                    .as_array()
+                    .ok_or_else(|| "GoldStoreDirectory stores must be an array".to_string())?;
+                for s in arr {
+                    let o = s
+                        .as_object()
+                        .ok_or_else(|| "GoldStoreDirectory store must be an object".to_string())?;
+                    if let Some(n) = o.get("name")
+                        && !n.is_string()
+                    {
+                        return Err("GoldStoreDirectory store.name must be a string".into());
+                    }
+                }
+            }
+            if let Some(provs) = obj.get("provinces")
+                && !provs.is_array()
+            {
+                return Err("GoldStoreDirectory provinces must be an array".into());
+            }
+        }
+        "GoldCandleChart" => {
+            let obj = content
+                .as_object()
+                .ok_or_else(|| "GoldCandleChart content must be an object".to_string())?;
+            for k in obj.keys() {
+                if !["broker", "symbol", "resolution", "initial_candles"].contains(&k.as_str()) {
+                    return Err(format!("unknown content field \"{k}\" for GoldCandleChart"));
+                }
+            }
+            for f in ["broker", "symbol", "resolution"] {
+                if let Some(v) = obj.get(f)
+                    && !v.is_string()
+                {
+                    return Err(format!("GoldCandleChart {f} must be a string"));
+                }
+            }
+            if let Some(c) = obj.get("initial_candles")
+                && !c.is_array()
+            {
+                return Err("GoldCandleChart initial_candles must be an array".into());
+            }
         }
         "FilterChips" => {
             let obj = content
@@ -245,7 +315,8 @@ pub fn validate_layout(key: &str, layout: &Value) -> Result<(), String> {
             de::<ProductGridLayout>(layout)?;
         }
         "SearchHero" | "FilterChips" | "FeedbackForm" | "Header" | "Footer" | "FilterPanel"
-        | "CompareBar" | "EmptyState" => {
+        | "CompareBar" | "EmptyState" | "GoldStoreDirectory" | "GoldCandleChart"
+        | "ExchangeRateTable" => {
             de::<EmptyLayout>(layout)?;
         }
         _ => return Err(format!("unknown component \"{key}\"")),

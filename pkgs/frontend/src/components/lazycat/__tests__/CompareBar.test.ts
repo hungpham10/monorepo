@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { render, fireEvent } from '@testing-library/svelte';
 import CompareBar from '../CompareBar.svelte';
-import { compareStore } from '../../stores/compareStore';
-import { compareUiStore, openCompareConflict, closeCompareUi } from '../../stores/compareUiStore';
+import { compareStore } from '../../../stores/compareStore';
+import { compareUiStore, openCompareConflict, closeCompareUi } from '../../../stores/compareUiStore';
 
 describe('CompareBar', () => {
   beforeEach(() => {

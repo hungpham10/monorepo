@@ -244,3 +244,65 @@ pub struct ScreenParams {
     pub limit: Option<i32>,
     pub offset: Option<i32>,
 }
+
+// -- Investing data surface (findaily): gold stores/prices, bank rates,
+//    candles, exchange rates. Resolvers sống ở query.rs; context là
+//    `Option<Arc<investing::InvestingService>>` (None → rỗng/null).
+
+#[derive(SimpleObject, Clone, Debug)]
+pub struct GoldPriceGql {
+    pub buy: f64,
+    pub sell: f64,
+    pub timestamp: Option<i64>,
+}
+
+#[derive(SimpleObject, Clone, Debug)]
+pub struct GoldProductGql {
+    pub id: Option<i32>,
+    pub name: Option<String>,
+    pub symbol: Option<String>,
+    pub price: Option<GoldPriceGql>,
+}
+
+#[derive(SimpleObject, Clone, Debug)]
+pub struct GoldLocationGql {
+    pub address: Option<String>,
+    pub district: Option<String>,
+    pub province: Option<String>,
+}
+
+#[derive(SimpleObject, Clone, Debug)]
+pub struct GoldStoreGql {
+    pub id: Option<i32>,
+    pub name: Option<String>,
+    pub products: Vec<GoldProductGql>,
+    pub locations: Vec<GoldLocationGql>,
+}
+
+#[derive(SimpleObject, Clone, Debug)]
+pub struct BankRateGql {
+    pub bank: String,
+    pub channel: i32,
+    pub rate_1: Option<f32>,
+    pub rate_3: Option<f32>,
+    pub rate_6: Option<f32>,
+    pub rate_9: Option<f32>,
+    pub rate_12: Option<f32>,
+}
+
+#[derive(SimpleObject, Clone, Debug)]
+pub struct CandleGql {
+    pub t: i64,
+    pub o: f64,
+    pub h: f64,
+    pub l: f64,
+    pub c: f64,
+    pub v: f64,
+}
+
+#[derive(SimpleObject, Clone, Debug)]
+pub struct ExchangeRateGql {
+    pub currency_code: String,
+    pub cash: Option<f64>,
+    pub sell: Option<f64>,
+}

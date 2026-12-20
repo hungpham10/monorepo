@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, fireEvent } from '@testing-library/svelte';
 import SearchBox from '../SearchBox.svelte';
-import { mockFetch } from '../../test/mockApi';
-import { searchStore } from '../../stores/searchStore';
-import { filterStore } from '../../stores/filterStore';
-import { resetFilterCatalog } from '../../stores/filterCatalogStore';
-import { products } from '../../lib/mocks/products';
+import { mockFetch } from '../../../test/mockApi';
+import { searchStore } from '../../../stores/searchStore';
+import { filterStore } from '../../../stores/filterStore';
+import { resetFilterCatalog } from '../../../stores/filterCatalogStore';
+import { products } from '../../../lib/mocks/products';
 
 describe('SearchBox', () => {
   beforeEach(() => {

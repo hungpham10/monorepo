@@ -13,7 +13,8 @@ use crate::resolve::{
     resolve_section_by_id,
 };
 use crate::types::{
-    FilterCategoryGql, FilterOptionGql, NavigationItemGql, ProductConnectionGql,
+    BankRateGql, CandleGql, ExchangeRateGql, FilterCategoryGql, FilterOptionGql, GoldLocationGql,
+    GoldPriceGql, GoldProductGql, GoldStoreGql, NavigationItemGql, ProductConnectionGql,
     ProductFilterInput, ProductGql, ProductSummaryGql, ScreenGql, ScreenParams, SectionGql,
     SiteInfoGql, SlotGql,
 };
@@ -22,6 +23,49 @@ pub struct Query;
 
 fn runtime(ctx: &Context<'_>) -> Arc<TenantRuntime> {
     ctx.data_unchecked::<Arc<TenantRuntime>>().clone()
+}
+
+fn investing(ctx: &Context<'_>) -> Option<Arc<investing::InvestingService>> {
+    ctx.data::<Option<Arc<investing::InvestingService>>>()
+        .ok()
+        .and_then(|o| o.clone())
+}
+
+fn gold_store_gql(s: investing::service::Store) -> GoldStoreGql {
+    GoldStoreGql {
+        id: s.id,
+        name: s.name,
+        products: s
+            .products
+            .map(|lp| {
+                lp.data
+                    .into_iter()
+                    .map(|pr| GoldProductGql {
+                        id: pr.id,
+                        name: pr.name,
+                        symbol: pr.symbol,
+                        price: pr.price.map(|p| GoldPriceGql {
+                            buy: p.buy as f64,
+                            sell: p.sell as f64,
+                            timestamp: p.timestamp.map(|v| v as i64),
+                        }),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        locations: s
+            .locations
+            .map(|locs| {
+                locs.into_iter()
+                    .map(|l| GoldLocationGql {
+                        address: l.address,
+                        district: l.district,
+                        province: l.province,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }
 }
 
 fn section_gql(s: &crate::resolve::ResolvedSection) -> SectionGql {
@@ -188,6 +232,137 @@ impl Query {
     async fn screens(&self, ctx: &Context<'_>) -> Vec<ScreenGql> {
         let rt = runtime(ctx);
         resolve_all_screens(&rt).iter().map(screen_gql).collect()
+    }
+
+    // -- Investing data surface (findaily) ----------------------------------
+    // Không có InvestingService trong context (thiếu DATABASE_URL/MASTER_KEY
+    // phía cmds) → rỗng/null như snapshot-less products.
+
+    async fn gold_stores(&self, ctx: &Context<'_>, limit: Option<i32>) -> Vec<GoldStoreGql> {
+        let (Some(svc), rt) = (investing(ctx), runtime(ctx)) else {
+            return Vec::new();
+        };
+        let limit = limit.unwrap_or(100).clamp(0, 200);
+        svc.model
+            .list_paginated_stores(rt.tenant_id, 0, limit as u64, true)
+            .await
+            .map(|rows| rows.into_iter().map(gold_store_gql).collect())
+            .unwrap_or_default()
+    }
+
+    async fn gold_store(&self, ctx: &Context<'_>, name: String) -> Option<GoldStoreGql> {
+        let svc = investing(ctx)?;
+        let rt = runtime(ctx);
+        svc.model
+            .get_store_detail(rt.tenant_id, &name, 0, 100, true)
+            .await
+            .ok()
+            .map(gold_store_gql)
+    }
+
+    async fn bank_rates(
+        &self,
+        ctx: &Context<'_>,
+        channel: Option<i32>,
+        limit: Option<i32>,
+    ) -> Vec<BankRateGql> {
+        let Some(svc) = investing(ctx) else {
+            return Vec::new();
+        };
+        svc.model
+            .list_bank_rates(channel.unwrap_or(0), limit.unwrap_or(15).clamp(0, 200) as u64)
+            .await
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|r| BankRateGql {
+                        bank: r.bank,
+                        channel: r.channel,
+                        rate_1: r.rate_1,
+                        rate_3: r.rate_3,
+                        rate_6: r.rate_6,
+                        rate_9: r.rate_9,
+                        rate_12: r.rate_12,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn candles(
+        &self,
+        ctx: &Context<'_>,
+        broker: String,
+        symbol: String,
+        resolution: String,
+        from: i64,
+        to: i64,
+        limit: Option<i32>,
+    ) -> Vec<CandleGql> {
+        let (Some(svc), rt) = (investing(ctx), runtime(ctx)) else {
+            return Vec::new();
+        };
+        let Ok(real) = svc
+            .model
+            .convert_to_real_broker(rt.tenant_id, &broker.to_lowercase())
+            .await
+        else {
+            return Vec::new();
+        };
+        let Ok(resolution) = svc
+            .model
+            .convert_to_broker_resolution(rt.tenant_id, &real, &resolution)
+            .await
+        else {
+            return Vec::new();
+        };
+        svc.candles
+            .get_candlesticks(
+                &real,
+                &symbol.to_uppercase(),
+                &resolution,
+                from,
+                to,
+                limit.unwrap_or(0).max(0) as usize,
+            )
+            .await
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|c| CandleGql { t: c.t, o: c.o, h: c.h, l: c.l, c: c.c, v: c.v })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    async fn exchange_rate(&self, ctx: &Context<'_>, date: Option<String>) -> Vec<ExchangeRateGql> {
+        let (Some(svc), rt) = (investing(ctx), runtime(ctx)) else {
+            return Vec::new();
+        };
+        let Ok((data, _)) = svc
+            .registry
+            .perform_api_by_api_name(
+                rt.tenant_id,
+                "get-exchange-rate-from-vcb",
+                investing::ApiType::Read,
+                vec![date.unwrap_or_default()],
+                std::collections::HashMap::new(),
+                None,
+            )
+            .await
+        else {
+            return Vec::new();
+        };
+        data.into_iter()
+            .map(|v| ExchangeRateGql {
+                currency_code: v
+                    .get("currencyCode")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or_default()
+                    .to_string(),
+                cash: v.get("cash").and_then(|x| x.as_str()).and_then(|s| s.parse().ok()),
+                sell: v.get("sell").and_then(|x| x.as_str()).and_then(|s| s.parse().ok()),
+            })
+            .collect()
     }
 }
 

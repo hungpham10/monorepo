@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { compareStore } from '../stores/compareStore';
-  import { openCompareConflict } from '../stores/compareUiStore';
-  import { imageUrl } from '../lib/images';
-  import type { Product } from '../lib/mocks/products';
+  import { compareStore } from '../../stores/compareStore';
+  import { openCompareConflict } from '../../stores/compareUiStore';
+  import { imageUrl } from '../../lib/images';
+  import type { Product } from '../../lib/mocks/products';
 
   export let product: Product;
 

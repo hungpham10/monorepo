@@ -1,6 +1,6 @@
 //! Phần TRÌNH BÀY của tenant petverse (hosts/slug/brand nằm trong bundle.json).
 //! Theme tokens lấy từ bundle (theme.tokens) và render thành CSS variables
-//! lúc request (xem components/ThemeVars.astro) — KHÔNG hard-code trong code
+//! lúc request (xem components/shared/ThemeVars.astro) — KHÔNG hard-code trong code
 //! để thêm site mới chỉ cần backend export bundle + reload.
 
 /// Nhãn hiển thị cho route dùng chung `/category/[slug]`.

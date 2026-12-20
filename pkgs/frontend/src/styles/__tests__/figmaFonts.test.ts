@@ -34,9 +34,9 @@ function expectFont(
 }
 
 const globalCss = read('src/styles/global.css');
-const productCard = read('src/components/ProductCard.svelte');
-const searchBox = read('src/components/SearchBox.svelte');
-const filterPanel = read('src/components/FilterPanel.svelte');
+const productCard = read('src/components/lazycat/ProductCard.svelte');
+const searchBox = read('src/components/lazycat/SearchBox.svelte');
+const filterPanel = read('src/components/lazycat/FilterPanel.svelte');
 
 describe('Figma font tokens — global.css', () => {
   it('input tìm kiếm: Lato 400 14px/21px', () => {
