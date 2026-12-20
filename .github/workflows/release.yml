@@ -167,7 +167,7 @@ jobs:
         run: |
           set -euo pipefail
           digest="$(docker buildx imagetools inspect "$IMAGE_NAME:$VERSION" \
-            --format '{{json .Manifest}}' | jq -r '.Digest')"
+            --format '{{json .Manifest}}' | jq -r '.digest // .Digest')"
           if [ -z "$digest" ] || [ "$digest" = "null" ]; then
             echo "::error::failed to resolve digest for $IMAGE_NAME:$VERSION"
             exit 1
