@@ -3,7 +3,7 @@
 //! capture (never from the request body/path), so a crafted request cannot
 //! traverse outside `DATA_DIR/feedback/`.
 
-pub mod input;
+mod input;
 
 pub use input::FeedbackInput;
 

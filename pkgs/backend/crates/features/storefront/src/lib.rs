@@ -15,7 +15,9 @@ pub mod resolve;
 pub mod schema;
 pub mod types;
 
-pub use schema::build_schema;
+pub use resolve::filter_products;
+pub use schema::{build_schema, variables_from_json};
+pub use types::ProductFilterInput;
 
 use std::sync::Arc;
 

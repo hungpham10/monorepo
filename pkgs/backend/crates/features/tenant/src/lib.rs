@@ -3,9 +3,10 @@ mod error;
 mod store;
 mod validation;
 
-pub use entity::{host_slug, tenant};
-pub use error::{Result, TenantError};
 use sea_orm::DatabaseConnection;
+
+pub use entity::host_slug;
+pub use error::{Result, TenantError};
 pub use store::TenantStore;
 pub use validation::{normalize_host, validate_host, validate_path_prefix, validate_slug};
 

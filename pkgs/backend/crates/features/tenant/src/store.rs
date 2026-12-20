@@ -1,10 +1,13 @@
-use crate::entity::{host_slug, tenant};
+use crate::entity::host_slug;
+use crate::entity::tenant::{self, Model as TenantModel};
 use crate::error::Result;
 use crate::validation::{normalize_host, validate_host, validate_slug};
+use sea_orm::ColumnTrait;
+use sea_orm::entity::prelude::EntityTrait;
 use sea_orm::sea_query::OnConflict;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait,
-    IntoActiveModel, QueryFilter, Set, TransactionTrait,
+    ActiveModelTrait, ConnectionTrait, DatabaseConnection, IntoActiveModel, QueryFilter, Set,
+    TransactionTrait,
 };
 
 pub struct TenantStore {
@@ -24,7 +27,7 @@ impl TenantStore {
     // Tenant / Host / Slug
     // ============================================================
 
-    pub async fn tenant_by_host(&self, host: &str) -> Result<Option<tenant::Model>> {
+    pub async fn tenant_by_host(&self, host: &str) -> Result<Option<TenantModel>> {
         let host = normalize_host(host);
         Ok(tenant::Entity::find()
             .filter(tenant::Column::Host.eq(host))
@@ -36,7 +39,7 @@ impl TenantStore {
         Ok(self.tenant_by_host(host).await?.map(|t| t.id))
     }
 
-    pub async fn list_tenants(&self) -> Result<Vec<tenant::Model>> {
+    pub async fn list_tenants(&self) -> Result<Vec<TenantModel>> {
         Ok(tenant::Entity::find()
             .filter(tenant::Column::Active.eq(true))
             .all(&self.db)
@@ -50,7 +53,7 @@ impl TenantStore {
         brand: String,
         theme: serde_json::Value,
         active: bool,
-    ) -> Result<tenant::Model> {
+    ) -> Result<TenantModel> {
         validate_host(host)?;
         validate_slug(host)?; // slug is derived from host in MVP
 

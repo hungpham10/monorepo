@@ -15,7 +15,7 @@ services:
     # Dùng image đã build local (có chỗ chứa socket fix). Earthly thường
     # build tag khác; đổi IMAGE_TAG khi cần và chạy:
     #   docker build -t lazycat-monoserver:local .
-    image: lazycat-monoserver:local
+    image: hung0913208/monorepo:1.0.4
     pull_policy: never
     ports:
       - "80:80"
