@@ -24,6 +24,10 @@ on:
         description: "Existing release tag to build and publish (e.g. v1.2.3)"
         required: true
         type: string
+      source_ref:
+        description: "Git ref to build (defaults to the tag); use for build-only rebuilds"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -55,7 +59,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+          ref: ${{ inputs.source_ref || (github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag)) || github.ref }}
 
       - name: Compute image metadata
         id: meta
