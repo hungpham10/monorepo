@@ -111,6 +111,9 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
       - name: Set up Earthly
         uses: earthly/actions-setup@v1
         with:
@@ -127,7 +130,9 @@ jobs:
           # the docker/login-action step above). Avoids exporting the image to
           # the runner's Docker daemon, which relies on Earthly's local pullping
           # registry and can fail mid-export (EOF).
-          earthly --ci --push +image --IMAGE_NAME="$IMAGE_NAME" --IMAGE_TAG="$IMAGE_TAG"
+          # +release builds +image for linux/amd64 and linux/arm64 and pushes a
+          # single multi-platform manifest list.
+          earthly --ci --push +release --IMAGE_NAME="$IMAGE_NAME" --IMAGE_TAG="$IMAGE_TAG"
 
       - name: Verify image tag exists in registry
         env:

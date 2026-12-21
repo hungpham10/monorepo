@@ -11,6 +11,14 @@ VERSION 0.8
 # =============================================================================
 
 # -----------------------------------------------------------------------------
+# Multi-platform release: both supported architectures in one manifest list.
+# Run with --push so Earthly merges the per-platform images into a single tag.
+# Requires QEMU binfmt (docker/setup-qemu-action in .github/workflows/release.yml).
+# -----------------------------------------------------------------------------
+release:
+    BUILD --platform=linux/amd64 --platform=linux/arm64 +image
+
+# -----------------------------------------------------------------------------
 # Stage 1: build backend Rust (release)
 # -----------------------------------------------------------------------------
 backend:
