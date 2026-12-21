@@ -86,11 +86,18 @@ mod tests {
 
         let cfg = DataConfig::with_data_dir(PathBuf::from("/tmp/lazycat-test"));
         let runtimes = runtimes_from_bundle(&bundle, &cfg);
-        assert_eq!(runtimes.len(), 1);
-        assert_eq!(runtimes[0].slug, "petverse");
-        assert_eq!(runtimes[0].tenant_id, 2);
-        assert_eq!(runtimes[0].brand, "Lazy Cat Petverse");
-        assert_eq!(runtimes[0].status(), crate::tenant::TenantStatus::NotReady);
+        assert_eq!(
+            runtimes.len(),
+            bundle.tenants.len(),
+            "one runtime per tenant in the fixture"
+        );
+        let petverse = runtimes
+            .iter()
+            .find(|runtime| runtime.slug == "petverse")
+            .expect("petverse runtime");
+        assert_eq!(petverse.tenant_id, 2);
+        assert_eq!(petverse.brand, "Lazy Cat Petverse");
+        assert_eq!(petverse.status(), crate::tenant::TenantStatus::NotReady);
     }
 
     #[test]

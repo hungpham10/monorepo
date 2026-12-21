@@ -230,9 +230,13 @@ mod tests {
 
         let mut next = bundle.clone();
         next.version = bundle.version + 1;
-        // Change a rule on the first tenant so the swap is observable.
-        if let Some((_slug, tenant)) = next.tenants.iter_mut().next() {
-            let _ = _slug;
+        // Change a rule on the petverse tenant so the swap is observable, then
+        // assert through its host so the test does not depend on map order.
+        {
+            let tenant = next
+                .tenants
+                .get_mut("petverse")
+                .expect("petverse tenant in fixture");
             if let Some(rule) = tenant.rules.first_mut() {
                 rule.prefix = "/changed".to_string();
             }
