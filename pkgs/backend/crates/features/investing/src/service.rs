@@ -1098,49 +1098,88 @@ impl Investing {
         detail: bool,
     ) -> Result<Vec<Store>, DbErr> {
         if detail {
-            let store_ids = Stores::find()
-                .select_only()
-                .column(stores::Column::Id)
-                .filter(stores::Column::Id.gt(after))
-                .order_by_asc(stores::Column::Id)
-                .limit(limit)
-                .into_tuple::<i32>()
-                .all(self.dbt(tenant_id))
-                .await?;
-
-            if store_ids.is_empty() {
-                return Ok(Vec::new());
-            }
-            let rows = Stores::find()
+            let basic = Stores::find()
                 .select_only()
                 .column(stores::Column::Id)
                 .column(stores::Column::Name)
+                .filter(stores::Column::Id.gt(after))
+                .order_by_asc(stores::Column::Id)
+                .limit(limit)
+                .into_tuple::<(i32, String)>()
+                .all(self.dbt(tenant_id))
+                .await?;
+
+            if basic.is_empty() {
+                return Ok(Vec::new());
+            }
+            let store_ids: Vec<i32> = basic.iter().map(|(id, _)| *id).collect();
+
+            let mut store_map: BTreeMap<i32, Store> = basic
+                .into_iter()
+                .map(|(id, name)| {
+                    (
+                        id,
+                        Store {
+                            id: Some(id),
+                            name: Some(name),
+                            locations: Some(Vec::new()),
+                            products: Some(ListProduct {
+                                data: Vec::new(),
+                                next_after: None,
+                            }),
+                            ..Default::default()
+                        },
+                    )
+                })
+                .collect();
+
+            // Left-join tương đương: mọi tiệm đều xuất hiện dù chưa có
+            // location hay mapping sản phẩm/giá (directory cần đủ 40+ brand).
+            let loc_rows = StoreLocations::find()
+                .select_only()
+                .column(store_locations::Column::Store)
                 .column(store_locations::Column::AddressLine)
                 .column(store_locations::Column::District)
                 .column(store_locations::Column::Province)
                 .column(store_locations::Column::Latitude)
                 .column(store_locations::Column::Longitude)
+                .filter(store_locations::Column::Store.is_in(store_ids.clone()))
+                .order_by_asc(store_locations::Column::Store)
+                .into_tuple::<(i32, String, String, String, f32, f32)>()
+                .all(self.dbt(tenant_id))
+                .await?;
+
+            let mut location_seen = std::collections::HashSet::new();
+            for (store_id, address, district, province, latitude, longitude) in loc_rows {
+                let loc_key = (store_id, district.clone(), province.clone());
+                if location_seen.contains(&loc_key) {
+                    continue;
+                }
+                if let Some(entry) = store_map.get_mut(&store_id)
+                    && let Some(ref mut locs) = entry.locations
+                {
+                    locs.push(Location {
+                        address: Some(address),
+                        district: Some(district),
+                        province: Some(province),
+                        latitude: Some(latitude),
+                        longitude: Some(longitude),
+                    });
+                }
+                location_seen.insert(loc_key);
+            }
+
+            let product_rows = MappingProductInStoreToSymbol::find()
+                .select_only()
+                .column(mapping_product_in_store_to_symbol::Column::Store)
                 .column(mapping_product_in_store_to_symbol::Column::Id)
                 .column(mapping_product_in_store_to_symbol::Column::ProductName)
                 .column(symbols::Column::Symbol)
                 .column(price_current::Column::Buy)
                 .column(price_current::Column::Sell)
+                .column(price_current::Column::UpdatedAt)
                 .join_rev(
-                    JoinType::InnerJoin,
-                    StoreLocations::belongs_to(Stores)
-                        .from(store_locations::Column::Store)
-                        .to(stores::Column::Id)
-                        .into(),
-                )
-                .join_rev(
-                    JoinType::InnerJoin,
-                    MappingProductInStoreToSymbol::belongs_to(Stores)
-                        .from(mapping_product_in_store_to_symbol::Column::Store)
-                        .to(stores::Column::Id)
-                        .into(),
-                )
-                .join_rev(
-                    JoinType::InnerJoin,
+                    JoinType::LeftJoin,
                     Symbols::belongs_to(MappingProductInStoreToSymbol)
                         .from(symbols::Column::Id)
                         .to(mapping_product_in_store_to_symbol::Column::Symbol)
@@ -1153,85 +1192,42 @@ impl Investing {
                         .to(mapping_product_in_store_to_symbol::Column::Id)
                         .into(),
                 )
-                .filter(stores::Column::Id.is_in(store_ids))
-                .order_by_asc(stores::Column::Id)
+                .filter(mapping_product_in_store_to_symbol::Column::Store.is_in(store_ids))
+                .order_by_asc(mapping_product_in_store_to_symbol::Column::Store)
                 .into_tuple::<(
                     i32,
-                    String,
-                    String,
-                    String,
-                    String,
-                    f32,
-                    f32,
                     i32,
                     String,
-                    String,
+                    Option<String>,
                     Option<f32>,
                     Option<f32>,
+                    Option<DateTimeUtc>,
                 )>()
                 .all(self.dbt(tenant_id))
                 .await?;
 
-            let mut store_map = BTreeMap::new();
-            let mut location_seen = std::collections::HashSet::new();
             let mut product_seen = std::collections::HashSet::new();
-
-            for (
-                store_id,
-                name,
-                address,
-                district,
-                province,
-                latitude,
-                longitude,
-                product_id,
-                product_name,
-                symbol,
-                buy,
-                sell,
-            ) in rows
-            {
-                let entry = store_map.entry(store_id).or_insert(Store {
-                    id: Some(store_id),
-                    name: Some(name),
-                    locations: Some(Vec::new()),
-                    products: Some(ListProduct {
-                        data: Vec::new(),
-                        next_after: None,
-                    }),
-                    ..Default::default()
-                });
-
-                let loc_key = (store_id, district.clone(), province.clone());
-                if !location_seen.contains(&loc_key) {
-                    if let Some(ref mut locs) = entry.locations {
-                        locs.push(Location {
-                            address: Some(address),
-                            district: Some(district),
-                            province: Some(province),
-                            latitude: Some(latitude),
-                            longitude: Some(longitude),
-                        });
-                    }
-                    location_seen.insert(loc_key);
-                }
-
+            for (store_id, product_id, product_name, symbol, buy, sell, updated_at) in product_rows {
                 let prod_key = (store_id, product_id);
-                if !product_seen.contains(&prod_key) {
-                    if let Some(ref mut list_prod) = entry.products {
-                        list_prod.data.push(Product {
-                            id: Some(product_id),
-                            name: Some(product_name),
-                            symbol: Some(symbol),
-                            price: Some(Price {
-                                buy: buy.unwrap_or(0.0),
-                                sell: sell.unwrap_or(0.0),
-                                ..Default::default()
-                            }),
-                        });
-                    }
-                    product_seen.insert(prod_key);
+                if product_seen.contains(&prod_key) {
+                    continue;
                 }
+                if let Some(entry) = store_map.get_mut(&store_id)
+                    && let Some(ref mut list_prod) = entry.products
+                {
+                    list_prod.data.push(Product {
+                        id: Some(product_id),
+                        name: Some(product_name),
+                        symbol,
+                        price: Some(Price {
+                            buy: buy.unwrap_or(0.0),
+                            sell: sell.unwrap_or(0.0),
+                            timestamp: updated_at.map(|d| d.timestamp_millis() as u64),
+                            ..Default::default()
+                        }),
+                    });
+                }
+                product_seen.insert(prod_key);
             }
 
             Ok(store_map.into_values().collect())
@@ -1363,18 +1359,51 @@ impl Investing {
                 .select_only()
                 .column(mapping_product_in_store_to_symbol::Column::Id)
                 .column(mapping_product_in_store_to_symbol::Column::ProductName)
+                .column(symbols::Column::Symbol)
+                .column(price_current::Column::Buy)
+                .column(price_current::Column::Sell)
+                .column(price_current::Column::UpdatedAt)
+                .join_rev(
+                    JoinType::LeftJoin,
+                    Symbols::belongs_to(MappingProductInStoreToSymbol)
+                        .from(symbols::Column::Id)
+                        .to(mapping_product_in_store_to_symbol::Column::Symbol)
+                        .into(),
+                )
+                .join_rev(
+                    JoinType::LeftJoin,
+                    PriceCurrent::belongs_to(MappingProductInStoreToSymbol)
+                        .from(price_current::Column::Id)
+                        .to(mapping_product_in_store_to_symbol::Column::Id)
+                        .into(),
+                )
                 .filter(mapping_product_in_store_to_symbol::Column::Store.eq(*store_id))
                 .filter(mapping_product_in_store_to_symbol::Column::Id.gt(after))
                 .limit(limit)
-                .into_tuple::<(i32, String)>()
+                .into_tuple::<(
+                    i32,
+                    String,
+                    Option<String>,
+                    Option<f32>,
+                    Option<f32>,
+                    Option<DateTimeUtc>,
+                )>()
                 .all(self.dbt(tenant_id))
                 .await?
                 .into_iter()
-                .map(|(id, product_name)| Product {
-                    id: Some(id),
-                    name: Some(product_name),
-                    ..Default::default()
-                })
+                .map(
+                    |(id, product_name, symbol, buy, sell, updated_at)| Product {
+                        id: Some(id),
+                        name: Some(product_name),
+                        symbol,
+                        price: Some(Price {
+                            buy: buy.unwrap_or(0.0),
+                            sell: sell.unwrap_or(0.0),
+                            timestamp: updated_at.map(|d| d.timestamp_millis() as u64),
+                            ..Default::default()
+                        }),
+                    },
+                )
                 .collect::<Vec<Product>>();
 
             let next_after = if data.len() as u64 == limit {

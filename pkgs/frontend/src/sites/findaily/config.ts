@@ -5,4 +5,9 @@
  * xoá); component CandleChart, ExchangeRateTable và seed screen `gold-chart`
  * vẫn giữ để bật lại sau.
  */
-export const findailyNav = [{ href: '/gia-vang', label: 'Giá vàng' }];
+export const findailyNav = [
+  { label: 'Trang Chủ', href: '/' },
+  { label: 'Bảng Giá Vàng', href: '/#prices' },
+  { label: 'Tỷ giá ngân hàng', href: '/#exchange-rates' },
+  { label: 'Tiệm Vàng', href: '/gia-vang' },
+];

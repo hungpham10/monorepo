@@ -13,51 +13,145 @@ if (!site || site.slug !== 'findaily') {
 }
 const host = Astro.request.headers.host ?? site.hosts[0] ?? 'localhost';
 const stores = await fetchStores(site.slug, host);
-const provinces = [...new Set(stores.flatMap((s) => (s.locations ?? []).map((l) => l.province).filter(Boolean) as string[]))].sort();
+const allProvinces = [
+  ...new Set(
+    stores.flatMap((s) =>
+      (s.locations ?? []).map((l) => l.province).filter(Boolean) as string[],
+    ),
+  ),
+].sort();
+
+function formatVn(iso: string): string {
+  const d = new Date(iso);
+  return new Intl.DateTimeFormat('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(d);
+}
+
+// Trạng thái cập nhật: lấy timestamp mới nhất trong các sản phẩm của tiệm.
+const storeStatus = stores.map((s) => {
+  const timestamps = (s.products?.data ?? [])
+    .map((p) => p.price?.timestamp)
+    .filter((t): t is number => typeof t === 'number' && t > 0);
+  const latest = timestamps.length > 0 ? Math.max(...timestamps) : null;
+  const lastUpdated =
+    latest === null
+      ? null
+      : new Date(latest < 1e12 ? latest * 1000 : latest).toISOString();
+  return { name: s.name ?? '', lastUpdated };
+});
 ---
 
 <FindailyLayout
   site={site}
-  title="Thông tin các Tiệm Vàng uy tín toàn quốc - Findaily"
+  title="Thông tin các Tiệm Vàng uy tín toàn quốc - FinDaily"
   description="Danh sách các thương hiệu vàng, tiệm vàng lớn uy tín toàn quốc như SJC, DOJI, Bảo Tín Minh Châu, Ancarat... Tra cứu địa chỉ chi nhánh và bảng giá vàng trực tuyến."
+  canonicalUrl="/gia-vang"
 >
-  <div class="py-8">
-    <div class="mb-10">
-      <p class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-50 text-amber-800 text-xs font-semibold mb-4">
-        <span class="text-amber-600 font-bold">✦</span> Hệ thống dữ liệu UAT công khai
-      </p>
-      <h1 class="text-4xl md:text-5xl font-black tracking-tight">
-        Thông tin các <span class="text-amber-600">Tiệm Vàng</span>
+  <div class="max-w-[1200px] w-full mx-auto px-4 py-8">
+    <!-- Hero Section -->
+    <div class="mb-10 text-left">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-amber-100 bg-amber-50 text-amber-800 text-xs font-semibold mb-4">
+        <span class="text-amber-600 font-bold">✦</span>
+        Hệ thống dữ liệu UAT công khai
+      </div>
+      <h1 class="text-4xl md:text-5xl font-black text-slate-800 tracking-tight leading-tight">
+        Thông tin các <span class="bg-gradient-to-r from-amber-600 to-yellow-500 bg-clip-text text-transparent">Tiệm Vàng</span>
       </h1>
-      <p class="mt-4 text-sm md:text-base text-text-secondary max-w-2xl leading-relaxed">
-        Tra cứu hệ thống chi nhánh cửa hàng, mạng lưới giao dịch và bảng
-        giá vàng chi tiết của các thương hiệu kim hoàn uy tín hàng đầu tại Việt Nam.
+      <p class="mt-4 text-sm md:text-base text-slate-500 max-w-2xl leading-relaxed">
+        Tra cứu hệ thống chi nhánh cửa hàng, mạng lưới giao dịch và bảng giá
+        vàng chi tiết của 40+ thương hiệu kim hoàn uy tín hàng đầu tại Việt Nam.
       </p>
     </div>
 
+    <!-- Quick Stats Widget -->
     <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-10">
-      <div class="bg-white border border-border rounded-2xl p-5 shadow-sm">
-        <span class="text-[10px] uppercase tracking-wider font-semibold text-text-secondary block mb-1">Thương hiệu</span>
-        <span class="text-2xl md:text-3xl font-black font-mono">{stores.length}</span>
-        <span class="text-xs text-text-secondary block mt-1">Đang hoạt động</span>
+      <div class="bg-white border border-slate-100 rounded-2xl p-5 shadow-sm">
+        <span class="text-[10px] uppercase tracking-wider font-semibold text-slate-400 block mb-1">Thương hiệu</span>
+        <span class="text-2xl md:text-3xl font-black text-slate-800 font-mono">{stores.length}</span>
+        <span class="text-xs text-slate-400 block mt-1">Đang hoạt động</span>
       </div>
-      <div class="bg-white border border-border rounded-2xl p-5 shadow-sm">
-        <span class="text-[10px] uppercase tracking-wider font-semibold text-text-secondary block mb-1">Mạng lưới</span>
-        <span class="text-2xl md:text-3xl font-black font-mono">{provinces.length}</span>
-        <span class="text-xs text-text-secondary block mt-1">Tỉnh thành toàn quốc</span>
+
+      <div class="bg-white border border-slate-100 rounded-2xl p-5 shadow-sm">
+        <span class="text-[10px] uppercase tracking-wider font-semibold text-slate-400 block mb-1">Mạng lưới</span>
+        <span class="text-2xl md:text-3xl font-black text-slate-800 font-mono">{allProvinces.length}</span>
+        <span class="text-xs text-slate-400 block mt-1">Tỉnh thành toàn quốc</span>
       </div>
-      <div class="bg-white border border-border rounded-2xl p-5 shadow-sm">
-        <span class="text-[10px] uppercase tracking-wider font-semibold text-text-secondary block mb-1">Dữ liệu</span>
+
+      <div class="bg-white border border-slate-100 rounded-2xl p-5 shadow-sm">
+        <span class="text-[10px] uppercase tracking-wider font-semibold text-slate-400 block mb-1">Dữ liệu</span>
         <span class="text-2xl md:text-3xl font-black text-emerald-600 font-mono">LIVE</span>
-        <span class="text-xs text-text-secondary block mt-1">Cập nhật tức thời</span>
+        <span class="text-xs text-slate-400 block mt-1">Cập nhật tức thời</span>
       </div>
-      <div class="bg-white border border-border rounded-2xl p-5 shadow-sm">
-        <span class="text-[10px] uppercase tracking-wider font-semibold text-text-secondary block mb-1">Độ chính xác</span>
-        <span class="text-2xl md:text-3xl font-black font-mono">100%</span>
-        <span class="text-xs text-text-secondary block mt-1">Minh bạch thị trường</span>
+
+      <div class="bg-white border border-slate-100 rounded-2xl p-5 shadow-sm">
+        <span class="text-[10px] uppercase tracking-wider font-semibold text-slate-400 block mb-1">Độ chính xác</span>
+        <span class="text-2xl md:text-3xl font-black text-slate-800 font-mono">100%</span>
+        <span class="text-xs text-slate-400 block mt-1">Minh bạch thị trường</span>
       </div>
     </div>
 
-    <StoreDirectory client:visible stores={stores} provinces={provinces} />
+    <!-- Interactive Directory Component -->
+    <StoreDirectory stores={stores} provinces={allProvinces} client:load />
+
+    <!-- Store update-status panel -->
+    <section class="mt-12">
+      <h2 class="text-2xl font-black text-slate-800 mb-4">Trạng thái cập nhật dữ liệu</h2>
+      <p class="text-sm text-slate-500 mb-5 max-w-2xl">
+        Chấm xanh nghĩa là tiệm đã có dữ liệu cập nhật trong ngày hôm
+        nay (giờ Việt Nam), đỏ là chưa cập nhật.
+      </p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {storeStatus.map((s) => (
+          <div class="flex items-center gap-3 bg-white border border-slate-100 rounded-2xl p-4 shadow-sm">
+            <span class="status-dot shrink-0" data-updated={s.lastUpdated ?? ''}></span>
+            <div class="min-w-0">
+              <div class="font-semibold text-slate-800 truncate">{s.name}</div>
+              <div class="text-xs text-slate-400">
+                {s.lastUpdated ? `Cập nhật: ${formatVn(s.lastUpdated)}` : 'Chưa có dữ liệu'}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
   </div>
+
+  <style is:global>
+    .status-dot {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      border-radius: 9999px;
+      background: #ef4444; /* đỏ mặc định: chưa cập nhật hôm nay */
+      box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.15);
+    }
+    .status-dot.is-today {
+      background: #22c55e; /* xanh: đã cập nhật trong ngày hôm nay */
+      box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.15);
+    }
+  </style>
+
+  <script is:inline>
+    // Tô màu live: so sánh ngày (giờ VN) của data-updated với hôm nay (giờ VN).
+    const vnDay = (iso) =>
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(iso ? new Date(iso) : new Date(0));
+
+    document.querySelectorAll('.status-dot').forEach((el) => {
+      const iso = el.getAttribute('data-updated');
+      if (iso && vnDay(iso) === vnDay(new Date().toISOString())) {
+        el.classList.add('is-today');
+      }
+    });
+  </script>
 </FindailyLayout>

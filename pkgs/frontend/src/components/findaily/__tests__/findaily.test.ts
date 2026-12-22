@@ -32,7 +32,7 @@ describe('StoreDirectory', () => {
     expect(await findByText('SJC')).toBeTruthy();
     expect(container.textContent).toContain('DOJI');
 
-    const input = container.querySelector('#store-search') as HTMLInputElement;
+    const input = container.querySelector('#search') as HTMLInputElement;
     await fireEvent.input(input, { target: { value: 'doji' } });
     expect(container.textContent).not.toContain('SJC');
     expect(container.textContent).toContain('DOJI');

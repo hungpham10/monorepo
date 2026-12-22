@@ -117,9 +117,12 @@ export async function serverInvestingFetch<T = unknown>(
   version: InvestingApiVersion = 'v1',
 ): Promise<T | null> {
   try {
-    const res = await fetch(`${internalBase()}/api/${slug}/${version}/investing${path}`, {
+    // Cùng pattern `lib/graphql.ts`: thay host của base bằng Host của request
+    // để nginx resolve đúng tenant (Node fetch có thể bỏ header Host thủ công).
+    const base = internalBase().replace(/^https?:\/\/[^/]+/, `http://${host}`);
+    const res = await fetch(`${base}/api/${slug}/${version}/investing${path}`, {
       ...init,
-      headers: { Host: host, ...(init?.headers ?? {}) },
+      headers: init?.headers,
     });
     if (!res.ok) return null;
     return (await res.json()) as T;
@@ -177,6 +180,38 @@ export async function fetchStoreDetail(
     { slug, host },
   );
   return res?.data?.goldStore ? gqlStore(res.data.goldStore) : null;
+}
+
+export type StorePriceEntry = { buy: number; sell: number; timestamp?: number | null };
+
+/** Bảng giá hiện tại của một tiệm (REST v2 `stores/<name>/price`). */
+export async function fetchStorePrices(
+  slug: string,
+  host: string,
+  store: string,
+): Promise<Record<string, StorePriceEntry>> {
+  const res = await serverInvestingFetch<{
+    prices?: { data?: Record<string, StorePriceEntry> };
+  }>(
+    slug,
+    host,
+    `/stores/${encodeURIComponent(store)}/price`,
+    undefined,
+    'v2',
+  );
+  return res?.prices?.data ?? {};
+}
+
+/** Danh sách rút gọn mọi tiệm (REST v2 `stores`, không kèm locations/prices). */
+export async function fetchStoreNames(
+  slug: string,
+  host: string,
+  limit = 200,
+): Promise<{ id?: number | null; name?: string | null }[]> {
+  const res = await serverInvestingFetch<{
+    stores?: { data?: { id?: number | null; name?: string | null }[] };
+  }>(slug, host, `/stores?limit=${limit}`, undefined, 'v2');
+  return res?.stores?.data ?? [];
 }
 
 export async function fetchCandles(

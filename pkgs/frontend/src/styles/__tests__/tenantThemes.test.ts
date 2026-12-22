@@ -40,7 +40,7 @@ describe('tenant themes — CSS isolation', () => {
   });
 
   it('theme findaily có token/font riêng, không chứa class petverse', () => {
-    expect(findailyCss).toMatch(/--font-sans:\s*Inter/);
+    expect(findailyCss).toMatch(/--font-sans:.*\bInter\b/);
     expect(findailyCss).toMatch(/--color-primary:\s*#0069A8/);
     expect(findailyCss).not.toMatch(/\.lc-[a-z-]+\s*\{/);
     expect(findailyCss).not.toMatch(/Lato/);

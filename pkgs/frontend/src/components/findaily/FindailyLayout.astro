@@ -6,60 +6,134 @@ import { findailyNav } from '../../sites/findaily/config';
 import { tenantApiBase } from '../../lib/api';
 import type { SiteConfig } from '../../env.d.ts';
 
-// Layout riêng cho tenant findaily: Header/Footer dùng chung của mono
-// fetch navigation/siteInfo của petverse qua GraphQL (sai tenant), nên
-// findaily dùng header/footer tĩnh theo brand trong bundle + theme tokens
-// (`--lc-primary` từ DESIGN.md của findaily, render bởi ThemeVars).
+// Layout riêng cho tenant findaily, port từ finpathvn `src/layouts/Layout.astro`:
+// nav sticky 1200px, logo wordmark, desktop/mobile nav, LIVE DATA pill và footer.
+// Không dùng Header/Footer petverse (GraphQL navigation/siteInfo sai tenant).
 
 interface Props {
   site: SiteConfig;
   title: string;
   description: string;
+  canonicalUrl?: string;
+  hideNavBorder?: boolean;
 }
 
-const { site, title, description } = Astro.props;
+const {
+  site,
+  title,
+  description,
+  canonicalUrl = Astro.url.pathname,
+  hideNavBorder = false,
+} = Astro.props;
 const apiBase = tenantApiBase(site.slug);
 const year = new Date().getFullYear();
+const fullCanonicalUrl = canonicalUrl.startsWith('http')
+  ? canonicalUrl
+  : new URL(canonicalUrl, Astro.url.origin).href;
+const shouldShowNav = findailyNav.length > 1;
 ---
 
+<!DOCTYPE html>
 <html lang="vi">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <ThemeVars site={site} />
     <title>{title}</title>
     <meta name="description" content={description} />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href={fullCanonicalUrl} />
     <meta name="lc-api-base" content={apiBase} />
-    <link rel="canonical" href={new URL(Astro.url.pathname, Astro.url.origin).href} />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={fullCanonicalUrl} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content="/logo.svg" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content={fullCanonicalUrl} />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content="/logo.svg" />
+
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <slot name="head" />
   </head>
-  <body class="bg-background text-text">
-    <header class="border-b border-border bg-white/90 backdrop-blur sticky top-0 z-40">
-      <div class="max-w-[1200px] mx-auto px-4 h-16 flex items-center justify-between gap-4">
-        <a href="/gia-vang" class="flex items-center gap-2 font-black text-lg tracking-tight" style="color:var(--lc-primary,#0069A8)">
-          <span aria-hidden="true">✦</span>{site.brand}
+
+  <body class="flex flex-col min-h-screen font-sans text-foreground bg-white">
+    <nav class={`sticky top-0 z-50 bg-white shadow-sm ${hideNavBorder ? '' : 'border-b border-gray-200'}`}>
+      <div class="max-w-[1200px] w-full mx-auto px-4 h-16 md:h-20 flex items-center justify-between gap-4 md:gap-8">
+        <a href="/" class="flex items-center gap-2 shrink-0">
+          <img src="/logo.svg" alt="Logo FinDaily" class="h-9 w-auto" />
         </a>
-        <nav class="flex items-center gap-1 sm:gap-2 text-sm font-semibold overflow-x-auto">
-          {findailyNav.map((item) => (
-            <a
-              href={item.href}
-              class="px-3 py-2 rounded-full hover:bg-amber-50 whitespace-nowrap"
-              aria-current={Astro.url.pathname.startsWith(item.href) ? 'page' : undefined}
-            >
-              {item.label}
-            </a>
-          ))}
-        </nav>
+
+        {shouldShowNav && (
+          <div class="flex-grow overflow-x-auto no-scrollbar hidden sm:block">
+            <ul class="flex items-center gap-6 md:gap-8 h-12 whitespace-nowrap justify-start">
+              {findailyNav.map((menu) => (
+                <li>
+                  <a
+                    href={menu.href}
+                    class="text-sm font-medium text-gray-600 hover:text-blue-600 transition-colors relative group py-2 px-1"
+                  >
+                    {menu.label}
+                    <span class="absolute bottom-0 left-0 w-0 h-0.5 bg-blue-600 transition-all group-hover:w-full"></span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {shouldShowNav && (
+          <div
+            class={`flex items-center gap-2 bg-green-50 text-green-700 px-3 py-1.5 md:px-4 md:py-2 rounded-full ${hideNavBorder ? '' : 'border border-green-100 shrink-0'}`}
+          >
+            <span class="relative flex h-2 w-2">
+              <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
+              <span class="relative inline-flex rounded-full h-2 w-2 bg-green-600"></span>
+            </span>
+            <span class="text-[10px] md:text-xs font-bold uppercase tracking-wider">LIVE DATA</span>
+          </div>
+        )}
       </div>
-    </header>
-    <main class="max-w-[1200px] mx-auto px-4">
-      <slot />
-    </main>
-    <footer class="border-t border-border mt-16">
-      <div class="max-w-[1200px] mx-auto px-4 py-8 text-sm text-text-secondary flex flex-col sm:flex-row justify-between gap-2">
-        <p>© {year} {site.brand}. Dữ liệu giá vàng/lãi suất mang tính tham khảo.</p>
-        <p>
-          <a class="hover:underline" href="/sitemap.xml">Sitemap</a>
-        </p>
+
+      {shouldShowNav && (
+        <div class="bg-gray-50/50 border-t border-gray-100 overflow-x-auto no-scrollbar sm:hidden">
+          <div class="px-4">
+            <ul class="flex items-center gap-6 h-10 whitespace-nowrap">
+              {findailyNav.map((menu) => (
+                <li>
+                  <a
+                    href={menu.href}
+                    class="text-xs font-medium text-gray-500 hover:text-blue-600 transition-colors"
+                  >
+                    {menu.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+    </nav>
+
+    <div class="max-w-[1200px] w-full mx-auto px-4 md:px-6 flex-grow mt-4">
+      <div class="flex flex-row gap-6 items-start justify-between">
+        <main class="flex-1 min-w-0">
+          <div class="mt-6">
+            <slot />
+          </div>
+        </main>
+      </div>
+    </div>
+
+    <footer class="mt-auto py-10 text-left text-gray-500 text-sm w-full mx-auto border-gray-200 bg-white">
+      <div class="mt-auto border-t border-gray-200 bg-white">
+        <div class="mx-auto py-8 px-6 max-w-[1200px]">
+          © {year} FinDaily.vn - Bảng giá vàng trực tuyến
+        </div>
       </div>
     </footer>
   </body>

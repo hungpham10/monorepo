@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 156 36" width="156" height="36" role="img" aria-label="FinDaily">
+  <rect x="1" y="7" width="22" height="22" rx="6" fill="#155DFC"/>
+  <path d="M12 11.5l5.5 3.2v6.6L12 24.5l-5.5-3.2v-6.6L12 11.5z" fill="#FD9A00"/>
+  <path d="M12 14.6l2.7 1.6v3.6L12 21.4l-2.7-1.6v-3.6L12 14.6z" fill="#155DFC"/>
+  <text x="31" y="25" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif" font-size="22" font-weight="800" fill="#101828">Fin<tspan fill="#155DFC">Daily</tspan></text>
+</svg>
