@@ -1,0 +1,462 @@
+/* Theme riêng của tenant petverse (Lazy Cat Petverse) — Figma 393px, Lato.
+   Base Tailwind/reset nằm ở ../global.css; file này chỉ chứa token + class
+   component của petverse, không dùng cho tenant khác. */
+
+/* Design tokens (màu, font, spacing từ Figma) */
+:root {
+  --color-primary: #1F2937;
+  --color-accent: #00A52F;
+  --color-accent-orange: #E0830D;
+  --color-accent-purple: #9747FF;
+  --color-background: #FFFFFF;
+  --color-text: #111827;
+  --color-text-secondary: #4B5563;
+  --color-border: #E5E7EB;
+  --color-border-light: #F3F4F6;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-full: 9999px;
+  --font-sans: Lato, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI',
+    Roboto, Helvetica, Arial, sans-serif;
+  --font-lato: var(--font-sans);
+  /* Figma "Lazy cat web app" */
+  --lc-ink: #2a4659;
+  --lc-cta: #fbab45;
+  --lc-cream: #fcf0dd;
+  --lc-success: #00a52f;
+  --lc-muted: #94a3b8;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  font-family: var(--font-lato);
+  background: #ffffff;
+  color: var(--lc-ink);
+  line-height: 1.5;
+}
+
+/* Theme classes (component-level, @apply works vì Tailwind đã load xong ở trên) */
+.lc-container {
+  @apply w-full max-w-[393px] mx-auto;
+}
+
+.lc-page {
+  @apply w-full max-w-[393px] mx-auto;
+}
+
+/* Header - Figma: Logo and icon 393×78, Logo petverse-Outline 54×62 at center x=169 */
+.lc-header {
+  @apply w-full max-w-[393px] mx-auto border-b border-gray-100 min-h-[78px];
+}
+
+.lc-header > div {
+  @apply w-full px-4;
+}
+
+.lc-logo {
+  @apply flex items-center gap-2 min-h-[44px] mx-auto;
+}
+
+.lc-logo-badge {
+  @apply w-[54px] h-[62px] rounded-none bg-primary/10 flex flex-col items-center justify-center p-1;
+}
+
+.lc-logo-text-lazy {
+  @apply text-[10px] font-semibold text-text leading-none;
+}
+
+.lc-logo-text-petverse {
+  @apply text-[8px] font-semibold text-text leading-none mt-[2px];
+}
+
+.lc-header-icon {
+  @apply p-2 text-text hover:bg-gray-100 rounded-md;
+}
+
+/* Removed nav - not in Figma header */
+.lc-nav,
+.lc-nav-list,
+.lc-nav-item {
+  @apply hidden;
+}
+
+/* StatusBar placeholder - Figma StatusBar 393×59 */
+.lc-statusbar {
+  @apply w-full max-w-[393px] mx-auto px-4 h-[59px] flex items-center justify-between text-xs text-text-secondary;
+}
+
+/* Search - Figma: field 259×40, default container 345×40, Outline button 80×40 */
+.lc-search-wrap {
+  @apply w-full max-w-[393px] mx-auto px-4 mt-4;
+}
+
+.lc-search-heading {
+  @apply text-[24px] font-semibold leading-[31.2px] text-text text-center mb-2;
+  font-family: Lato, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+
+.lc-search-field-wrap {
+  @apply w-[345px] flex items-center justify-between mt-1;
+}
+
+.lc-search-input-wrap {
+  @apply w-[345px] flex items-center gap-2 border border-gray-200 rounded-md px-3 py-1.5 h-[40px];
+}
+
+.lc-search-input {
+  @apply w-full outline-none;
+  font-family: var(--font-lato);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.lc-search-outline-btn {
+  @apply w-[80px] h-[40px] rounded-md;
+  border: 1px solid var(--lc-ink);
+  color: var(--lc-ink);
+  background: #ffffff;
+  font-family: var(--font-lato);
+  font-weight: 500;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.lc-search-main-btn {
+  @apply w-[345px] h-[37px] rounded-md mt-2 mx-auto;
+  background: var(--lc-cta);
+  color: var(--lc-ink);
+  font-family: var(--font-lato);
+  font-weight: 500;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+/* "N Sản phẩm" phía trên lưới kết quả */
+.lc-results-count {
+  color: var(--lc-ink);
+  font-family: var(--font-lato);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.lc-search-subheading {
+  @apply text-[20px] font-semibold leading-[26px] text-text text-left mt-4;
+  font-family: Lato, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+
+.lc-section-title {
+  @apply text-text;
+  font-family: var(--font-lato);
+  font-weight: 600;
+  font-size: 20px;
+  line-height: 26px;
+}
+
+.lc-text-subtle {
+  @apply text-gray-600;
+  font-family: var(--font-lato);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+/* Chips - Figma: Chip 224×24, các chip con 80×24 / 136×24 */
+.lc-chips-wrap {
+  @apply w-full max-w-[393px] mx-auto px-4 mt-4;
+}
+
+.lc-chip {
+  @apply px-2 py-1.5 text-sm rounded-full border border-gray-200 text-text h-[24px] inline-flex items-center gap-2;
+}
+
+.lc-chip-active {
+  @apply px-2 py-1.5 text-sm rounded-full bg-primary text-white border-primary h-[24px] inline-flex items-center gap-2;
+}
+
+.lc-chips-grid {
+  @apply grid grid-cols-2 gap-2;
+}
+
+.lc-chip-img {
+  @apply w-6 h-6 rounded object-cover;
+}
+
+.lc-chip-label {
+  @apply text-text;
+  font-family: var(--font-lato);
+  font-weight: 600;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+/* FilterCheckbox - Figma: Checkbox instance 21×21, size-keeper 16×16, cách nhau 33px */
+.lc-checkbox-group {
+  @apply w-full max-w-[393px] mx-auto px-4 mt-4;
+}
+
+.lc-checkbox-list {
+  @apply flex flex-col gap-[33px];
+}
+
+.lc-checkbox-label {
+  @apply flex items-center gap-2 p-0 border-b border-gray-100 py-[3px] min-h-[21px] cursor-pointer;
+}
+
+.lc-checkbox-label:hover {
+  @apply bg-gray-50;
+}
+
+.lc-checkbox {
+  @apply w-[16px] h-[16px] rounded text-primary border-gray-300 focus:ring-primary;
+}
+
+.lc-checkbox-text {
+  @apply text-sm text-text leading-5;
+}
+
+/* Product Grid - Figma: 345 rộng = 2 card 164 + gap 17; card 164×342 */
+.lc-product-grid-wrap {
+  @apply w-full max-w-[393px] mx-auto px-4 mt-4;
+}
+
+.lc-product-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 164px);
+  gap: 17px;
+  justify-content: center;
+  margin-top: 12px;
+}
+
+/* Filter Panel */
+.lc-filter-overlay {
+  @apply fixed inset-0 bg-black/40 z-50;
+}
+
+/* Drawer dọc: rộng 249px, cao full màn hình */
+.lc-filter-panel {
+  @apply fixed top-0 bottom-0 left-0 bg-white border-r border-gray-200 z-50 flex flex-col;
+  width: 249px;
+}
+
+.lc-filter-header {
+  @apply flex items-center justify-between px-4 py-3 border-b border-gray-100;
+}
+
+.lc-filter-title {
+  @apply text-text;
+  font-family: var(--font-lato);
+  font-weight: 600;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.lc-filter-close {
+  @apply text-2xl text-gray-400;
+}
+
+.lc-filter-body {
+  @apply p-4 overflow-y-auto;
+}
+
+/* Nhóm: padding 12px trên/dưới, cao cố định theo Figma (117 / 150 / 249) */
+.lc-filter-section {
+  padding: 12px 0;
+}
+
+.lc-filter-section-title {
+  @apply text-text mb-3;
+  font-family: var(--font-lato);
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+/* Figma: các dòng cách nhau 12px */
+.lc-filter-options {
+  @apply flex flex-col;
+  gap: 12px;
+}
+
+/* Figma: dòng cao 21px, checkbox ↔ label 8px, KHÔNG border/padding */
+.lc-filter-option {
+  @apply flex items-center cursor-pointer;
+  gap: 8px;
+  min-height: 21px;
+  border: 0;
+  padding: 0;
+}
+
+.lc-filter-checkbox {
+  @apply w-4 h-4 rounded text-primary border-gray-300 focus:ring-primary;
+}
+
+.lc-filter-label {
+  @apply text-text flex-1;
+  font-family: var(--font-lato);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.lc-filter-footer {
+  @apply p-4 border-t border-gray-100 flex justify-end gap-2;
+}
+
+/* Feedback — Figma (3826:864): heading 600 16/24, subtitle 400 14/21,
+   1 ô nhập + nút, đều 40px; nút nền CTA #FBAB45 chữ ink */
+.lc-feedback-wrap {
+  @apply w-full max-w-[393px] mx-auto px-4 mt-6;
+}
+
+.lc-feedback-heading {
+  color: var(--lc-ink, #2a4659);
+  font-family: var(--font-lato);
+  font-weight: 600;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.lc-feedback-subtitle {
+  @apply mt-4;
+  color: var(--lc-ink, #2a4659);
+  font-family: var(--font-lato);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.lc-feedback-field {
+  @apply w-full border border-gray-200 rounded-md px-3 h-[40px];
+  color: var(--lc-ink, #2a4659);
+  font-family: var(--font-lato);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.lc-feedback-field::placeholder {
+  color: var(--lc-muted, #94a3b8);
+}
+
+.lc-feedback-btn {
+  @apply w-full rounded-md h-[40px];
+  background: var(--lc-cta, #fbab45);
+  color: var(--lc-ink, #2a4659);
+  font-family: var(--font-lato);
+  font-weight: 500;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.lc-feedback-success {
+  @apply text-sm text-green-600;
+}
+
+/* Footer */
+.lc-footer {
+  @apply w-full max-w-[393px] mx-auto px-4 py-6 mt-10;
+  background: var(--lc-cream);
+}
+
+/* Figma: mô tả footer Lato 400 14px / lh 21px */
+.lc-footer-text {
+  @apply text-gray-600 space-y-2;
+  font-family: var(--font-lato);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+/* Compare Drawer */
+.lc-drawer-overlay {
+  @apply fixed inset-0 bg-black/50 z-50;
+}
+
+.lc-drawer {
+  @apply fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 z-50 max-h-[60vh] flex flex-col;
+}
+
+.lc-drawer-header {
+  @apply flex items-center justify-between px-4 py-3 border-b border-gray-100;
+}
+
+.lc-drawer-title {
+  @apply text-lg font-semibold text-text font-sans;
+}
+
+.lc-drawer-close {
+  @apply text-2xl text-gray-400;
+}
+
+.lc-drawer-body {
+  @apply p-4 overflow-y-auto;
+}
+
+.lc-drawer-list {
+  @apply space-y-3;
+}
+
+.lc-drawer-item {
+  @apply flex items-center gap-3 p-2 border border-gray-100 rounded-md;
+}
+
+.lc-drawer-item-img {
+  @apply w-12 h-12 rounded-md object-cover;
+}
+
+.lc-drawer-item-info {
+  @apply flex-1 min-w-0;
+}
+
+.lc-drawer-item-name {
+  @apply text-sm font-medium text-text leading-5 truncate font-sans;
+}
+
+.lc-drawer-item-price {
+  @apply text-xs text-gray-600 leading-4;
+}
+
+.lc-drawer-item-remove {
+  @apply text-xs text-gray-400 hover:text-red-500;
+}
+
+.lc-drawer-btn {
+  @apply mt-4 w-full py-2 bg-primary text-white text-sm rounded-md h-[40px];
+}
+
+/* Compare Page */
+.lc-empty-state {
+  @apply text-center py-10;
+}
+
+.lc-empty-btn {
+  @apply mt-4 w-full py-2 bg-primary text-white text-sm rounded-md h-[40px];
+}
+
+.lc-compare-table-wrap {
+  @apply mt-4 overflow-x-auto;
+}
+
+.lc-compare-table {
+  @apply w-full border-collapse text-left font-sans;
+}
+
+.lc-compare-th {
+  @apply p-2 text-xs font-medium text-gray-600 border border-gray-200 bg-gray-50;
+}
+
+.lc-compare-td {
+  @apply p-2 text-sm text-text border border-gray-200 bg-white;
+}
+
+.lc-compare-remove {
+  @apply px-1;
+}

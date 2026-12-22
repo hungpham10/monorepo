@@ -33,7 +33,7 @@ function expectFont(
   expect(b, `${selector} font-family Lato`).toMatch(/font-family:\s*var\(--font-lato\)|Lato/);
 }
 
-const globalCss = read('src/styles/global.css');
+const globalCss = read('src/styles/themes/petverse.css');
 const productCard = read('src/components/lazycat/ProductCard.svelte');
 const searchBox = read('src/components/lazycat/SearchBox.svelte');
 const filterPanel = read('src/components/lazycat/FilterPanel.svelte');

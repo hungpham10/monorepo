@@ -3,11 +3,11 @@
 -- Theme tokens theo ../algorithm/DESIGN.md (--lc-primary = findaily.vn/Allports #0069A8).
 
 INSERT INTO sys_tenant (host, id, brand, theme, active)
-VALUES ('findaily.vn', 4, 'Findaily', '{"--lc-primary": "#0069A8", "--lc-accent": "#155DFC"}'::jsonb, TRUE)
+VALUES ('localhost', 4, 'Findaily', '{"--lc-primary": "#0069A8", "--lc-accent": "#155DFC"}'::jsonb, TRUE)
 ON CONFLICT (host) DO NOTHING;
 
 INSERT INTO sys_host_slug (host, slug)
-VALUES ('findaily.vn', 'findaily')
+VALUES ('localhost', 'findaily')
 ON CONFLICT (host, slug) DO NOTHING;
 
 -- Sitemap public cho các page investing (xem endpoint /sitemap.xml ở Astro SSR).
@@ -201,30 +201,27 @@ VALUES (
   4,
   'gold-chart',
   '/gia-vang-the-gioi',
+  -- doc là raw Screen object (exporter đọc thẳng từng row thành bundle::Screen,
+  -- không bọc trong { version, screens }).
   '{
-    "version": 1,
-    "screens": {
-      "gold-chart": {
-        "id": "gold-chart",
-        "route": "/gia-vang-the-gioi",
-        "title": "Biểu đồ vàng thế giới XAUUSD",
-        "data": [],
-        "tokens": {},
-        "sections": [
-          {
-            "id": "chart",
-            "component": "GoldCandleChart",
-            "hydration": "load",
-            "props": {
-              "content": {"broker": "simplefx", "symbol": "XAUUSD", "resolution": "1H", "initial_candles": []},
-              "style": {"variant": "default", "tokens": {}},
-              "layout": {}
-            },
-            "bindings": {}
-          }
-        ]
+    "id": "gold-chart",
+    "route": "/gia-vang-the-gioi",
+    "title": "Biểu đồ vàng thế giới XAUUSD",
+    "data": [],
+    "tokens": {},
+    "sections": [
+      {
+        "id": "chart",
+        "component": "GoldCandleChart",
+        "hydration": "load",
+        "props": {
+          "content": {"broker": "simplefx", "symbol": "XAUUSD", "resolution": "1H", "initial_candles": []},
+          "style": {"variant": "default", "tokens": {}},
+          "layout": {}
+        },
+        "bindings": {}
       }
-    }
+    ]
   }'::jsonb,
   'findaily-seed-v1',
   1

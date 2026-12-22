@@ -1,5 +1,6 @@
 ---
 import '../../styles/global.css';
+import '../../styles/themes/findaily.css';
 import ThemeVars from '../shared/ThemeVars.astro';
 import { findailyNav } from '../../sites/findaily/config';
 import { tenantApiBase } from '../../lib/api';
@@ -50,7 +51,7 @@ const year = new Date().getFullYear();
         </nav>
       </div>
     </header>
-    <main class="lc-page px-4">
+    <main class="max-w-[1200px] mx-auto px-4">
       <slot />
     </main>
     <footer class="border-t border-border mt-16">

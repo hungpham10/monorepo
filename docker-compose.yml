@@ -1,7 +1,11 @@
 # Lazy Cat Petverse — MVP runtime (chỉ service web).
 #
-# Image is built with Earthly: `earthly +image`
-# Then run with docker-compose using the locally built image.
+# Image được build & push lên GHCR bởi GitHub Actions (.github/workflows/release.yml)
+# khi push tag `v*`. Docker-compose kéo image từ GHCR để test.
+#
+# Test với image GHCR:   docker compose pull && docker compose up -d
+# Build local (fallback): đổi `image` sang `lazycat-monoserver:local` và
+#                         `pull_policy: never` (xem comment bên dưới).
 #
 # Mọi thứ backend cần để boot không có Postgres nằm ở bundle.json + /var/lib/lazycat.
 # Postgres chỉ thêm khi backend fail vì thiếu DATABASE_URL (backend boot bundle-first).
@@ -12,15 +16,15 @@ name: lazycat-petverse
 
 services:
   web:
-    # Dùng image đã build local (có chỗ chứa socket fix). Earthly thường
-    # build tag khác; đổi IMAGE_TAG khi cần và chạy:
-    #   docker build -t lazycat-monoserver:local .
-    image: hung0913208/monorepo:1.0.4
-    pull_policy: never
+    # Image release mới nhất từ GHCR (GitHub Actions release.yml).
+    # Nếu login GHCR cần thiết: echo <PAT> | docker login ghcr.io -u <user> --password-stdin
+    # Build local: đổi thành image: lazycat-monoserver:local + pull_policy: never
+    image: ghcr.io/hungpham10/monorepo:1.0.6
+    pull_policy: always
     ports:
       - "80:80"
-    volumes:
-      - /var/lib/lazycat:/var/lib/lazycat
+    # Không bind-mount /var/lib/lazycat: bundle.json được backend tự generate
+    # từ Postgres vào filesystem container mỗi lần khởi động (không giữ file cũ).
     environment:
       BUNDLE_FILE: /var/lib/lazycat/bundle.json
       DATA_DIR: /var/lib/lazycat

@@ -64,14 +64,15 @@ SELECT setval(pg_get_serial_sequence('sys_key_version', 'id'),
               (SELECT COALESCE(MAX(id), 1) FROM sys_key_version));
 
 -- ============================================================
--- 2. Dev site tenant (id=2) — petverse on localhost
+-- 2. Dev site tenant (id=2) — petverse on petverse.local
+-- (localhost dành cho findaily — xem 52-seed-findaily.sql)
 -- ============================================================
 INSERT INTO sys_tenant (host, id, brand, theme, active)
-VALUES ('localhost', 2, 'Lazy Cat Petverse', '{"--lc-primary": "#F97316"}'::jsonb, TRUE)
+VALUES ('petverse.local', 2, 'Lazy Cat Petverse', '{"--lc-primary": "#F97316"}'::jsonb, TRUE)
 ON CONFLICT (host) DO NOTHING;
 
 INSERT INTO sys_host_slug (host, slug)
-VALUES ('localhost', 'petverse')
+VALUES ('petverse.local', 'petverse')
 ON CONFLICT (host, slug) DO NOTHING;
 
 -- Image filemap: same-origin `/img/products/<key>` → private S3 prefix.

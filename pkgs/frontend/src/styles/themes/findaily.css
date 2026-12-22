@@ -1,0 +1,31 @@
+/* Theme riêng của tenant findaily (Findaily.vn) — tách khỏi petverse.
+   Base Tailwind/reset nằm ở ../global.css; file này chỉ chứa token màu/font
+   và override cho layout invest (desktop-first, rộng 1200px).
+   `--lc-primary`/`--lc-accent` do bundle theme.tokens render (ThemeVars). */
+
+:root {
+  --font-sans: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI',
+    Roboto, Helvetica, Arial, sans-serif;
+  --font-lato: var(--font-sans);
+  --font-display: var(--font-sans);
+
+  --color-primary: #0069A8;
+  --color-background: #F8FAFC;
+  --color-text: #0F172A;
+  --color-text-secondary: #64748B;
+  --color-border: #E2E8F0;
+  --color-border-light: #F1F5F9;
+
+  --lc-ink: #0F172A;
+  --lc-cta: #0069A8;
+  --lc-cream: #EFF6FF;
+  --lc-success: #059669;
+  --lc-muted: #94A3B8;
+}
+
+html,
+body {
+  font-family: var(--font-sans);
+  background: var(--color-background);
+  color: var(--color-text);
+}

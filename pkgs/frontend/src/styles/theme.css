@@ -1,2 +1,2 @@
-/* Theme classes đã được gộp vào global.css (@layer components).
-   Giữ file này trống để tránh trùng lặp và cảnh báo @import order. */
+/* File giữ chỗ (deprecated). Theme của từng tenant nằm ở styles/themes/<slug>.css
+   (petverse.css, findaily.css); base Tailwind/reset dùng chung ở global.css. */
