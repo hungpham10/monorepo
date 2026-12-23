@@ -126,7 +126,8 @@ M4.4 observability → M4.5 smoke/e2e → M4.6 release/runbook
 ### M4.2 — Earthfile
 
 > **ĐÃ LÀM PHẦN LỚN (2026-12-15).** `Earthfile` ở repo root đã có đủ:
-> `+backend` (`cargo build --release --locked -p cmds`), `+frontend`
+> `build-binaries` (`cargo build --release --locked -p cmds`; 2026-12-23 đổi
+> thành prebuilt từ CI — xem dưới), `+frontend`
 > (`INTERNAL_GRAPHQL_URL=http://127.0.0.1:80`, `PUBLIC_USE_MOCK=false`,
 > `npm ci`), **`+lualib`** (clone tag-pinned `lua-resty-openidc/session/
 > jwt/http/openssl/ffi-zlib` + `luarocks install lua-cjson` → `/out/resty`,
@@ -147,9 +148,15 @@ M4.4 observability → M4.5 smoke/e2e → M4.6 release/runbook
 
 **Bước**
 
-1. Sửa backend target:
-   - `cargo build --release --locked -p cmds` (crate `cmds`, bin `backend`, từ refactor `e7e139f`).
-   - Nếu workspace có nhiều binary, chỉ định `--bin backend`.
+1. Backend target `build-binaries` (2026-12-23):
+   - Ưu tiên binary prebuilt từ CI ở `binaries/<arch>/backend` (x86_64/aarch64),
+     chọn theo `uname -m` — CI build cả hai target trên runner x86 (aarch64 qua
+     `cargo zigbuild`, không QEMU) và upload artifact `rust-backend-<target>`
+     (xem `.github/workflows/release.yml`
+     job `build-backend`); không có prebuilt thì fallback `cargo build
+     --release --locked -p cmds` trong container (host-native, chỉ cho local).
+   - Crate `cmds`, bin `backend` (từ refactor `e7e139f`); nếu workspace có nhiều
+     binary, chỉ định `--bin backend`.
 2. Sửa frontend target:
    - `ARG INTERNAL_GRAPHQL_URL=http://127.0.0.1:80` (bỏ `:3000`).
    - `PUBLIC_USE_MOCK=false`.

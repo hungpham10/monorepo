@@ -1,0 +1,46 @@
+# Build context excludes — keeps Earthly context uploads small locally.
+# CI checkouts are clean, so this mainly matters for local builds.
+#
+# Do NOT ignore: Earthfile, conf/, scripts/, pkgs/backend (Cargo.toml,
+# Cargo.lock, crates), pkgs/frontend (package.json, package-lock.json, src,
+# public, configs), binaries/ (prebuilt per-arch binaries staged by CI).
+
+.git/
+.github/
+.claude/
+.codegraph/
+
+# Build outputs
+tmp-binaries/
+target/
+**/target/
+build/
+.tmp-earthly-out/
+dist/
+**/dist/
+.astro/
+**/.astro/
+node_modules/
+**/node_modules/
+playwright-report/
+**/playwright-report/
+test-results/
+**/test-results/
+
+# Not referenced by the Earthfile
+docs/
+plans/
+sources/
+sql/
+pkgs/frontend/e2e/
+TEST_PLAN.md
+decisions.tsv
+docker-compose.yml
+scripts/smoke-*.sh
+
+# OS / editor noise
+.DS_Store
+**/.DS_Store
+.idea/
+.vscode/
+*.log

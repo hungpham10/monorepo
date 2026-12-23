@@ -4,11 +4,16 @@
 # workflow_dispatch with an existing tag.
 #
 # Pipeline:
-#   1. verify  — reuse ci.yml (clippy, cargo test, frontend test/build)
-#   2. image   — Earthly `+image` (nginx + backend + Astro SSR + alloy) pushed
-#                to GHCR as ghcr.io/<owner>/<repo>, with semver
-#                aliases (`1.2.3`, `1.2`, `1`, `latest` for stable releases)
-#   3. release — GitHub Release with the image ref + digest in the notes
+#   1. verify        — reuse ci.yml (clippy, cargo test, frontend test/build)
+#   2. build-backend — matrix (x86_64/aarch64) on the x86 runner: cargo zigbuild
+#                    compiles each target WITHOUT QEMU (zig cross-links aarch64),
+#                    then uploads the `backend` binary as an artifact
+#   3. image         — download the two binaries, stage them as
+#                    binaries/<arch>/, then Earthly `+release` assembles the
+#                    linux/amd64 + linux/arm64 images and pushes ONE multi-arch
+#                    manifest list with semver aliases (`1.2.3`, `1.2`, `1`,
+#                    `latest` for stable releases)
+#   4. release       — GitHub Release with the image ref + digest in the notes
 #
 # Override the image repository with a repository variable `IMAGE_NAME`
 # (defaults to ghcr.io/<owner>/<repo>, e.g. ghcr.io/hungpham10/monorepo).
@@ -37,15 +42,97 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Same gate as before: a release only ships a green commit.
+  # Runs in parallel with `build-backend`, so it does not extend the critical path.
   verify:
     name: Verify
     uses: ./.github/workflows/ci.yml
+
+  # Build the Rust backend per architecture (matrix) — NO QEMU compile.
+  # The previous `+release` built cargo --release inside Earthly's per-platform
+  # runs, so the arm64 leg compiled under QEMU on the x86 runner (measured 246
+  # minutes vs 36 for amd64). Here both targets are compiled on the x86 runner:
+  # x86_64 natively, aarch64 by zigbuild cross-linking against zig's glibc stub.
+  # Each binary is uploaded as an artifact; the `image` job stages them as
+  # `binaries/<arch>/` and Earthly picks the matching dir via `uname -m`.
+  # Mirrors opsense-rs/.github/workflows/image.yml job `build`.
+  build-backend:
+    name: Build backend (${{ matrix.target }})
+    # Both targets build on the x86 runner. An arm-native runner would work too,
+    # but private repos without hosted arm64 runners would queue forever.
+    runs-on: ubuntu-latest
+
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            host_arch: x86_64
+          - target: aarch64-unknown-linux-gnu
+            host_arch: aarch64
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.source_ref || (github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag)) || github.ref }}
+
+      # Không cần system lib nào cho `-p cmds` (chỉ Rust crates); bỏ qua apt-get.
+      # Nếu thêm crate cần protoc/libssl thì bật lại bước install ở đây.
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.94"
+          targets: ${{ matrix.target }}
+
+      - name: Setup Zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.13.0
+
+      - name: Install cargo-zigbuild
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+
+      - name: Cache Cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: pkgs/backend -> target
+          shared-key: release-${{ matrix.target }}
+
+      - name: Build backend binary
+        # zigbuild targets zig's glibc stub (2.17), so the binary runs in the
+        # Debian 12 runtime image and aarch64 is cross-linked without QEMU.
+        run: |
+          cargo zigbuild --manifest-path pkgs/backend/Cargo.toml \
+            --release --locked -p cmds --target ${{ matrix.target }}
+
+      - name: Stage binary for Earthly
+        # Stage under binaries/<arch>/ (x86_64 / aarch64) so Earthly's
+        # build-binaries picks the matching dir via `uname -m` per platform.
+        # `binaries/` must stay in the build context (see .earthignore) so
+        # Earthly's `COPY --if-exists binaries/` sees the prebuilt binary.
+        run: |
+          set -euo pipefail
+          mkdir -p "binaries/${{ matrix.host_arch }}"
+          cp "pkgs/backend/target/${{ matrix.target }}/release/backend" \
+             "binaries/${{ matrix.host_arch }}/backend"
+          chmod +x "binaries/${{ matrix.host_arch }}/backend"
+          file "binaries/${{ matrix.host_arch }}/backend"
+
+      - name: Upload per-arch binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-backend-${{ matrix.target }}
+          path: binaries/${{ matrix.host_arch }}/backend
+          if-no-files-found: error
+          retention-days: 1
 
   image:
     name: Build & push image
-    needs: verify
+    needs: [verify, build-backend]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -60,6 +147,30 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_ref || (github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag)) || github.ref }}
+
+      # Fetch the per-arch binaries staged by `build-backend` and place them
+      # where Earthly `+build-binaries` expects: binaries/<arch>/.
+      # NOTE: runtime artifacts (not source) exist only in this job's workspace,
+      # which doubles as the Earthly build context.
+      - name: Download per-arch binaries for Earthly
+        uses: actions/download-artifact@v4
+        with:
+          pattern: rust-backend-*
+          path: tmp-binaries
+
+      - name: Stage binaries/<arch> for Earthly
+        run: |
+          set -euo pipefail
+          # Stage under `binaries/<arch>/` (x86_64/aarch64) so Earthly's
+          # `build-binaries` picks the matching dir via `uname -m` per platform.
+          mkdir -p binaries/x86_64 binaries/aarch64
+          cp tmp-binaries/rust-backend-x86_64-unknown-linux-gnu/backend binaries/x86_64/backend
+          cp tmp-binaries/rust-backend-aarch64-unknown-linux-gnu/backend binaries/aarch64/backend
+          chmod +x binaries/x86_64/backend binaries/aarch64/backend
+          for arch in x86_64 aarch64; do
+            test -x "binaries/${arch}/backend" || { echo "missing binaries/${arch}/backend"; exit 1; }
+            echo "OK binaries/${arch}/backend ($(file -b binaries/${arch}/backend))"
+          done
 
       - name: Compute image metadata
         id: meta
@@ -135,7 +246,10 @@ jobs:
           # the runner's Docker daemon, which relies on Earthly's local pullping
           # registry and can fail mid-export (EOF).
           # +release builds +image for linux/amd64 and linux/arm64 and pushes a
-          # single multi-platform manifest list.
+          # single multi-platform manifest list. Rust is prebuilt per arch in the
+          # `build-backend` job (x86_64 native, aarch64 via zigbuild — no QEMU
+          # compile) and staged into binaries/<arch>/; Earthly only assembles
+          # the fat images.
           earthly --ci --push +release --IMAGE_NAME="$IMAGE_NAME" --IMAGE_TAG="$IMAGE_TAG"
 
       - name: Verify image tag exists in registry

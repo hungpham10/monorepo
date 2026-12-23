@@ -12,22 +12,65 @@ VERSION 0.8
 
 # -----------------------------------------------------------------------------
 # Multi-platform release: both supported architectures in one manifest list.
-# Run with --push so Earthly merges the per-platform images into a single tag.
-# Requires QEMU binfmt (docker/setup-qemu-action in .github/workflows/release.yml).
+#
+# BẪY THÔNG TIN: Earthly 0.8 KHÔNG hỗ trợ `--platform a,b` trên command line; phải
+# dùng `BUILD --platform ... --platform ... +target` trong Earthfile (như
+# opsense-rs Earthfile `multi`).
+#
+# Vì sao build 2 luồng rồi gộp:
+#   - Build Rust BÊN TRONG mỗi per-platform run (như `image` cũ) ⇒ arm64 chạy
+#     bằng QEMU emulation trên runner x86 ⇒ cargo build --release rất chậm
+#     (đo trên v1.0.6: amd64 36 phút, arm64 246 phút), kéo theo cả astro build.
+#   - Vì vậy CI (job `build-backend`, matrix x86_64/aarch64) build cả hai target
+#     trên runner x86: x86_64 native, aarch64 qua `cargo zigbuild` (zig cross-link,
+#     không QEMU — giống opsense-rs/image.yml). Artifact được stage vào
+#     `binaries/<arch>/`; `build-binaries` chọn đúng bộ theo `uname -m` nên mỗi
+#     platform lấy đúng binary. `+release` chỉ còn lắp image fat (copy binary +
+#     build astro + alloy) cho 2 arch rồi push MỘT multi-arch manifest list dưới
+#     MỘT tag (giống opsense-rs `multi`).
 # -----------------------------------------------------------------------------
 release:
     BUILD --platform=linux/amd64 --platform=linux/arm64 +image
 
 # -----------------------------------------------------------------------------
-# Stage 1: build backend Rust (release)
+# Stage 1: build backend Rust (release) — prebuilt từ CI, fallback local build.
+#
+# Kiến trúc giống opsense-rs: CI build cả 2 target trên runner x86 (aarch64 bằng
+# `cargo zigbuild`, không QEMU) và stage artifact vào `binaries/<arch>/`
+# (x86_64 / aarch64); Earthly tự chọn đúng arch qua `uname -m`.
+# Nếu KHÔNG có prebuilt (build local/dev) thì fallback về cargo build trong
+# container (host-native) — vẫn đúng nhưng chậm, chỉ dùng cho local.
 # -----------------------------------------------------------------------------
-backend:
-    FROM rust:1-slim-bookworm
+build-binaries:
+    FROM rust:1.94-slim-bookworm
+
     WORKDIR /build
+
+    # 1. Binary prebuilt từ CI (x86_64 native, aarch64 cross qua zigbuild) nếu có.
+    #    CI stage `binaries/<arch>/` vào build context trước khi gọi Earthly;
+    #    không có (build local/dev) thì `--if-exists` không fail → fallback.
+    COPY --if-exists binaries/ /src/bin/
+    # 2. Source cho fallback build (dev/local).
     COPY pkgs/backend/Cargo.toml pkgs/backend/Cargo.lock ./
     COPY pkgs/backend/crates ./crates
-    RUN cargo build --release --locked -p cmds
-    SAVE ARTIFACT target/release/backend AS LOCAL build/backend
+
+    RUN sh -c '\
+      mkdir -p /out && \
+      ARCH="$(uname -m)" && \
+      echo "=== Platform arch: ${ARCH} ===" && \
+      if [ -f "/src/bin/${ARCH}/backend" ]; then \
+        echo "--> Found host pre-built binaries for ${ARCH}!"; \
+        cp /src/bin/${ARCH}/backend /out/; \
+      else \
+        echo "--> Pre-built binaries not found! Fallback to Cargo build inside Earthly (host native)..."; \
+        apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev && apt-get clean && rm -rf /var/lib/apt/lists/* && \
+        cargo build --release --locked -p cmds && \
+        cp target/release/backend /out/; \
+      fi && \
+      echo "=== Final artifacts in /out ===" && \
+      ls -la /out/'
+
+    SAVE ARTIFACT /out/backend AS LOCAL build/backend
 
 # -----------------------------------------------------------------------------
 # Stage 2: build frontend Astro SSR (node adapter standalone)
@@ -109,7 +152,7 @@ image:
         chmod 755 /var/run/backend
 
     # binary backend
-    COPY +backend/backend /usr/local/bin/backend
+    COPY +build-binaries/backend /usr/local/bin/backend
     RUN chmod +x /usr/local/bin/backend
 
     # astro SSR (dist + node_modules + node binary)
