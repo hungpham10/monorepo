@@ -146,15 +146,11 @@ function round(v: number): number {
   return Math.round(v * 100) / 100;
 }
 
-/** Thiết lập múi giờ Việt Nam (UTC+7) cho ngày hôm nay, trả về timestamp giây
- *  của 00:00 hôm nay (dùng làm ngạch phân loại "hôm qua"). */
+/** Giây UTC của 00:00 hôm nay theo múi giờ Việt Nam (UTC+7).
+ *  Công thức thuần số học để không phụ thuộc TZ của máy chạy (server UTC). */
 function startOfTodayVnSec(): number {
-  const now = new Date();
-  const vnOffsetMs = now.getTimezoneOffset() * 60 * 1000 + 7 * 3600 * 1000;
-  const localMs = now.getTime() + vnOffsetMs;
-  const local = new Date(localMs);
-  local.setUTCHours(0, 0, 0, 0);
-  return Math.floor(local.getTime() / 1000);
+  const nowSec = Math.floor(Date.now() / 1000);
+  return Math.floor((nowSec + 7 * 3600) / 86400) * 86400 - 7 * 3600;
 }
 
 /** Nhóm lịch sử giá theo ngày (múi giờ VN): mỗi ngày giữ điểm cuối cùng,

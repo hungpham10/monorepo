@@ -11,6 +11,10 @@ import {
   type HomeGoldRow,
 } from '../findaily-home';
 
+// Mốc thời gian tương đối để test không phụ thuộc ngày chạy.
+const NOW = Math.floor(Date.now() / 1000);
+const DAY = 86400;
+
 function store(
   id: number,
   name: string,
@@ -90,9 +94,9 @@ describe('buildGoldRows', () => {
       [
         1,
         [
-          { t: 1797936843 - 6 * 86400, buy: 140_000_000, sell: 142_000_000 }, // 6 ngày trước
-          { t: 1797936843 - 86400, buy: 141_000_000, sell: 145_000_000 }, // hôm qua
-          { t: 1797936843, buy: 142_500_000, sell: 146_500_000 }, // hôm nay
+          { t: NOW - 6 * DAY, buy: 140_000_000, sell: 142_000_000 }, // 6 ngày trước
+          { t: NOW - DAY, buy: 141_000_000, sell: 145_000_000 }, // hôm qua
+          { t: NOW, buy: 142_500_000, sell: 146_500_000 }, // hôm nay
         ],
       ],
     ]);
@@ -104,7 +108,8 @@ describe('buildGoldRows', () => {
     expect(row.yesterdayBuy).toBeCloseTo(14.1, 1);
     expect(row.diffBuyPct).toBeCloseTo(((14.25 - 14.1) / 14.1) * 100, 2);
     expect(row.trendData.length).toBeGreaterThan(0);
-    expect(row.trendPct).toBeCloseTo(((14.25 - 14.0) / 14.0) * 100, 2);
+    // Xu hướng 7 ngày tính trên điểm cuối của ngày đã khép kì (hôm qua) so với cũ nhất.
+    expect(row.trendPct).toBeCloseTo(((14.1 - 14.0) / 14.0) * 100, 2);
   });
 
   it('trả "—" tương ứng khi thiếu lịch sử (diffPct null, trendData rỗng)', () => {
@@ -133,7 +138,7 @@ describe('buildSummary', () => {
     const history = new Map([
       [
         1,
-        [{ t: 1797936843 - 86400, buy: 141_000_000, sell: 145_000_000 }],
+        [{ t: NOW - DAY, buy: 141_000_000, sell: 145_000_000 }],
       ],
     ]);
     const summary = buildSummary(items, history);
