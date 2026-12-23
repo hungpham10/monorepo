@@ -11,8 +11,9 @@ import {
   type HomeGoldRow,
 } from '../findaily-home';
 
-// Mốc thời gian tương đối để test không phụ thuộc ngày chạy.
-const NOW = Math.floor(Date.now() / 1000);
+// Mốc thời gian cố định (giờ VN 2026-12-23 08:36 UTC) để test không phụ thuộc
+// ngày chạy: NOW là "hôm nay", NOW - DAY là "hôm qua".
+const NOW = 1798014963;
 const DAY = 86400;
 
 function store(
