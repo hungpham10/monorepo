@@ -3,11 +3,11 @@
 -- Theme tokens theo ../algorithm/DESIGN.md (--lc-primary = findaily.vn/Allports #0069A8).
 
 INSERT INTO sys_tenant (host, id, brand, theme, active)
-VALUES ('localhost', 4, 'Findaily', '{"--lc-primary": "#0069A8", "--lc-accent": "#155DFC"}'::jsonb, TRUE)
+VALUES ('findaily.local', 4, 'Findaily', '{"--lc-primary": "#0069A8", "--lc-accent": "#155DFC"}'::jsonb, TRUE)
 ON CONFLICT (host) DO NOTHING;
 
 INSERT INTO sys_host_slug (host, slug)
-VALUES ('localhost', 'findaily')
+VALUES ('findaily.local', 'findaily')
 ON CONFLICT (host, slug) DO NOTHING;
 
 -- Sitemap public cho các page investing (xem endpoint /sitemap.xml ở Astro SSR).

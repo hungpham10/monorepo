@@ -10,6 +10,12 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 4321,
   },
+  vite: {
+    // Vite dev chặn Host lạ (bảo vệ DNS rebinding) → phải cho phép host dev
+    // `*.local` trong /etc/hosts (petverse.local, findaily.local). Image
+    // production không chạy Vite dev nên cấu hình này chỉ ảnh hưởng dev.
+    server: { allowedHosts: ['.local'] },
+  },
   security: {
     // @astrojs/node chỉ dựng `Astro.url` từ Host khi Host khớp allowedDomains;
     // không khớp → fallback `http://localhost` → middleware Host→tenant luôn 404

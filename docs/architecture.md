@@ -36,7 +36,7 @@ backend request path:
 - **Astro SSR** calls **internal GraphQL** at `INTERNAL_GRAPHQL_URL` (default `http://127.0.0.1:80`), i.e. through nginx on the single public port, where `graphql_gate()` allows it only for `INTERNAL_GRAPHQL_ALLOW_CIDRS`. The backend has no separate GraphQL TCP listener.
 - **Svelte islands** (after hydration) call **REST `/api/<slug>/v1/*`** (slug passed from the layout as a prop — see `01-frontend-designation.md §2.2`) for interactive work (search, comparison data, feedback).
 - **nginx `proxy_cache`** is the primary HTTP cache for public HTML only. REST `/v1/*` is always bypassed (unbounded `q` cardinality), and GraphQL is never cached. The backend does **not** use in-process caching (no `moka`) — it keeps only the Snapshot and version metadata.
-- **Astro middleware by Host:** each request resolves the site by hostname and sets `Astro.locals.site` via `next()` — **level 1 (shared pages, different theme/data) needs no rewrite**; `next(path)` is only for level 2 (sites with their own routes, see `01-frontend-designation.md §2.1`).
+- **Astro middleware by Host:** each request resolves the site by hostname, sets `Astro.locals.site`, and rewrites the public URL into the tenant's page folder (`/<slug>/…`, home at `/<slug>/home`) via `next(path)`; shared endpoints and assets bypass the rewrite (see `01-frontend-designation.md §2.1`).
 - **Optional staff OIDC at the edge:** `/staff/` and `/api/staff/` are protected by nginx (lua-resty-openidc) before reaching Astro or the backend. Tenant OIDC config is fetched from `/api/admin/v1/tenant/<host>/auth-config?name=<idp>` on the Unix socket. Public pages and public REST never trigger edge auth. See `04-nginx-and-oidc.md`.
 
 ### 2.1 Dispatch model (`library-restapi`)
