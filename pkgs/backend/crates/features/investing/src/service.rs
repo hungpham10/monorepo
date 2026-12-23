@@ -956,7 +956,7 @@ impl Investing {
         if product_ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let mut rows = PriceHistory::find()
+        let rows = PriceHistory::find()
             .select_only()
             .column(price_history::Column::SymbolId)
             .column(price_history::Column::CreatedAt)
