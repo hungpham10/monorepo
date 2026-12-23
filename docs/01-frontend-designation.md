@@ -19,7 +19,7 @@ pkgs/frontend/
 ├── package.json
 ├── tailwind.config.mjs        # if Tailwind is used
 ├── src/
-│   ├── middleware.ts          # resolve Host → site, set locals.site (see §2.1); rewrite only for level 2
+│   ├── middleware.ts          # resolve Host → site, set locals.site, rewrite public URL → `/<slug>/…` (see §2.1)
 │   ├── sites/
 │   │   ├── registry.ts        # siteByHost(): reads the bundle (env `BUNDLE_FILE`) — the ONLY place that knows host → site
 │   │   ├── bundle.ts          # bundle types + validation (version, hosts, tenants, theme, rules)
@@ -27,16 +27,13 @@ pkgs/frontend/
 │   │   └── {slug}/
 │   │       ├── config.ts      # PRESENTATION only: category labels (categoryLabels); slug/brand/theme live in the bundle
 │   │       └── pages/         # site-specific routes — level 2 ONLY (see §2.2)
-│   ├── pages/                 # Astro routes (SSR) — shared, rendered from Astro.locals.site
-│   │   ├── index.astro        # Home page
-│   │   ├── category/[slug].astro # Category (cat/dog) — the only shared dynamic route; NO FIGMA YET
-│   │   ├── search.astro       # Search results (SSR + island) — FIGMA EXISTS
-│   │   ├── compare.astro      # Compare shell (SSR shell + island) — NO FIGMA YET
-│   │   ├── product/[id].astro # Product detail — NO FIGMA YET
-│   │   ├── feedback.astro     # Feedback — NO FIGMA YET
-│   │   ├── kiến-thức.astro    # Blog/knowledge — NO FIGMA YET
-│   │   ├── lazy-cat.astro     # About — NO FIGMA YET
-│   │   └── blog/[slug].astro  # Article — NO FIGMA YET
+│   ├── pages/                 # Astro routes (SSR) — one folder PER TENANT + shared endpoints
+│   │   ├── <slug>/            # tenant routes, rewritten from public URLs by middleware (§2.1)
+│   │   │   ├── home.astro     # tenant home, served at `/`
+│   │   │   └── …              # remaining tenant pages keep their public path (`/search`, `/gia-vang`, …)
+│   │   ├── 404.astro          # dispatcher: `<slug>/404.astro` when present, else the default 404
+│   │   ├── sitemap.xml.ts     # per-Host sitemap (shared endpoint)
+│   │   └── robots.txt.ts      # shared endpoint
 │   ├── components/
 │   │   ├── Header.astro       # Logo + menu + CompareBadge (island)
 │   │   ├── Footer.astro       # Copyright + disclaimer
@@ -67,36 +64,29 @@ pkgs/frontend/
 
 ### 2.1 Multi-site by Host — middleware sets `locals.site`
 
-One image serves multiple sites/projects: requests arrive by **hostname**, and middleware resolves the site and sets `Astro.locals.site` for every layout/page. **Level 1 (shared pages, different theme/data) needs no rewrite** — just `next()`:
+One image serves multiple sites/projects: requests arrive by **hostname**, and middleware resolves the site, sets `Astro.locals.site`, and rewrites the public URL into that tenant's route folder (`sites/routes.ts`):
 
 ```ts
 // src/middleware.ts
-import { defineMiddleware } from "astro:middleware";
-import { siteByHost } from "./sites/registry";
+const site = siteByHost(ctx.url.hostname);
+if (!site) return new Response("Not found", { status: 404 });
+ctx.locals.site = site;
 
-export const onRequest = defineMiddleware((ctx, next) => {
-  const site = siteByHost(ctx.url.hostname);
-  if (!site) return new Response("Not found", { status: 404 });
-
-  ctx.locals.site = site;                       // available in every .astro file
-  return next();                                // NO rewrite at level 1
-});
-```
-
-**Only level 2 (a site with its own routes) rewrites** via `next(path)`:
-
-```ts
-return next(`/s/${site.slug}${ctx.url.pathname}${ctx.url.search}`);
+// `/` → `/<slug>/home`; `/gia-vang` → `/<slug>/gia-vang`; shared routes/assets untouched.
+const rewrite = isSharedPath(path) ? undefined : tenantInternalPath(path, site.slug, ctx.url.search);
+const res = await next(rewrite);
 ```
 
 **Why:**
 
-- `context.rewrite()` starts **a new render pass** → middleware runs again; even with a guard such as `startsWith("/s/")`, every request pays for an extra pass. `next(path)` rewrites **in place** → middleware does not run again and no loop guard is needed. At level 1, shared pages already match the original route, so **no rewrite is needed at all**.
+- Public URLs stay flat (`/`, `/search`, `/gia-vang`) while every tenant keeps its own page folder — no shared page file decides the tenant.
+- `context.rewrite()` starts **a new render pass** → middleware runs again. `next(path)` rewrites **in place** → middleware does not run again and no loop guard is needed.
+- The rewritten path is what `Astro.url` reports inside a page; use **`Astro.originPathname`** for the public path (canonical, breadcrumbs). Direct `/ <slug>/…` URLs are rejected by middleware so internal paths never duplicate content.
 - Append `ctx.url.search` when rewriting so the query string survives (`/search?q=` needs `q`). ⚠️ **Verify that `next(string)` preserves the query string on the Astro version in use** — the Astro docs are not explicit; test it during implementation.
 - ⚠️ `next(path)` builds a new `Request` from the old one → reading `Request.body` fails. **Do not rewrite in middleware for routes that use Astro Actions or form POSTs sent directly to Astro.** The current system sends feedback via REST from an island (`POST /v1/feedback`), so it is unaffected; if Actions are adopted later, those routes must bypass the rewrite.
 - ⚠️ nginx must send the correct Host: `proxy_set_header Host $host;` **and** `proxy_set_header X-Forwarded-Host $host;` in `location /` (see `docs/architecture.md §3.2`) — otherwise Astro sees `astro_ssr` as the Host and every request 404s. `X-Forwarded-Host` must be **overwritten** (`$host`), never forwarded from the client: `@astrojs/node` builds `Astro.url` from `X-Forwarded-Host`, so trusting the client header would let anyone render another tenant.
 - ⚠️ **`security.allowedDomains: [{}]` is mandatory** in `astro.config.mjs` (an empty pattern matches every hostname/protocol/port). Verified with Astro 5 + `@astrojs/node` 9: the default `allowedDomains: []` makes `validateHost()` return `undefined` → `Astro.url` falls back to `http://localhost` → `siteByHost(ctx.url.hostname)` **never matches** → the whole site 404s. If the bundle contains a `localhost` entry it is even worse: **every Host renders that tenant**. Hosts cannot be listed statically because multi-tenancy is dynamic data in the bundle; trusting `{}` is safe because nginx is the only entry into Astro and rewrites `Host`/`X-Forwarded-Host`. A regression test `src/__tests__/astro-config.test.ts` guards this configuration.
-- ⚠️ Dev: `localhost`/`127.0.0.1` do not match any site → 404. Env `DEFAULT_SITE` (enabled only in dev; production leaves it unset — fail-closed) gives the dev server a default site. The healthcheck **does not go through Astro** (see `docs/architecture.md §3.2`).
+- ⚠️ Dev hosts: point `petverse.local` and `findaily.local` at `127.0.0.1` in `/etc/hosts` (bundle hosts, see `sql/postgres/*-init-tenant.sql`). `localhost`/`127.0.0.1` match no tenant in live mode → 404; with mocks on (dev default) they fall back to `DEFAULT_SITE` or the first tenant in the bundle. The healthcheck **does not go through Astro** (see `docs/architecture.md §3.2`).
 
 **`ctx.locals.site`:**
 
@@ -107,7 +97,7 @@ return next(`/s/${site.slug}${ctx.url.pathname}${ctx.url.search}`);
 
 **404 / 500:**
 
-- Middleware runs **for 404 pages too** (when no route matches) → a 404 still knows which site it belongs to and renders with that site's theme. Note that the Astro docs say the adapter decides this — **test it with the Node adapter in use**.
+- Middleware runs **for 404 pages too** (when no route matches) → a 404 still knows which site it belongs to. `src/pages/404.astro` dispatches to `src/pages/<slug>/404.astro` when that file exists and falls back to a neutral default otherwise. Verified with the Node adapter in use.
 - If middleware itself fails, the 500 page has **no `Astro.locals`** → the 500 page must be minimal and must not depend on `site`.
 
 ### 2.2 Directory organization for multiple sites/projects
@@ -327,7 +317,7 @@ INTERNAL_GRAPHQL_URL=http://127.0.0.1:80
 BUNDLE_FILE=./bundle.json
 
 # Dev only — production leaves it unset (fail-closed): default site for localhost/127.0.0.1
-# DEFAULT_SITE=petverse
+# DEFAULT_SITE=petverse  # 404 for hosts outside the bundle (mocks on only)
 
 # Public (Vite substitutes at BUILD time): 'true' (default in dev) = use mocks;
 # 'false' = the bundle calls the real API (the mock branch is dead-code-eliminated). Image

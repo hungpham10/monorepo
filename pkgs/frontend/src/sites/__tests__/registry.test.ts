@@ -29,11 +29,13 @@ describe('sites/registry (Host → tenant qua bundle)', () => {
     else process.env.BUNDLE_FILE = original;
   });
 
-  it('maps apex + localhost to the petverse tenant', async () => {
+  it('maps each .local dev host and the apex to its tenant', async () => {
     const { siteByHost } = await loadRegistry();
     expect(siteByHost('petverse.vn')?.slug).toBe('petverse');
-    expect(siteByHost('localhost')?.slug).toBe('petverse');
+    expect(siteByHost('petverse.local')?.slug).toBe('petverse');
+    expect(siteByHost('findaily.local')?.slug).toBe('findaily');
     expect(siteByHost('petverse.vn')?.brand).toBe('Lazy Cat Petverse');
+    expect(siteByHost('findaily.local')?.brand).toBe('Findaily');
   });
 
   it('normalizes case, port and trailing dot before matching', async () => {
@@ -51,6 +53,7 @@ describe('sites/registry (Host → tenant qua bundle)', () => {
       expect(siteByHost('unknown.test')).toBeNull();
       expect(siteByHost('www.petverse.vn')).toBeNull(); // không có trong bundle
       expect(siteByHost('127.0.0.1')).toBeNull();
+      expect(siteByHost('localhost')).toBeNull();
     } finally {
       vi.unstubAllEnvs();
     }
@@ -69,7 +72,7 @@ describe('sites/registry (Host → tenant qua bundle)', () => {
     expect(site).not.toBeNull();
     expect(site!.tenantId).toBe(2);
     expect(site!.theme.tokens['--lc-primary']).toBe('#F97316');
-    expect(new Set(site!.hosts)).toEqual(new Set(['localhost', 'petverse.vn']));
+    expect(new Set(site!.hosts)).toEqual(new Set(['petverse.local', 'petverse.vn']));
     expect(site!.files).toEqual([
       { src: '/products/', dest: 'petverse/catalog/', required_roles: [] },
     ]);
@@ -83,8 +86,8 @@ describe('sites/registry (Host → tenant qua bundle)', () => {
     expect(tenants).toHaveLength(2);
     expect(tenants[0].slug).toBe('petverse');
     expect(tenants[1].slug).toBe('findaily');
-    expect(new Set(tenants[1].hosts)).toEqual(new Set(['findaily.vn']));
-    expect(new Set(tenants[0].hosts)).toEqual(new Set(['localhost', 'petverse.vn']));
+    expect(new Set(tenants[1].hosts)).toEqual(new Set(['findaily.local', 'findaily.vn']));
+    expect(new Set(tenants[0].hosts)).toEqual(new Set(['petverse.local', 'petverse.vn']));
   });
 
   it('dev bundle.json is byte-identical to the Rust fixture (one shape)', () => {

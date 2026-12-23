@@ -65,7 +65,7 @@ SELECT setval(pg_get_serial_sequence('sys_key_version', 'id'),
 
 -- ============================================================
 -- 2. Dev site tenant (id=2) — petverse on petverse.local
--- (localhost dành cho findaily — xem 52-seed-findaily.sql)
+-- (findaily.local dành cho findaily — xem 52-seed-findaily.sql)
 -- ============================================================
 INSERT INTO sys_tenant (host, id, brand, theme, active)
 VALUES ('petverse.local', 2, 'Lazy Cat Petverse', '{"--lc-primary": "#F97316"}'::jsonb, TRUE)

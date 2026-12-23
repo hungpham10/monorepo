@@ -2,8 +2,9 @@
   "version": 3,
   "generated_at": "2026-12-05T00:00:00Z",
   "hosts": {
+    "petverse.local": "petverse",
     "petverse.vn": "petverse",
-    "localhost": "petverse",
+    "findaily.local": "findaily",
     "findaily.vn": "findaily"
   },
   "tenants": {
