@@ -404,9 +404,9 @@ impl Query {
         {
             Ok(map) => product_ids
                 .iter()
-                .filter_map(|id| {
+                .map(|id| {
                     let points = map.get(id).cloned().unwrap_or_default();
-                    Some(GoldProductHistoryGql {
+                    GoldProductHistoryGql {
                         product: *id,
                         points: points
                             .into_iter()
@@ -416,7 +416,7 @@ impl Query {
                                 sell: sell as f64,
                             })
                             .collect(),
-                    })
+                    }
                 })
                 .collect(),
             Err(_) => Vec::new(),
