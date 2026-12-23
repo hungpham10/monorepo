@@ -386,3 +386,46 @@ ON CONFLICT (bank, channel) DO NOTHING;
 
 SELECT setval(pg_get_serial_sequence('ohcl_symbols', 'id'), COALESCE(MAX(id), 1)) FROM ohcl_symbols;
 SELECT setval(pg_get_serial_sequence('ohcl_mapping_product_in_store_to_symbol', 'id'), COALESCE(MAX(id), 1)) FROM ohcl_mapping_product_in_store_to_symbol;
+
+-- ===== Lịch sử giá mẫu cho 7 ngày (service dbt tự tạo phân vùng theo created_at)
+--   inserted 6 ngày trước đến hôm nay; mỗi ngày 1 bản ghi (buy/sell, VND/lượng).
+--   Bao trọng: xóa hết lịch sử mẫu cũ của các symbol này trước khi chèn lại
+--   để idempotent (bang khunique key trên (symbol_id, created_at)).
+DELETE FROM ohcl_price_history
+WHERE symbol_id IN (99001, 99002, 99003, 99004, 99005, 99006);
+
+INSERT INTO ohcl_price_history (symbol_id, buy, sell) VALUES
+  -- 99001 Vàng SJC 1 lượng
+  (99001, 152800000, 154800000), (99001, 152600000, 154600000),
+  (99001, 152300000, 154300000), (99001, 152500000, 154500000),
+  (99001, 152700000, 154700000), (99001, 152900000, 154900000),
+  (99001, 153100000, 155100000),
+  -- 99002 Vàng nhẫn 24K
+  (99002, 151900000, 153700000), (99002, 151700000, 153500000),
+  (99002, 151500000, 153300000), (99002, 151600000, 153400000),
+  (99002, 151800000, 153600000), (99002, 152000000, 153800000),
+  (99002, 152200000, 154000000),
+  -- 99003 Trang sức vàng 18K
+  (99003, 152600000, 154600000), (99003, 152400000, 154400000),
+  (99003, 152200000, 154200000), (99003, 152300000, 154300000),
+  (99003, 152500000, 154500000), (99003, 152700000, 154700000),
+  (99003, 152900000, 154900000),
+  -- 99004 Vàng nhẫn DOJI 24K
+  (99004, 151700000, 153500000), (99004, 151500000, 153300000),
+  (99004, 151300000, 153100000), (99004, 151400000, 153200000),
+  (99004, 151600000, 153400000), (99004, 151800000, 153600000),
+  (99004, 152000000, 153800000),
+  -- 99005 Vàng SJC 1 lượng (ANCARAT)
+  (99005, 152400000, 154400000), (99005, 152200000, 154200000),
+  (99005, 152000000, 154000000), (99005, 152100000, 154100000),
+  (99005, 152300000, 154300000), (99005, 152500000, 154500000),
+  (99005, 152700000, 154700000),
+  -- 99006 Trang sức 18K (ANCARAT)
+  (99006, 138000000, 152000000), (99006, 137800000, 151800000),
+  (99006, 137600000, 151600000), (99006, 137700000, 151700000),
+  (99006, 137900000, 151900000), (99006, 138100000, 152100000),
+  (99006, 138300000, 152300000);
+
+-- ===== Ngăn chặn các giá trị NULL created_at hỏng khi query lọc created_at >= since
+UPDATE ohcl_price_history SET created_at = NOW(), updated_at = NOW()
+WHERE created_at IS NULL OR updated_at IS NULL;

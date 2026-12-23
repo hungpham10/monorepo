@@ -9,6 +9,8 @@
   --font-lato: var(--font-sans);
   --font-display: var(--font-sans);
 
+  --font-serif: ui-serif, Georgia, Cambria, 'Times New Roman', Times, serif;
+
   --color-primary: #0069A8;
   --color-background: #F3F4F6;
   --color-text: #111827;
@@ -58,4 +60,17 @@ body {
 /* Tailwind color token used by shared classes in findaily pages */
 .text-foreground {
   color: #111827;
+}
+
+/* Thẻ trắng dùng thiết kế Figma (surface-card): trắng, viền 1px #F3F4F6,
+   bán kính 16px. Các component findaily đã apply class này mà chưa định nghĩa. */
+.surface-card {
+  background: #ffffff;
+  border: 1px solid #f3f4f6;
+  border-radius: 16px;
+}
+
+/* Font serif dùng tên sản phẩm trong thẻ tổng quan (ví dụ "Vàng miếng SJC"). */
+.font-serif {
+  font-family: var(--font-serif);
 }

@@ -1,0 +1,62 @@
+---
+// Port từ thiết kế Figma (sources/findaily.json, frame 2:177 / 2:178): hero
+// trang chủ FinDaily — badge cập nhật, tiêu đề, mô tả, 2 nút hành động.
+// Không dùng Summary islands ở đây: hai thẻ tổng quan render trong SummaryCards.
+interface Props {
+  initialData: {
+    vn: { buy: string; sell: string; diffBuy: string; diffSell: string };
+    world: { price: string; diff: string; percent: string; convertedVnd: string };
+  };
+}
+
+const { initialData } = Astro.props;
+const now = new Date();
+const hh = now.getHours().toString().padStart(2, '0');
+const mm = now.getMinutes().toString().padStart(2, '0');
+const currentDate = `${now.getDate().toString().padStart(2, '0')}/${(now.getMonth() + 1).toString().padStart(2, '0')}/${now.getFullYear()}`;
+const stamp = `${hh}:${mm} - ${currentDate}`;
+---
+
+<section class="pt-8 pb-10 from-slate-50 via-white">
+  <div class="grid lg:grid-cols-[578px_1fr] gap-12 items-end">
+    <div class="flex flex-col lg:flex-row gap-10 lg:items-start">
+      <div>
+        <!-- Update Badge -->
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-green-100 bg-green-100 text-green-800 text-xs font-medium mb-6">
+          <span class="text-green-800 font-bold">✦</span>
+          Cập nhật <span class="current-date font-medium text-gray-700">{stamp}</span>
+        </div>
+
+        <!-- Headline -->
+        <h1 class="text-5xl md:text-6xl font-bold text-gray-900 tracking-tight leading-tight">
+          Giá vàng <span class="text-blue-600">hôm nay</span><br />
+          minh bạch, tức thời.
+        </h1>
+
+        <!-- Description -->
+        <p class="mt-6 text-md text-gray-600 max-w-2xl leading-relaxed">
+          Bảng giá vàng SJC, PNJ, DOJI, Phú Quý cùng giá vàng thế giới —
+          đối chiếu trực tiếp, biểu đồ xu hướng 7 ngày, và dữ liệu theo từng vùng miền.
+        </p>
+
+        <!-- Buttons -->
+        <div class="mt-8 flex flex-wrap gap-4">
+          <a
+            href="#prices"
+            class="inline-flex items-center gap-2 bg-blue-500 hover:bg-blue-600 text-white font-semibold px-5 py-3 rounded-full transition"
+          >
+            Xem bảng giá
+            <span class="text-xl">→</span>
+          </a>
+
+          <a
+            href="/gia-vang-the-gioi"
+            class="inline-flex items-center gap-2 px-5 py-3 rounded-full text-blue-600 transition border border-blue-200 bg-white"
+          >
+            Giá vàng thế giới
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

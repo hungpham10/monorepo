@@ -944,6 +944,40 @@ impl Investing {
             .map(|(buy, sell)| (*buy, *sell))
             .collect::<Vec<_>>())
     }
+
+    /// Lịch sử giá của nhiều mã trong khoảng thời gian (dùng để tính giá hôm qua
+    /// và sparkline 7 ngày trên trang chủ findaily). Không ghi vào DB.
+    pub async fn list_price_history_since(
+        &self,
+        tenant_id: i64,
+        product_ids: &[i32],
+        since: DateTimeUtc,
+    ) -> Result<HashMap<i32, Vec<(i64, f32, f32)>>, DbErr> {
+        if product_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut rows = PriceHistory::find()
+            .select_only()
+            .column(price_history::Column::SymbolId)
+            .column(price_history::Column::CreatedAt)
+            .column(price_history::Column::Buy)
+            .column(price_history::Column::Sell)
+            .filter(price_history::Column::SymbolId.is_in(product_ids.to_vec()))
+            .filter(price_history::Column::CreatedAt.gte(since))
+            .order_by_asc(price_history::Column::CreatedAt)
+            .into_tuple::<(i32, DateTimeUtc, f32, f32)>()
+            .all(self.dbt(tenant_id))
+            .await?;
+
+        let mut map: HashMap<i32, Vec<(i64, f32, f32)>> = HashMap::new();
+        for (symbol_id, created_at, buy, sell) in rows {
+            let t = created_at.timestamp();
+            map.entry(symbol_id)
+                .or_default()
+                .push((t, buy, sell));
+        }
+        Ok(map)
+    }
     pub async fn upsert_symbol(
         &self,
         tenant_id: i64,

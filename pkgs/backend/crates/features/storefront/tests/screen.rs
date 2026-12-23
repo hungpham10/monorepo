@@ -191,3 +191,18 @@ async fn tenant_without_ui_gets_null_screen() {
     .await;
     assert!(data["screen"].is_null());
 }
+
+#[tokio::test]
+async fn gold_price_history_without_service_is_empty() {
+    // Không có InvestingService trong context → field goldPriceHistory
+    // vẫn tồn tại (không panic) và trả danh sách rỗng.
+    let rt = runtime_with(None, Default::default());
+    let data = exec(
+        rt,
+        "{ goldPriceHistory(productIds: [1, 2], days: 7) { product points { t buy sell } } }",
+        serde_json::json!({}),
+    )
+    .await;
+    let arr = data["goldPriceHistory"].as_array().expect("field trả mảng");
+    assert_eq!(arr.len(), 0);
+}

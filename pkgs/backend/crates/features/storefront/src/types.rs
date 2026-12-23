@@ -306,3 +306,16 @@ pub struct ExchangeRateGql {
     pub cash: Option<f64>,
     pub sell: Option<f64>,
 }
+
+#[derive(SimpleObject, Clone, Debug)]
+pub struct GoldPricePointGql {
+    pub t: i64,
+    pub buy: f64,
+    pub sell: f64,
+}
+
+#[derive(SimpleObject, Clone, Debug)]
+pub struct GoldProductHistoryGql {
+    pub product: i32,
+    pub points: Vec<GoldPricePointGql>,
+}

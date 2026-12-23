@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use async_graphql::{Context, ID, Object};
+use chrono::Utc;
 use data::TenantRuntime;
 use serde_json::Value;
 
@@ -14,7 +15,8 @@ use crate::resolve::{
 };
 use crate::types::{
     BankRateGql, CandleGql, ExchangeRateGql, FilterCategoryGql, FilterOptionGql, GoldLocationGql,
-    GoldPriceGql, GoldProductGql, GoldStoreGql, NavigationItemGql, ProductConnectionGql,
+    GoldPriceGql, GoldProductGql, GoldProductHistoryGql, GoldPricePointGql,
+    GoldStoreGql, NavigationItemGql, ProductConnectionGql,
     ProductFilterInput, ProductGql, ProductSummaryGql, ScreenGql, ScreenParams, SectionGql,
     SiteInfoGql, SlotGql,
 };
@@ -379,6 +381,46 @@ impl Query {
                     .and_then(|s| s.parse().ok()),
             })
             .collect()
+    }
+
+    /// Lịch sử giá của các mã vàng (trang chủ findaily): giá hôm qua + sparkline
+    /// 7 ngày. Trả `[]` khi thiếu InvestingService hoặc không có lịch sử.
+    async fn gold_price_history(
+        &self,
+        ctx: &Context<'_>,
+        product_ids: Vec<i32>,
+        days: Option<i32>,
+    ) -> Vec<GoldProductHistoryGql> {
+        let Some(svc) = investing(ctx) else {
+            return Vec::new();
+        };
+        let rt = runtime(ctx);
+        let days = days.unwrap_or(7).clamp(1, 30) as i64;
+        let since = Utc::now() - chrono::Duration::days(days);
+        match svc
+            .model
+            .list_price_history_since(rt.tenant_id, &product_ids, since)
+            .await
+        {
+            Ok(map) => product_ids
+                .iter()
+                .filter_map(|id| {
+                    let points = map.get(id).cloned().unwrap_or_default();
+                    Some(GoldProductHistoryGql {
+                        product: *id,
+                        points: points
+                            .into_iter()
+                            .map(|(t, buy, sell)| GoldPricePointGql {
+                                t,
+                                buy: buy as f64,
+                                sell: sell as f64,
+                            })
+                            .collect(),
+                    })
+                })
+                .collect(),
+            Err(_) => Vec::new(),
+        }
     }
 }
 

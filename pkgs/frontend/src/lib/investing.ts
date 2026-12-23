@@ -75,6 +75,16 @@ export interface ExchangeRateRow {
   [key: string]: unknown;
 }
 
+/** Phản hồi endpoint `/prices/by-products/{ids}` (dùng poller trang chủ). */
+export interface ByProductsResponse {
+  prices: {
+    data: Record<
+      string,
+      { buy: number; sell: number; diffBuyPct?: number; diffSellPct?: number }
+    >;
+  };
+}
+
 /** `1000000` → `1.000.000` (giá vàng Việt Nam không lấy phần thập phân). */
 export function formatPrice(value: unknown): string {
   if (value === null || value === undefined || value === '') return '—';
@@ -94,6 +104,45 @@ export function formatMoney(value: unknown): string {
 export function formatRate(value?: number | null): string {
   return value === null || value === undefined ? '—' : `${Number(value).toFixed(2)}%`;
 }
+
+/** Giá vàng lưu trong DB là VND/lượng. Bảng FinDaily hiển thị theo
+ *  triệu đồng/chỉ (1 lượng = 10 chỉ) nên chia 10.000.000. */
+export function goldUnitPrice(raw: unknown): number {
+  const n = Number(raw);
+  return Number.isFinite(n) ? n / 10_000_000 : 0;
+}
+
+/** Định dạng giá trị "triệu đồng/chỉ" (tối đa 2 số lẻ, vi-VN). */
+export function formatGoldUnit(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '—';
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n) || n === 0) return '—';
+  return n.toLocaleString('vi-VN', { maximumFractionDigits: 2 });
+}
+
+/** Danh sách nguồn tiền tệ cho bảng tỷ giá (giống finpathvn). */
+export const CURRENCY_NAMES: Record<string, string> = {
+  USD: 'Đô la Mỹ',
+  EUR: 'Euro',
+  GBP: 'Bảng Anh',
+  JPY: 'Yên Nhật',
+  AUD: 'Đô la Úc',
+  SGD: 'Đô la Singapore',
+  THB: 'Baht Thái Lan',
+  CAD: 'Đô la Canada',
+  CHF: 'Franc Thụy Sĩ',
+  HKD: 'Đô la Hồng Kông',
+  CNY: 'Nhân dân tệ',
+  DKK: 'Krone Đan Mạch',
+  INR: 'Rupee Ấn Độ',
+  KRW: 'Won Hàn Quốc',
+  KWD: 'Dinar Kuwait',
+  MYR: 'Ringgit Malaysia',
+  NOK: 'Krone Na Uy',
+  RUB: 'Rúp Nga',
+  SAR: 'Riyal Ả Rập Xê Út',
+  SEK: 'Krona Thụy Điển',
+};
 
 // ─── SSR fetch ───────────────────────────────────────────────────────────────
 
@@ -231,6 +280,63 @@ export async function fetchCandles(
     { slug, host },
   );
   return (res?.data?.candles ?? []) as Candle[];
+}
+
+/** Một bản ghi lịch sử giá của một mã (dùng cho goldPriceHistory). */
+export interface GoldPriceHistoryPoint {
+  t: number;
+  buy: number;
+  sell: number;
+}
+
+/** Một mục trong phản hồi `goldPriceHistory`: id sản phẩm + mảng điểm lịch sử. */
+export interface GoldPriceHistoryRow {
+  product: number;
+  points: GoldPriceHistoryPoint[];
+}
+
+/** Lịch sử giá của các mã vàng qua GraphQL `goldPriceHistory` (ohcl_price_history). */
+export async function fetchPriceHistory(
+  slug: string,
+  host: string,
+  productIds: number[],
+  days = 7,
+): Promise<GoldPriceHistoryRow[]> {
+  const res = await graphqlFetch(
+    `query GoldPriceHistory($productIds: [Int!]!, $days: Int) {
+       goldPriceHistory(productIds: $productIds, days: $days) {
+         product
+         points { t buy sell }
+       }
+     }`,
+    { productIds, days },
+    { slug, host },
+  );
+  const rows = (res?.data?.goldPriceHistory ?? []) as any[];
+  return rows.map((r) => ({
+    product: Number(r.product),
+    points: (r.points ?? []).map((p: any) => ({
+      t: Number(p.t),
+      buy: Number(p.buy),
+      sell: Number(p.sell),
+    })),
+  }));
+}
+
+/** Lấy tỷ giá ngoại tệ qua GraphQL `exchangeRate` (theo api_map get-exchange-rate-from-vcb). */
+export async function fetchExchangeRates(
+  slug: string,
+  host: string,
+  date?: string,
+): Promise<ExchangeRateRow[]> {
+  const res = await graphqlFetch(
+    `query ExchangeRate($date: String) {
+       exchangeRate(date: $date) { currencyCode cash sell }
+     }`,
+    { date: date ?? '' },
+    { slug, host },
+  );
+  return (res?.data?.exchangeRate ?? []) as ExchangeRateRow[];
 }
 
 export async function fetchBankRates(

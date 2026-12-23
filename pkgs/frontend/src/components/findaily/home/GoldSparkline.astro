@@ -1,0 +1,47 @@
+// Port từ thiết kế Figma (frame 2:386): sparkline 64×32 từ chuỗi giá 7 ngày.
+// Dữ liệu rỗng → không vẽ đường.
+---
+
+interface Props {
+  data: number[];
+  color?: string;
+}
+
+const { data = [], color = 'text-gray-300' } = Astro.props;
+
+const width = 64;
+const height = 32;
+const padding = 4;
+let points = '';
+
+if (data.length > 1) {
+  const max = Math.max(...data);
+  const min = Math.min(...data);
+  const range = max - min || 1;
+  points = data
+    .map((val: number, i: number) => {
+      const x = (i / (data.length - 1)) * width;
+      const y = height - padding - ((val - min) / range) * (height - 2 * padding);
+      return `${x},${y}`;
+    })
+    .join(' ');
+}
+---
+
+<div class="flex flex-col items-center justify-center">
+  {points.length > 0 ? (
+    <svg
+      class={`w-16 h-8 ${color} group-hover:text-emerald-500 transition-colors`}
+      viewBox={`0 0 ${width} ${height}`}
+    >
+      <polyline
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        points={points}
+      ></polyline>
+    </svg>
+  ) : null}
+</div>

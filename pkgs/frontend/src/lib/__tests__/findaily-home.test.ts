@@ -1,0 +1,188 @@
+import { describe, it, expect } from 'vitest';
+import {
+  selectNationalProducts,
+  buildGoldRows,
+  buildSummary,
+  buildRegionRows,
+  buildExchangeRates,
+  formatTableDate,
+  formatStamp,
+  type Store,
+  type HomeGoldRow,
+} from '../findaily-home';
+
+function store(
+  id: number,
+  name: string,
+  province: string,
+  products: { name: string; buy: number; sell: number }[],
+): Store {
+  return {
+    id,
+    name,
+    locations: [{ province }],
+    products: {
+      data: products.map((p) => ({
+        id: 1000 + id,
+        name: p.name,
+        // giá lưu nguyên VND/lượng (ví dụ 152.800.000), goldUnitPrice sẽ đổi sang triệu/chỉ
+        price: { buy: p.buy, sell: p.sell },
+      })),
+    },
+  };
+}
+
+describe('selectNationalProducts', () => {
+  it('dedeps by product name and keeps priority brands first', () => {
+    const stores = [
+      store(1, 'SJC', 'Hà Nội', [
+        { name: 'Vàng miếng SJC', buy: 152_000_000, sell: 154_000_000 },
+      ]),
+      store(2, 'DOJI', 'Hồ Chí Minh', [
+        { name: 'Vàng miếng SJC', buy: 151_000_000, sell: 153_000_000 },
+        { name: 'Vàng nhẫn DOJI 24K', buy: 151_000_000, sell: 153_000_000 },
+      ]),
+      store(3, 'Lẻ', 'Hà Nội', [
+        { name: 'Vàng lẻ không uy tín', buy: 100_000_000, sell: 101_000_000 },
+      ]),
+    ];
+    const rows = selectNationalProducts(stores);
+    expect(rows.map((r) => r.product.name)).toEqual([
+      'Vàng miếng SJC',
+      'Vàng nhẫn DOJI 24K',
+      'Vàng lẻ không uy tín',
+    ]);
+    // cùng tên 'Vàng miếng SJC' → chỉ giữ tiệm đầu tiên theo ưu tiên (SJC trước DOJI)
+    const sjc = rows.find((r) => r.product.name === 'Vàng miếng SJC');
+    expect(sjc?.store.name).toBe('SJC');
+  });
+
+  it('bỏ qua sản phẩm không có giá dương', () => {
+    const stores = [
+      store(1, 'SJC', 'Hà Nội', [
+        { name: 'Vàng SJC', buy: 0, sell: 154_000_000 },
+        { name: 'Vàng SJC 2', buy: 152_000_000, sell: 0 },
+        { name: 'Vàng SJC 3', buy: 152_000_000, sell: 154_000_000 },
+      ]),
+    ];
+    const rows = selectNationalProducts(stores);
+    expect(rows.map((r) => r.product.name)).toEqual(['Vàng SJC 3']);
+  });
+
+  it('giữ nguyên limit', () => {
+    const stores = [
+      store(1, 'A', 'Hà Nội', [{ name: 'Sản phẩm A', buy: 1, sell: 2 }]),
+      store(2, 'B', 'Hà Nội', [{ name: 'Sản phẩm B', buy: 1, sell: 2 }]),
+    ];
+    expect(selectNationalProducts(stores, 1).length).toBe(1);
+  });
+});
+
+describe('buildGoldRows', () => {
+  it('đổi đơn vị VND/lượng sang triệu đồng/chỉ và tính diff/trend', () => {
+    const items = [
+      {
+        product: { id: 1, name: 'Vàng miếng SJC', price: { buy: 142_500_000, sell: 146_500_000 } },
+        store: { name: 'SJC' },
+      },
+    ];
+    const history = new Map([
+      [
+        1,
+        [
+          { t: 1797936843 - 6 * 86400, buy: 140_000_000, sell: 142_000_000 }, // 6 ngày trước
+          { t: 1797936843 - 86400, buy: 141_000_000, sell: 145_000_000 }, // hôm qua
+          { t: 1797936843, buy: 142_500_000, sell: 146_500_000 }, // hôm nay
+        ],
+      ],
+    ]);
+    const rows = buildGoldRows(items, history);
+    expect(rows.length).toBe(1);
+    const row = rows[0];
+    expect(row.buy).toBeCloseTo(14.25, 1);
+    expect(row.sell).toBeCloseTo(14.65, 1);
+    expect(row.yesterdayBuy).toBeCloseTo(14.1, 1);
+    expect(row.diffBuyPct).toBeCloseTo(((14.25 - 14.1) / 14.1) * 100, 2);
+    expect(row.trendData.length).toBeGreaterThan(0);
+    expect(row.trendPct).toBeCloseTo(((14.25 - 14.0) / 14.0) * 100, 2);
+  });
+
+  it('trả "—" tương ứng khi thiếu lịch sử (diffPct null, trendData rỗng)', () => {
+    const items = [
+      {
+        product: { id: 2, name: 'Vàng X', price: { buy: 130_000_000, sell: 132_000_000 } },
+        store: { name: 'X' },
+      },
+    ];
+    const rows = buildGoldRows(items, new Map());
+    expect(rows[0].yesterdayBuy).toBeNull();
+    expect(rows[0].diffBuyPct).toBeNull();
+    expect(rows[0].trendPct).toBeNull();
+    expect(rows[0].trendData).toEqual([]);
+  });
+});
+
+describe('buildSummary', () => {
+  it('lấy sản phẩm SJC làm thẻ VN và tính diff từ lịch sử', () => {
+    const items = [
+      {
+        product: { id: 1, name: 'Vàng miếng SJC', price: { buy: 142_500_000, sell: 146_500_000 } },
+        store: { name: 'SJC' },
+      },
+    ];
+    const history = new Map([
+      [
+        1,
+        [{ t: 1797936843 - 86400, buy: 141_000_000, sell: 145_000_000 }],
+      ],
+    ]);
+    const summary = buildSummary(items, history);
+    expect(summary.vn.buy).toBe('14,25');
+    expect(summary.vn.sell).toBe('14,65');
+    expect(summary.vn.diffBuy).toMatch(/▲/);
+    expect(summary.vn.diffSell).toMatch(/▲/);
+  });
+
+  it('không có sản phẩm → toàn bộ là "—"', () => {
+    const summary = buildSummary([], new Map());
+    expect(summary.vn.buy).toBe('—');
+    expect(summary.vn.sell).toBe('—');
+    expect(summary.vn.diffBuy).toBe('—');
+    expect(summary.world.price).toBe('-');
+  });
+});
+
+describe('buildRegionRows', () => {
+  it('nhóm theo tỉnh và sắp xếp theo ưu tiên thương hiệu', () => {
+    const stores = [
+      store(1, 'DOJI', 'Hà Nội', [{ name: 'Vàng nhẫn DOJI 24K', buy: 151_000_000, sell: 153_000_000 }]),
+      store(2, 'SJC', 'Hà Nội', [{ name: 'Vàng miếng SJC', buy: 152_000_000, sell: 154_000_000 }]),
+    ];
+    const byProvince = buildRegionRows(stores);
+    const rows = byProvince.get('Hà Nội')!;
+    expect(rows.map((r) => r.product)).toEqual(['Vàng miếng SJC', 'Vàng nhẫn DOJI 24K']);
+    expect(rows[0].buy).toBeCloseTo(15.2, 1);
+  });
+});
+
+describe('buildExchangeRates', () => {
+  it('lọc bỏ mã không có cash và định dạng 2 số lẻ', () => {
+    const rows = [
+      { currencyCode: 'USD', cash: '26090', sell: '26440' },
+      { currencyCode: 'EUR', cash: '', sell: '' },
+      { currencyCode: 'JPY', cash: 0, sell: 167 },
+    ];
+    const items = buildExchangeRates(rows as any);
+    expect(items.map((i) => i.code)).toEqual(['USD']);
+    expect(items[0].cash).toBe('26.090,00');
+    expect(items[0].name).toBe('Đô la Mỹ');
+  });
+});
+
+describe('formatTableDate / formatStamp', () => {
+  it('định dạng theo múi giờ địa phương của môi trường chạy', () => {
+    const d = new Date(2026, 6, 5, 17, 16);
+    expect(formatTableDate(d)).toMatch(/\d\/\d\/\d{4}/);
+    expect(formatStamp(d)).toMatch(/^\d{2}:\d{2} - \d{1,2}\/\d{1,2}\/\d{4}$/);
+  });
+});
