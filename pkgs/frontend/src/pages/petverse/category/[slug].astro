@@ -1,17 +1,17 @@
 ---
-import '../../styles/global.css';
-import '../../styles/themes/petverse.css';
-import Header from '../../components/lazycat/Header.astro';
-import ThemeVars from '../../components/shared/ThemeVars.astro';
-import Footer from '../../components/lazycat/Footer.astro';
-import ProductGrid from '../../components/lazycat/ProductGrid.svelte';
-import DemoData from '../../components/lazycat/DemoData.astro';
-import CompareBar from '../../components/lazycat/CompareBar.svelte';
-import { isDemoMode } from '../../lib/demoSnapshot';
-import { serverSnapshot } from '../../lib/demoSnapshot.server';
-import { categoryLabels } from '../../sites/petverse/config';
-import { tenantApiBase } from '../../lib/api';
-import type { SiteConfig } from '../../env.d.ts';
+import '../../../styles/global.css';
+import '../../../styles/themes/petverse.css';
+import Header from '../../../components/lazycat/Header.astro';
+import ThemeVars from '../../../components/shared/ThemeVars.astro';
+import Footer from '../../../components/lazycat/Footer.astro';
+import ProductGrid from '../../../components/lazycat/ProductGrid.svelte';
+import DemoData from '../../../components/lazycat/DemoData.astro';
+import CompareBar from '../../../components/lazycat/CompareBar.svelte';
+import { isDemoMode } from '../../../lib/demoSnapshot';
+import { serverSnapshot } from '../../../lib/demoSnapshot.server';
+import { categoryLabels } from '../../../sites/petverse/config';
+import { tenantApiBase } from '../../../lib/api';
+import type { SiteConfig } from '../../../env.d.ts';
 
 // Slug danh mục từ URL (VD /category/meo, /category/cho)
 const { slug } = Astro.params;

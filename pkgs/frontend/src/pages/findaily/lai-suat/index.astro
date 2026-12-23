@@ -1,0 +1,193 @@
+---
+import FindailyLayout from '../../../components/findaily/FindailyLayout.astro';
+import BankRateTable from '../../../components/findaily/BankRateTable.astro';
+import { fetchBankRates, type BankRate } from '../../../lib/investing';
+import type { SiteConfig } from '../../../env.d.ts';
+
+// Trang lãi suất ngân hàng (port từ finpathvn `src/pages/lai-suat/index.astro`):
+// hai kênh online (0) / tại quầy (1) lấy SSR qua GraphQL `bankRates`.
+const site = Astro.locals.site as SiteConfig | null;
+if (!site || site.slug !== 'findaily') {
+  return new Response('Not found', { status: 404 });
+}
+const host = Astro.request.headers.host ?? site.hosts[0] ?? 'localhost';
+
+interface RateRow {
+  bank: string;
+  rate1: string;
+  rate3: string;
+  rate6: string;
+  rate9: string;
+  rate12: string;
+}
+
+const pct = (value?: number | null): string =>
+  value !== null && value !== undefined && Number(value) !== 0
+    ? `${Number(value).toFixed(2)}%`
+    : '-';
+
+function toRows(rows: BankRate[]): RateRow[] {
+  return [...rows]
+    .sort((a, b) => Number(b.rate_12 ?? 0) - Number(a.rate_12 ?? 0))
+    .map((row) => ({
+      bank: row.bank || '-',
+      rate1: pct(row.rate_1),
+      rate3: pct(row.rate_3),
+      rate6: pct(row.rate_6),
+      rate9: pct(row.rate_9),
+      rate12: pct(row.rate_12),
+    }));
+}
+
+let onlineRates: RateRow[] = [];
+let counterRates: RateRow[] = [];
+let errorMsg: string | null = null;
+
+try {
+  const [online, counter] = await Promise.all([
+    fetchBankRates(site.slug, host, 0, 50),
+    fetchBankRates(site.slug, host, 1, 50),
+  ]);
+  onlineRates = toRows(online);
+  counterRates = toRows(counter);
+} catch {
+  errorMsg = 'Lỗi kết nối server dữ liệu.';
+}
+
+const today = new Date();
+const currentDate =
+  today.toLocaleDateString('vi-VN') +
+  ' ' +
+  today.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+
+const hasOnline = onlineRates.length > 0;
+const hasCounter = counterRates.length > 0;
+const defaultTab = hasOnline ? 'online' : 'counter';
+---
+
+<FindailyLayout
+  site={site}
+  title="Lãi suất ngân hàng hôm nay - So sánh lãi suất gửi tiết kiệm mới nhất"
+  description="Bảng so sánh lãi suất gửi tiết kiệm Online và tại quầy của tất cả ngân hàng thương mại Việt Nam. Cập nhật dữ liệu mới nhất từ các ngân hàng."
+  canonicalUrl="/lai-suat"
+  breadcrumbs={[
+    { name: 'Trang chủ', item: '/' },
+    { name: 'Lãi suất ngân hàng', item: '/lai-suat' },
+  ]}
+>
+  <div class="max-w-[1200px] w-full mx-auto px-4 py-6">
+    <nav class="flex text-xs text-slate-400 font-semibold mb-6 gap-1.5 items-center">
+      <a href="/" class="hover:text-amber-600 transition-colors">Trang chủ</a>
+      <span>/</span>
+      <span class="text-slate-600">Lãi suất ngân hàng</span>
+    </nav>
+
+    <div class="flex flex-col md:flex-row md:items-center justify-between mb-6 gap-2">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="w-1 h-6 bg-emerald-500 rounded-full block"></span>
+          <h1 class="text-2xl md:text-3xl font-bold text-gray-900 tracking-tight">
+            Lãi suất ngân hàng hôm nay
+          </h1>
+        </div>
+        <p class="text-sm text-gray-400 mt-1 ml-3">
+          Bảng so sánh lãi suất gửi tiết kiệm các ngân hàng thương mại Việt Nam
+        </p>
+      </div>
+      <div class="text-xs text-gray-400 bg-gray-100/80 px-3 py-1.5 rounded-md self-start md:self-auto shrink-0">
+        Cập nhật: {currentDate}
+      </div>
+    </div>
+
+    {errorMsg ? (
+      <div class="p-6 bg-red-50 text-red-600 rounded-2xl text-center text-sm">
+        {errorMsg}
+      </div>
+    ) : (
+      <>
+        <div class="flex gap-1 mb-6 bg-gray-100 p-1 rounded-xl w-fit" id="tab-bar">
+          {hasOnline && (
+            <button
+              type="button"
+              class="tab-btn px-5 py-2.5 text-sm font-semibold rounded-lg transition-all bg-white shadow-sm text-gray-900"
+              data-tab="online"
+            >
+              Gửi tiết kiệm Online
+            </button>
+          )}
+          {hasCounter && (
+            <button
+              type="button"
+              class="tab-btn px-5 py-2.5 text-sm font-semibold rounded-lg transition-all text-gray-500"
+              data-tab="counter"
+            >
+              Gửi tiết kiệm tại quầy
+            </button>
+          )}
+        </div>
+
+        {hasOnline && (
+          <div id="tab-online" class="tab-content">
+            <BankRateTable rows={onlineRates} />
+          </div>
+        )}
+
+        {hasCounter && (
+          <div id="tab-counter" class="tab-content">
+            <BankRateTable rows={counterRates} />
+          </div>
+        )}
+
+        {!hasOnline && !hasCounter && !errorMsg && (
+          <div class="p-6 bg-gray-50 text-gray-500 rounded-2xl text-center text-sm">
+            Chưa có dữ liệu lãi suất.
+          </div>
+        )}
+      </>
+    )}
+
+    <div class="mt-8 p-5 bg-slate-50 border border-slate-100 rounded-2xl">
+      <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+        Nguồn dữ liệu
+      </h3>
+      <p class="text-xs text-slate-400 leading-relaxed">
+        Lãi suất ngân hàng được tổng hợp từ các ngân hàng thương mại Việt Nam.
+        Dữ liệu có độ trễ tối đa 30 giây. Lãi suất có thể thay đổi theo từng
+        thời điểm và tùy chính sách từng ngân hàng.
+      </p>
+    </div>
+  </div>
+</FindailyLayout>
+
+<script define:vars={{ defaultTab }}>
+  (function () {
+    const tabBar = document.getElementById('tab-bar');
+    if (!tabBar) return;
+
+    const tabs = tabBar.querySelectorAll('.tab-btn');
+    const contents = document.querySelectorAll('.tab-content');
+
+    function activateTab(name) {
+      tabs.forEach((btn) => {
+        const isActive = btn.dataset.tab === name;
+        btn.classList.toggle('bg-white', isActive);
+        btn.classList.toggle('shadow-sm', isActive);
+        btn.classList.toggle('text-gray-900', isActive);
+        btn.classList.toggle('text-gray-500', !isActive);
+      });
+
+      contents.forEach((el) => {
+        const isActive = el.id === 'tab-' + name;
+        el.classList.toggle('hidden', !isActive);
+        el.classList.toggle('block', isActive);
+      });
+    }
+
+    tabs.forEach((btn) => {
+      btn.addEventListener('click', () => activateTab(btn.dataset.tab));
+    });
+
+    contents.forEach((el) => el.classList.add('hidden'));
+    activateTab(defaultTab);
+  })();
+</script>

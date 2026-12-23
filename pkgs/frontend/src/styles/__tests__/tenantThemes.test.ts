@@ -53,11 +53,28 @@ describe('tenant themes — CSS isolation', () => {
   });
 
   it('mọi page petverse import theme petverse, không import theme findaily', () => {
-    const pages = listAstro('src/pages').filter((p) => !p.startsWith('src/pages/gia-vang/'));
+    const findailyOwned = ['src/pages/findaily/'];
+    // 404 dùng FindailyLayout cho findaily và fallback neutral cho tenant khác.
+    const dispatcherPages = new Set(['src/pages/404.astro']);
+    const pages = listAstro('src/pages')
+      .filter((p) => !findailyOwned.some((prefix) => p.startsWith(prefix)))
+      .filter((p) => !dispatcherPages.has(p));
     for (const page of pages) {
       const src = read(page);
       expect(src, `${page} phải import petverse.css`).toContain('styles/themes/petverse.css');
       expect(src, `${page} không được import findaily.css`).not.toContain('findaily.css');
+    }
+  });
+
+  it('các page findaily dùng FindailyLayout, không import theme petverse', () => {
+    const findailyPages = listAstro('src/pages').filter((p) =>
+      p.startsWith('src/pages/findaily/'),
+    );
+    expect(findailyPages.length).toBeGreaterThanOrEqual(4);
+    for (const page of findailyPages) {
+      const src = read(page);
+      expect(src, `${page} phải dùng FindailyLayout`).toContain('FindailyLayout');
+      expect(src, `${page} không được import petverse.css`).not.toContain('petverse.css');
     }
   });
 });

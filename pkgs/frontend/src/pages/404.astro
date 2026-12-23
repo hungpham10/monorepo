@@ -1,0 +1,68 @@
+---
+import '../styles/global.css';
+import type { SiteConfig } from '../env.d.ts';
+
+// 404 theo tenant: nếu tenant có `src/pages/<slug>/404.astro` thì render nó,
+// ngược lại dùng 404 mặc định bên dưới. Middleware đã gắn `Astro.locals.site`
+// theo Host (host lạ bị chặn trước khi tới đây).
+const site = Astro.locals.site as SiteConfig | null;
+const siteName = Astro.url.hostname || 'trang web';
+
+const tenant404 = import.meta.glob('./*/404.astro', { eager: true }) as Record<
+  string,
+  { default: any }
+>;
+const TenantNotFound = site ? tenant404[`./${site.slug}/404.astro`]?.default : undefined;
+---
+
+{
+  TenantNotFound && site ? (
+    <TenantNotFound site={site} siteName={siteName} />
+  ) : (
+    <html lang="vi">
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>{`404 - Không tìm thấy trang | ${siteName}`}</title>
+      </head>
+      <body class="min-h-screen flex items-center justify-center bg-slate-50 text-slate-700 p-8">
+        <div class="text-center">
+          <p class="text-7xl font-bold text-sky-600">404</p>
+          <h1 class="mt-4 text-2xl font-semibold">Không tìm thấy trang</h1>
+          <p class="mt-2 text-sm text-slate-500">
+            Trang bạn tìm kiếm không tồn tại hoặc đã bị di chuyển.
+          </p>
+          <a
+            href="/"
+            class="inline-block mt-6 rounded-full bg-sky-600 px-6 py-3 text-sm font-semibold text-white"
+          >
+            ← Về Trang Chủ
+          </a>
+        </div>
+      </body>
+    </html>
+  )
+}
+
+<script>
+  // Ghi log 404 (không chặn trang) — giữ hành vi giống bản gốc finpathvn,
+  // bỏ qua endpoint /api/track-404 vì mono chưa có route này.
+  function track404() {
+    const data = {
+      timestamp: new Date().toISOString(),
+      url: window.location.href,
+      pathname: window.location.pathname,
+      referrer: document.referrer || null,
+      previousPage: document.referrer ? new URL(document.referrer).pathname : null,
+      userAgent: navigator.userAgent,
+      language: navigator.language,
+    };
+    console.log('🚨 404 Error Logged:', data);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', track404);
+  } else {
+    track404();
+  }
+</script>

@@ -1,22 +1,22 @@
 ---
-import '../styles/global.css';
-import '../styles/themes/petverse.css';
-import Header from '../components/lazycat/Header.astro';
-import ThemeVars from '../components/shared/ThemeVars.astro';
-import Footer from '../components/lazycat/Footer.astro';
-import SearchBox from '../components/lazycat/SearchBox.svelte';
-import ProductGrid from '../components/lazycat/ProductGrid.svelte';
-import DemoData from '../components/lazycat/DemoData.astro';
-import CompareBar from '../components/lazycat/CompareBar.svelte';
-import ScreenRenderer from '../sites/render/ScreenRenderer.astro';
-import { fetchScreen } from '../sites/render/fetchScreen';
-import { isDemoMode } from '../lib/demoSnapshot';
-import { serverSnapshot } from '../lib/demoSnapshot.server';
-import { tenantApiBase } from '../lib/api';
-import { filterDemoProducts } from '../lib/api';
-import { priceRangeFor } from '../lib/filterLogic';
-import type { ScreenParams } from '../sites/render/types';
-import type { SiteConfig } from '../env.d.ts';
+import '../../styles/global.css';
+import '../../styles/themes/petverse.css';
+import Header from '../../components/lazycat/Header.astro';
+import ThemeVars from '../../components/shared/ThemeVars.astro';
+import Footer from '../../components/lazycat/Footer.astro';
+import SearchBox from '../../components/lazycat/SearchBox.svelte';
+import ProductGrid from '../../components/lazycat/ProductGrid.svelte';
+import DemoData from '../../components/lazycat/DemoData.astro';
+import CompareBar from '../../components/lazycat/CompareBar.svelte';
+import ScreenRenderer from '../../sites/render/ScreenRenderer.astro';
+import { fetchScreen } from '../../sites/render/fetchScreen';
+import { isDemoMode } from '../../lib/demoSnapshot';
+import { serverSnapshot } from '../../lib/demoSnapshot.server';
+import { tenantApiBase } from '../../lib/api';
+import { filterDemoProducts } from '../../lib/api';
+import { priceRangeFor } from '../../lib/filterLogic';
+import type { ScreenParams } from '../../sites/render/types';
+import type { SiteConfig } from '../../env.d.ts';
 
 // Site theo Host (middleware); slug quyết định tenant cho API/GraphQL.
 const site = Astro.locals.site as SiteConfig | null;

@@ -1,11 +1,11 @@
 ---
-import '../../styles/global.css';
-import '../../styles/themes/petverse.css';
-import Header from '../../components/lazycat/Header.astro';
-import ThemeVars from '../../components/shared/ThemeVars.astro';
-import Footer from '../../components/lazycat/Footer.astro';
-import { tenantApiBase } from '../../lib/api';
-import type { SiteConfig } from '../../env.d.ts';
+import '../../../styles/global.css';
+import '../../../styles/themes/petverse.css';
+import Header from '../../../components/lazycat/Header.astro';
+import ThemeVars from '../../../components/shared/ThemeVars.astro';
+import Footer from '../../../components/lazycat/Footer.astro';
+import { tenantApiBase } from '../../../lib/api';
+import type { SiteConfig } from '../../../env.d.ts';
 
 // Dynamic route (output: 'server') — KHÔNG khai báo getStaticPaths (Astro bỏ qua
 // và cảnh báo). Prerender sẽ đóng băng brand lúc build và bypass middleware

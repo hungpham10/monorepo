@@ -1,0 +1,58 @@
+---
+import FindailyLayout from '../../../components/findaily/FindailyLayout.astro';
+import CandleChart from '../../../components/findaily/CandleChart.svelte';
+import { fetchCandles } from '../../../lib/investing';
+import type { SiteConfig } from '../../../env.d.ts';
+
+// Trang phân tích kỹ thuật vàng thế giới (port từ finpathvn
+// `src/pages/gia-vang-the-gioi/index.astro`). Bản gốc dùng lightweight-charts
+// + Pine indicators; mono dùng CandleChart SVG và SSR sẵn nến 7 ngày gần
+// nhất, đổi broker/khung thời gian thì island fetch lại qua investing v1.
+const site = Astro.locals.site as SiteConfig | null;
+if (!site || site.slug !== 'findaily') {
+  return new Response('Not found', { status: 404 });
+}
+const host = Astro.request.headers.host ?? site.hosts[0] ?? 'localhost';
+const to = Math.floor(Date.now() / 1000);
+const from = to - 7 * 24 * 3600;
+const candles = await fetchCandles(site.slug, host, 'simplefx', 'XAUUSD', '1H', from, to);
+---
+
+<FindailyLayout
+  site={site}
+  title="Biểu đồ giá vàng thế giới XAUUSD hôm nay - Phân tích kỹ thuật Real-time"
+  description="Biểu đồ nến realtime XAUUSD với RSI, MACD, Bollinger Bands. Phân tích kỹ thuật vàng thế giới đa khung thời gian, cập nhật liên tục."
+  canonicalUrl="/gia-vang-the-gioi"
+  breadcrumbs={[
+    { name: 'Trang chủ', item: '/' },
+    { name: 'Phân tích kỹ thuật', item: '/gia-vang-the-gioi' },
+  ]}
+>
+  <div class="max-w-[1200px] w-full mx-auto px-0 py-6">
+    <nav class="flex text-xs text-slate-400 font-semibold mb-6 gap-1.5 items-center px-4">
+      <a href="/" class="hover:text-amber-600 transition-colors">Trang chủ</a>
+      <span>/</span>
+      <span class="text-slate-600">Phân tích kỹ thuật</span>
+    </nav>
+
+    <h1 class="text-2xl md:text-3xl font-bold text-slate-800 tracking-tight px-4 mb-2">
+      Biểu đồ phân tích kỹ thuật vàng thế giới XAUUSD hôm nay
+    </h1>
+    <p class="text-sm text-slate-500 px-4 mb-6 max-w-3xl">
+      Biểu đồ nến realtime XAUUSD — Phân tích xu hướng giá vàng thế giới với
+      các chỉ báo kỹ thuật RSI, MACD, Bollinger Bands, Ichimoku. Hỗ trợ đa khung
+      thời gian từ 1 phút đến 1 tháng.
+    </p>
+
+    <div class="px-4">
+      <CandleChart
+        slug={site.slug}
+        broker="simplefx"
+        symbol="XAUUSD"
+        resolution="1H"
+        initialCandles={candles}
+        client:load
+      />
+    </div>
+  </div>
+</FindailyLayout>

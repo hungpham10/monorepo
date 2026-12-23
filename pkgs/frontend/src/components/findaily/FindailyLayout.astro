@@ -16,21 +16,52 @@ interface Props {
   description: string;
   canonicalUrl?: string;
   hideNavBorder?: boolean;
+  navItems?: { label: string; href: string }[];
+  faqSchema?: { name: string; text: string }[];
+  breadcrumbs?: { name: string; item: string }[];
 }
 
 const {
   site,
   title,
   description,
-  canonicalUrl = Astro.url.pathname,
+  canonicalUrl = Astro.originPathname ?? Astro.url.pathname,
   hideNavBorder = false,
+  navItems = findailyNav,
+  faqSchema = [],
+  breadcrumbs = [],
 } = Astro.props;
 const apiBase = tenantApiBase(site.slug);
 const year = new Date().getFullYear();
 const fullCanonicalUrl = canonicalUrl.startsWith('http')
   ? canonicalUrl
   : new URL(canonicalUrl, Astro.url.origin).href;
-const shouldShowNav = findailyNav.length > 1;
+const shouldShowNav = navItems.length > 1;
+const faqJsonLd =
+  faqSchema.length > 0
+    ? JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'FAQPage',
+        mainEntity: faqSchema.map((item) => ({
+          '@type': 'Question',
+          name: item.name,
+          acceptedAnswer: { '@type': 'Answer', text: item.text },
+        })),
+      })
+    : '';
+const breadcrumbJsonLd =
+  breadcrumbs.length > 0
+    ? JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'BreadcrumbList',
+        itemListElement: breadcrumbs.map((item, index) => ({
+          '@type': 'ListItem',
+          position: index + 1,
+          name: item.name,
+          item: new URL(item.item, Astro.url.origin).href,
+        })),
+      })
+    : '';
 ---
 
 <!DOCTYPE html>
@@ -58,6 +89,8 @@ const shouldShowNav = findailyNav.length > 1;
     <meta name="twitter:image" content="/logo.svg" />
 
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    {faqJsonLd && <script type="application/ld+json" set:html={faqJsonLd} />}
+    {breadcrumbJsonLd && <script type="application/ld+json" set:html={breadcrumbJsonLd} />}
     <slot name="head" />
   </head>
 
@@ -71,7 +104,7 @@ const shouldShowNav = findailyNav.length > 1;
         {shouldShowNav && (
           <div class="flex-grow overflow-x-auto no-scrollbar hidden sm:block">
             <ul class="flex items-center gap-6 md:gap-8 h-12 whitespace-nowrap justify-start">
-              {findailyNav.map((menu) => (
+              {navItems.map((menu) => (
                 <li>
                   <a
                     href={menu.href}
@@ -103,7 +136,7 @@ const shouldShowNav = findailyNav.length > 1;
         <div class="bg-gray-50/50 border-t border-gray-100 overflow-x-auto no-scrollbar sm:hidden">
           <div class="px-4">
             <ul class="flex items-center gap-6 h-10 whitespace-nowrap">
-              {findailyNav.map((menu) => (
+              {navItems.map((menu) => (
                 <li>
                   <a
                     href={menu.href}

@@ -1,15 +1,15 @@
 ---
-import '../../styles/global.css';
-import '../../styles/themes/petverse.css';
-import Header from '../../components/lazycat/Header.astro';
-import ThemeVars from '../../components/shared/ThemeVars.astro';
-import Footer from '../../components/lazycat/Footer.astro';
-import ProductDetail from '../../components/lazycat/ProductDetail.svelte';
-import DemoData from '../../components/lazycat/DemoData.astro';
-import { tenantApiBase } from '../../lib/api';
-import { serverSnapshot } from '../../lib/demoSnapshot.server';
-import { enrichSnapshot } from '../../lib/demoSnapshot';
-import type { SiteConfig } from '../../env.d.ts';
+import '../../../styles/global.css';
+import '../../../styles/themes/petverse.css';
+import Header from '../../../components/lazycat/Header.astro';
+import ThemeVars from '../../../components/shared/ThemeVars.astro';
+import Footer from '../../../components/lazycat/Footer.astro';
+import ProductDetail from '../../../components/lazycat/ProductDetail.svelte';
+import DemoData from '../../../components/lazycat/DemoData.astro';
+import { tenantApiBase } from '../../../lib/api';
+import { serverSnapshot } from '../../../lib/demoSnapshot.server';
+import { enrichSnapshot } from '../../../lib/demoSnapshot';
+import type { SiteConfig } from '../../../env.d.ts';
 
 // Site theo Host (middleware); slug quyết định tenant cho API.
 const site = Astro.locals.site as SiteConfig | null;

@@ -1,12 +1,12 @@
 ---
-import FindailyLayout from '../../components/findaily/FindailyLayout.astro';
-import StorePriceTable from '../../components/findaily/StorePriceTable.svelte';
+import FindailyLayout from '../../../components/findaily/FindailyLayout.astro';
+import StorePriceTable from '../../../components/findaily/StorePriceTable.svelte';
 import {
   fetchStoreDetail,
   fetchStorePrices,
   type StoreProduct,
-} from '../../lib/investing';
-import type { SiteConfig } from '../../env.d.ts';
+} from '../../../lib/investing';
+import type { SiteConfig } from '../../../env.d.ts';
 
 // Chi tiết một tiệm vàng (port từ finpathvn `gia-vang/[store]`): SSR theo
 // param store (không getStaticPaths như bản gốc static — route này phải
