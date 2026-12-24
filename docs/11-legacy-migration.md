@@ -47,6 +47,7 @@ The main reasons the old data cannot simply be used as-is:
 | Area | Legacy shape | Why current code needs the target | Migration behavior |
 |---|---|---|---|
 | `sys_tenant` | Often only `host`, `id`, inline JWT/OIDC columns; no `brand`/`theme`/`active`; no `UNIQUE(id)` | Every child table and the vault uses `tenant_id`; platform tenant must be `id=1`; one host = one id | Add `brand`, `theme JSONB`, `active`; backfill defaults; add `uq_sys_tenant_id`; **duplicate ids fail fast** |
+| `sys_host_slug` | Migration creates the table but may have no rows for existing tenants | Exporter requires exactly one slug per host; MVP slug is the first DNS label | Backfill missing rows from `sys_tenant.host` first label (`findaily.vn` → `findaily`), preserve existing slugs; fail on invalid/reserved labels |
 | `sys_oidc` | No reliable identity/unique key; possible NULL/duplicate ids; missing tenant FK | Exporter/admin look up `(tenant_id, name)`; secret columns reference `sys_token_map` | Add identity if missing, set sequence, dedupe `(tenant_id, name)` keep highest id, add unique + FK; NULL ids/orphans fail fast |
 | `sys_token_map` | Nullable `tenant_id` in some schemas | Vault AAD and unique `(tenant_id, service)` require a tenant | Backfill impossible by policy: **NULL tenant_id fails fast**; then `NOT NULL` + unique |
 | Secret columns (`jwt_secret`, `oidc_client_secret`, `session_secret`) | Could point to missing token ids | Foreign keys enforce integrity; `ON DELETE SET NULL` | Clear dangling refs, then add FKs → `sys_token_map(id)` |
@@ -72,6 +73,9 @@ or remove exact duplicates with a deterministic winner:
   - `hidden=false`, `freq='weekly'`, `priority=0.5`
   - `mode='s3'`, `parser=[]`, `backend=0`, `schema={"columns":[]}`
   - `name/title/language=''`, `stored=false`
+- Backfill missing `sys_host_slug` rows from `sys_tenant.host` using the first DNS
+  label (`findaily.vn` → `findaily`), preserving any existing slug. Fail if the
+  derived label is empty/invalid or reserved (`admin`, `api`, `img`, etc.).
 - Prefix `sys_filemap.src` with `/` when missing. This is a safe path repair:
   relative legacy paths are treated as root-relative; no redirect/S3 destination is
   changed.
@@ -191,7 +195,8 @@ production deployments. This was the previous rough edge; it is now handled by t
   dev tenant.
 - `sql/postgres/prod/50-init-tenant.sql` and `uat/...` are small env seeds
   (`opsense.example.com`, `uat.opsense.internal`) with placeholder tokens; they are
-  idempotent and run after the schema files.
+  idempotent, run after the schema files, and also add the matching `sys_host_slug`
+  row (`opsense` / `uat`).
 
 The dev marker is `sys_key_version.id=1` with
 `key_hash='dev-master-key-hash-placeholder'`. It is intentionally a dev fixture marker,
@@ -250,6 +255,17 @@ SELECT column_name, character_maximum_length
 FROM information_schema.columns
 WHERE table_name = 'sys_filemap' AND column_name IN ('src', 'dest');
 
+-- Every tenant has exactly one slug (backfilled from the host's first label)
+SELECT count(*) AS tenants_without_slug
+FROM sys_tenant t
+LEFT JOIN sys_host_slug s ON s.host = t.host
+WHERE s.host IS NULL;
+
+SELECT host, count(*) AS slug_rows
+FROM sys_host_slug
+GROUP BY host
+HAVING count(*) > 1;
+
 -- OHCL timestamps/partitions/triggers
 SELECT count(*) FROM ohcl_price_history;
 SELECT count(*) FROM pg_class c JOIN pg_inherits i ON i.inhrelid = c.oid
@@ -286,6 +302,9 @@ Recommended rollout:
 - Updated `scripts/release.sh` to skip top-level `50–53` when `APP_ENV != dev` while
   still running `49` and the `prod/`/`uat/` env seed.
 - Mirrored the dev-only `50` in `sql/postgres/dev/50-init-tenant.sql`.
+- `03` backfills missing `sys_host_slug` rows (Postgres DO block, MySQL procedure)
+  from the host's first DNS label, preserving custom slugs; prod/uat/dev env seeds
+  add slugs for tenants they create.
 
 ### Verification matrix
 
@@ -293,10 +312,10 @@ Recommended rollout:
 |---|---|
 | Exact production snapshot | Fails fast at `03` on duplicate `sys_tenant.id`. |
 | Duplicate-only fix (lighttrading id 3, findaily still id 1) | Passes `03–08`, then fails fast at `49` because platform `id=1` is occupied. |
-| Fully renumbered clone + release-style run (schema `00–08/49/54/99`, skip `50–53`, `prod/` seed) | Passes twice; platform tenant/roles/admin OIDC seeded; no dev token/marker/fixtures; production row count 537,606 and 24 OHCL partitions/triggers preserved. |
+| Fully renumbered clone + release-style run (schema `00–08/49/54/99`, skip `50–53`, `prod/` seed) | Passes twice; platform tenant/roles/admin OIDC seeded; no dev token/marker/fixtures; production row count 537,606 and 24 OHCL partitions/triggers preserved; missing host slugs backfilled (`findaily`, `lazycatpetshop`, `lighttrading`, `opsense`, `platform`). |
 | Fully renumbered clone + all top-level scripts twice | Passes twice; `50` detects production hosts and skips dev fixtures; `51–53` no-op; no dev data. |
-| Fresh Postgres dev DB + all top-level twice + `dev/` env twice | Passes; platform/petverse.local/petverse.vn/findaily.local seeded; OIDC/token links correct; marker present; 42 sample price rows (idempotent). |
-| MySQL fresh DB + env seeds twice; legacy `sys_filemap` fixture + `04`/`54` twice | Passes; `VARCHAR(2048)` width preserved; relative `src` normalized; duplicate keep-highest-id; constraints/indexes re-added. |
+| Fresh Postgres dev DB + all top-level twice + `dev/` env twice | Passes; platform/petverse.local/petverse.vn/findaily.local seeded; OIDC/token links correct; marker present; 42 sample price rows (idempotent); every tenant has exactly one slug. |
+| MySQL fresh DB + env seeds twice; legacy `sys_filemap` fixture + `04`/`54` twice | Passes; `VARCHAR(2048)` width preserved; relative `src` normalized; duplicate keep-highest-id; constraints/indexes re-added; `03` backfills missing host slugs and preserves a custom slug. |
 | Simulated naive `ohcl_price_history` rebuild | Preserves 537,606 rows/24 partitions and triggers; second `08` run idempotent. |
 
 These are the results from the local PostgreSQL 17 production-snapshot rehearsal and

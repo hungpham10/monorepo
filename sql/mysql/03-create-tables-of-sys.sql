@@ -85,6 +85,45 @@ CREATE TABLE IF NOT EXISTS `sys_host_slug` (
   CONSTRAINT `ck_sys_host_slug_slug` CHECK (`slug` REGEXP '^[a-z0-9-]+$')
 );
 
+-- Backfill missing host slugs (MVP slug = first DNS label), preserving existing
+-- slugs. Fail if a tenant has no slug and its first label is invalid/reserved.
+DROP PROCEDURE IF EXISTS lazycat_backfill_host_slug;
+DELIMITER //
+CREATE PROCEDURE lazycat_backfill_host_slug()
+BEGIN
+  DECLARE v_done INT DEFAULT 0;
+  DECLARE v_host VARCHAR(200);
+  DECLARE v_slug VARCHAR(63);
+  DECLARE cur CURSOR FOR
+    SELECT t.host
+    FROM sys_tenant t
+    WHERE NOT EXISTS (SELECT 1 FROM sys_host_slug s WHERE s.host = t.host)
+    ORDER BY t.host;
+  DECLARE CONTINUE HANDLER FOR NOT FOUND SET v_done = 1;
+
+  OPEN cur;
+  read_loop: LOOP
+    FETCH cur INTO v_host;
+    IF v_done = 1 THEN
+      LEAVE read_loop;
+    END IF;
+    SET v_slug = SUBSTRING_INDEX(LOWER(v_host), '.', 1);
+    IF v_slug REGEXP '^[a-z0-9]([a-z0-9-]*[a-z0-9])?$'
+       AND v_slug NOT IN ('admin', 'webhook', 'healthz', 'metrics', 's', 'img', 'api') THEN
+      INSERT INTO sys_host_slug (host, slug)
+      VALUES (v_host, v_slug)
+      ON DUPLICATE KEY UPDATE slug = VALUES(slug);
+    ELSE
+      SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Cannot derive a valid sys_host_slug.slug for a tenant host';
+    END IF;
+  END LOOP;
+  CLOSE cur;
+END//
+DELIMITER ;
+CALL lazycat_backfill_host_slug();
+DROP PROCEDURE lazycat_backfill_host_slug;
+
 CREATE TABLE IF NOT EXISTS `sys_oidc` (
   `id` BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
   `tenant_id` BIGINT NOT NULL,
