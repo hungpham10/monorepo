@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import {
   selectNationalProducts,
   buildGoldRows,
@@ -15,6 +15,18 @@ import {
 // ngày chạy: NOW là "hôm nay", NOW - DAY là "hôm qua".
 const NOW = 1798014963;
 const DAY = 86400;
+
+// `buildGoldRows`/`buildSummary` chia mốc ngày bằng `Date.now()`, nên phải
+// ghim cả đồng hồ hệ thống tại NOW — chỉ khai báo hằng số là chưa đủ, chạy
+// sang ngày khác thì "hôm qua" trôi.
+beforeAll(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW * 1000);
+});
+
+afterAll(() => {
+  vi.useRealTimers();
+});
 
 function store(
   id: number,
