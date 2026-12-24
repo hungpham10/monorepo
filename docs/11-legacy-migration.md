@@ -112,7 +112,7 @@ secrets, pages, or prices:
   findaily.vn), `49-init-platform-tenant.sql` fails fast with an explicit error instead
   of silently skipping platform seeding or rewriting an existing tenant's OIDC/role
   rows. Do not work around this by moving findaily's `tenant_id=1` rows without
-  re-encrypting tokens (AAD changes). Choose one: platform on a different id with
+  re-encrypting tokens (AAD changes). Since production uses the admin platform tenant, this is the remaining blocker if platform must be id1. Choose one: platform on a different id with
   backend/config support, a token re-encryption run, or an explicit product decision
   that production does not use the platform tenant.
 - **NULL `tenant_id`** in `sys_token_map`, `sys_sitemap`, `sys_filemap`,
