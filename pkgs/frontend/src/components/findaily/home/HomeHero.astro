@@ -1,10 +1,11 @@
 ---
 // Port từ thiết kế Figma (sources/findaily.json, frame 2:177 / 2:178): hero
 // trang chủ FinDaily — badge cập nhật, tiêu đề, mô tả, 2 nút hành động.
-// Không dùng Summary islands ở đây: hai thẻ tổng quan render trong SummaryCards.
+// Hai thẻ tổng quan (SummaryCards) render ở cột phải của hero, khớp frame 2:213.
 // Nút hành động ẩn theo cờ trong `sites/findaily/config.ts` để không trỏ vào
 // khối/route đang tắt tạm.
 import { findailyFeatures } from '../../../sites/findaily/config';
+import SummaryCards from './SummaryCards.svelte';
 
 interface Props {
   initialData: {
@@ -23,8 +24,7 @@ const stamp = `${hh}:${mm} - ${currentDate}`;
 
 <section class="pt-8 pb-10 from-slate-50 via-white">
   <div class="grid lg:grid-cols-[578px_1fr] gap-12 items-end">
-    <div class="flex flex-col lg:flex-row gap-10 lg:items-start">
-      <div>
+    <div>
         <!-- Update Badge -->
         <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-green-100 bg-green-100 text-green-800 text-xs font-medium mb-6">
           <span class="text-green-800 font-bold">✦</span>
@@ -67,6 +67,6 @@ const stamp = `${hh}:${mm} - ${currentDate}`;
           </div>
         )}
       </div>
-    </div>
+    <SummaryCards initialData={initialData} client:load />
   </div>
 </section>

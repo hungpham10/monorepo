@@ -51,7 +51,7 @@
 
 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
   <!-- Việt Nam Card -->
-  <div class="surface-card rounded-2xl p-5 relative overflow-hidden bg-white border border-gray-200">
+  <div class="surface-card rounded-2xl p-4 relative overflow-hidden bg-white border border-gray-200">
     <div class="flex items-center justify-between">
       <span class="text-[10px] uppercase tracking-[0.18em] text-blue-600 font-semibold flex items-center gap-1.5">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4">
@@ -65,12 +65,12 @@
       <span class={`text-xs font-semibold ${getColor(dataVn.diffSell)}`}>{dataVn.diffSell}</span>
     </div>
 
-    <div class="mt-3">
+    <div class="mt-2">
       <div class="font-serif text-xl leading-tight">Vàng miếng SJC</div>
-      <div class="text-[11px] uppercase tracking-wider text-gray-500 mt-1">Triệu đồng/chỉ</div>
+      <div class="text-xs uppercase tracking-wider text-gray-500 mt-1">Triệu đồng/chỉ</div>
     </div>
 
-    <div class="mt-5 grid grid-cols-2 gap-3">
+    <div class="mt-3 grid grid-cols-2 gap-3">
       <div>
         <div class="text-[10px] uppercase tracking-wider text-gray-500">Mua vào</div>
         <div class="font-mono text-xl mt-1 tabular-nums">{dataVn.buy}</div>
@@ -81,11 +81,11 @@
       </div>
     </div>
 
-    <div class="absolute -right-10 -bottom-10 w-32 h-32 rounded-full bg-blue-500/10 blur-2xl"></div>
+    <div class="absolute -right-8 -bottom-8 w-24 h-24 rounded-full bg-blue-500/10 blur-2xl"></div>
   </div>
 
   <!-- World Card -->
-  <div class="surface-card rounded-2xl p-5 relative overflow-hidden bg-white border border-gray-200">
+  <div class="surface-card rounded-2xl p-4 relative overflow-hidden bg-white border border-gray-200">
     <div class="flex items-center justify-between">
       <span class="text-[10px] uppercase tracking-[0.18em] text-amber-600 font-semibold flex items-center gap-1.5">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4">
@@ -99,12 +99,12 @@
       <span class={`text-xs font-semibold ${getColor(dataWorld.diff)}`}>{dataWorld.percent}</span>
     </div>
 
-    <div class="mt-3">
+    <div class="mt-2">
       <div class="font-serif text-xl leading-tight">Vàng thế giới</div>
-      <div class="text-[11px] uppercase tracking-wider text-gray-500 mt-1">USD/Ounce</div>
+      <div class="text-xs uppercase tracking-wider text-gray-500 mt-1">USD/Ounce</div>
     </div>
 
-    <div class="mt-5 grid grid-cols-2 gap-3">
+    <div class="mt-3 grid grid-cols-2 gap-3">
       <div>
         <div class="text-[10px] uppercase tracking-wider text-gray-500">Giá</div>
         <div class="font-mono text-xl mt-1 tabular-nums">{dataWorld.price}</div>
@@ -115,6 +115,6 @@
       </div>
     </div>
 
-    <div class="absolute -right-10 -bottom-10 w-32 h-32 rounded-full bg-amber-500/10 blur-2xl"></div>
+    <div class="absolute -right-8 -bottom-8 w-24 h-24 rounded-full bg-amber-500/10 blur-2xl"></div>
   </div>
 </div>

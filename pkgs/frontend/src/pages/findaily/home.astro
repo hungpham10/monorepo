@@ -1,7 +1,6 @@
 ---
 import FindailyLayout from '../../components/findaily/FindailyLayout.astro';
 import HomeHero from '../../components/findaily/home/HomeHero.astro';
-import SummaryCards from '../../components/findaily/home/SummaryCards.svelte';
 import GoldPriceTable from '../../components/findaily/home/GoldPriceTable.svelte';
 import RegionalPriceTable from '../../components/findaily/RegionalPriceTable.svelte';
 import ExchangeRate from '../../components/findaily/ExchangeRate.svelte';
@@ -101,8 +100,6 @@ const finalSummary: HomeSummary = {
   canonicalUrl="/"
 >
   <HomeHero initialData={finalSummary} />
-
-  <SummaryCards initialData={finalSummary} client:load />
 
   {findailyFeatures.goldPriceTable && (
     <GoldPriceTable
