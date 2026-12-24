@@ -118,10 +118,19 @@ function prepare() {
   if [ $use_pg -eq 1 ]; then
     local pg_args="-h $POSTGRES_HOST -p ${POSTGRES_PORT:-5432} -U $POSTGRES_USER -d $POSTGRES_DATABASE"
 
-    # Giai đoạn 1: schema (depth=1)
+    # Giai đoạn 1: schema (depth=1). Dev-only top-level seeds (50–53) are skipped
+    # for non-dev environments; 49 seeds the platform tenant for all environments.
     if [ -d "${SQL_BASE}/postgres" ]; then
       for script_path in $(ls -1 "${SQL_BASE}"/postgres/*.sql 2>/dev/null | sort); do
-        echo "[schema] Executing: $script_path"
+        case "$script_path" in
+          */50-init-tenant.sql|*/51-seed-catalog.sql|*/52-seed-findaily.sql|*/53-seed-findaily-sample.sql)
+            if [ "$ENV" != "dev" ]; then
+              echo "[skip dev seed] $script_path"
+              continue
+            fi
+            ;;
+        esac
+        echo "[sql] Executing: $script_path"
         if ! psql $pg_args -v ON_ERROR_STOP=1 -f "$script_path"; then
           echo "Error: Failed to execute $script_path" >&2
           unset PGPASSWORD

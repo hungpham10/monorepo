@@ -99,7 +99,7 @@ secrets, pages, or prices:
   snapshot has `findaily.vn` and `lighttrading.pp.ua` both at `id=1`; `03` fails with
   `sys_tenant.id has 1 duplicate value(s)`.
 - **Platform tenant id conflict.** Current code/auth expects platform tenant `id=1`,
-  host `platform.internal`. If `id=1` is occupied by a real tenant, `50-init-tenant.sql`
+  host `platform.internal`. If `id=1` is occupied by a real tenant, `49-init-platform-tenant.sql`
   fails fast with an explicit error instead of silently skipping platform seeding or
   rewriting an existing tenant's OIDC/role rows.
 - **NULL `tenant_id`** in `sys_token_map`, `sys_sitemap`, `sys_filemap`,
@@ -131,11 +131,16 @@ Postgres release flow (`scripts/release.sh`):
    `03-create-tables-of-sys.sql`, `04-create-sys-sitemap-filemap.sql`,
    `05-create-sys-api-table-database-article.sql`, `06-create-search-storage.sql`,
    `07-create-ui.sql`, `08-create-ohcl-tables.sql`,
-   `54-extend-sys-filemap.sql`, `99-create-indexes.sql`.
+   `49-init-platform-tenant.sql`, `54-extend-sys-filemap.sql`,
+   `99-create-indexes.sql`.
 2. Environment-specific files in `sql/postgres/${APP_ENV}/` (e.g. `prod/50-init-tenant.sql`).
 
-`50-init-tenant.sql` through `53-seed-findaily-sample.sql` are top-level dev/bootstrap
-seeds. `03` must run before `08` because `08` creates `ohcl_pine_builtin` with an FK to
+`49-init-platform-tenant.sql` seeds the platform tenant/id 1, slug, RBAC roles/maps,
+and admin OIDC for **all** environments. `50-init-tenant.sql` through
+`53-seed-findaily-sample.sql` are **dev-only** bootstrap seeds.
+`scripts/release.sh` skips `50–53` when `APP_ENV != dev` and runs `49` for every
+environment; `50` also has a production-host guard for manual top-level runs.
+`03` must run before `08` because `08` creates `ohcl_pine_builtin` with an FK to
 `sys_tenant(id)`; `sys_tenant.id` must therefore already be unique by then.
 
 MySQL has no top-level `50–53` seeds; it runs its schema files (`03`–`08`, `54`) and then
@@ -154,22 +159,29 @@ as a whole is not one transaction. Take a backup/snapshot before applying to pro
 
 ### Production deployment note
 
-`scripts/release.sh` currently executes the top-level `50–53` files for every environment.
-`51–53` are gated by a dev-only marker written by `50` when the dev petverse tenant is
-seeded, so they normally no-op on a production database whose ids are occupied by real
-tenants. `50` still seeds platform/dev tenants only for expected free ids and fails fast
-if platform `id=1` is taken. For a clean production database with free ids 2/3, top-level
-dev seeds can therefore still run; for production deployments prefer schema + the `prod/`
-env seed, or move the dev-only seeds into `sql/postgres/dev/` in a follow-up. This is a
-known deployment rough edge, not a reason to skip the schema migration.
+`scripts/release.sh` now runs `49-init-platform-tenant.sql` for every environment and
+skips the top-level `50–53` dev seeds when `APP_ENV != dev`; the `prod/`/`uat/` env seed
+runs afterward. `50` is dev-only and also skips when the database contains the known
+production hosts (`findaily.vn`, `lighttrading.pp.ua`, `lazycatpetshop.pp.ua`), so a
+manual top-level run will not inject dev tenants/sample prices into an existing
+production database. `49` still fails fast if platform `id=1` is occupied by a real
+tenant. For a completely empty database run manually (not via `release.sh`), `50` can
+seed dev tenants if ids 2/3 are free; use `release.sh`/the `prod/` env seed for clean
+production deployments. This was the previous rough edge; it is now handled by the
+49/50 split plus the release.sh skip/guard.
 
 ## 5. Seeds and environments
 
-- `50-init-tenant.sql`: creates the platform tenant/id 1, RBAC roles/maps, platform
-  OIDC, dev `petverse.local` (id 2) and `petverse.vn` (id 3) when those ids/hosts are
-  free, and dev tokens. It syncs sequences, uses natural keys for OIDC/token links so
-  it never points an OIDC at another tenant's token, and fails fast if platform `id=1`
-  is occupied. It does not insert the dev marker when the dev tenant is not seeded.
+- `49-init-platform-tenant.sql`: creates the platform tenant/id 1, slug, RBAC
+  roles/maps, and admin OIDC for all environments. It does not insert the dev marker
+  or dev tokens; production should replace the placeholder admin OIDC with the real
+  IdP via the admin API/env.
+- `50-init-tenant.sql`: **dev-only** seed for `petverse.local` (id 2) and
+  `petverse.vn` (id 3), dev site/filemap/OIDC, dev tokens, and the dev marker. It
+  skips everything when production hosts are present or the dev ids are occupied, and
+  does not seed the platform tenant (use `49`). It syncs sequences, uses natural keys
+  for OIDC/token links so it never points an OIDC at another tenant's token, and does
+  not insert the dev marker when the dev tenant is not seeded.
 - `51-seed-catalog.sql`: dev catalog for tenant 2 (`petverse.local`); skips if tenant 2
   already has an active catalog version.
 - `52-seed-findaily.sql`: dev `findaily.local` id 4, sitemap/API/UI seed for investing.
@@ -265,18 +277,30 @@ Recommended rollout:
 6. Keep the backup until the new schema/app has been stable. DDL is not fully
    reversible file-by-file; restore from backup for a true rollback.
 
-Known production-snapshot results from rehearsals:
+### Implementation status
 
-- Exact snapshot: fails fast at `03` on duplicate `sys_tenant.id`.
-- Duplicate-only fix: passes `03–08`/`54`/`99`, then fails fast at `50` because platform
-  `id=1` is occupied by a real tenant.
-- Fully renumbered clone (platform id free, app rows moved): all schema files and
-  `prod/` seeds pass twice; platform tenant/roles/OIDC/token are seeded; production row
-  counts/partitions/triggers are preserved; no dev fixtures are injected.
-- MySQL fresh and legacy filemap fixtures pass twice, including `VARCHAR(2048)` width
-  preservation and duplicate keep-highest-id behavior.
-- A simulated naive `ohcl_price_history` rebuild preserves 537,606 rows/24 partitions
-  and triggers, and is idempotent.
+- Added `sql/postgres/49-init-platform-tenant.sql` (platform tenant/roles/slug/admin
+  OIDC; all environments).
+- Split `50-init-tenant.sql` into a dev-only seed (dev site, dev tokens, dev marker)
+  with a production-host guard; removed platform seeding from `50`.
+- Updated `scripts/release.sh` to skip top-level `50–53` when `APP_ENV != dev` while
+  still running `49` and the `prod/`/`uat/` env seed.
+- Mirrored the dev-only `50` in `sql/postgres/dev/50-init-tenant.sql`.
+
+### Verification matrix
+
+| Scenario | Result |
+|---|---|
+| Exact production snapshot | Fails fast at `03` on duplicate `sys_tenant.id`. |
+| Duplicate-only fix (lighttrading id 3, findaily still id 1) | Passes `03–08`, then fails fast at `49` because platform `id=1` is occupied. |
+| Fully renumbered clone + release-style run (schema `00–08/49/54/99`, skip `50–53`, `prod/` seed) | Passes twice; platform tenant/roles/admin OIDC seeded; no dev token/marker/fixtures; production row count 537,606 and 24 OHCL partitions/triggers preserved. |
+| Fully renumbered clone + all top-level scripts twice | Passes twice; `50` detects production hosts and skips dev fixtures; `51–53` no-op; no dev data. |
+| Fresh Postgres dev DB + all top-level twice + `dev/` env twice | Passes; platform/petverse.local/petverse.vn/findaily.local seeded; OIDC/token links correct; marker present; 42 sample price rows (idempotent). |
+| MySQL fresh DB + env seeds twice; legacy `sys_filemap` fixture + `04`/`54` twice | Passes; `VARCHAR(2048)` width preserved; relative `src` normalized; duplicate keep-highest-id; constraints/indexes re-added. |
+| Simulated naive `ohcl_price_history` rebuild | Preserves 537,606 rows/24 partitions and triggers; second `08` run idempotent. |
+
+These are the results from the local PostgreSQL 17 production-snapshot rehearsal and
+MySQL fixtures; they are not a substitute for a production backup/rollout check.
 
 ## 8. Out of scope
 
@@ -292,5 +316,7 @@ Known production-snapshot results from rehearsals:
 - `docs/05-database.md` — target schema, invariants, migration checklist.
 - `docs/06-tenant-bundle.md` — what the exporter reads from these tables.
 - `docs/09-search-architecture.md` — catalog/search tables created by `06`.
-- `scripts/release.sh` — top-level schema + env seed execution.
-- `sql/postgres/*.sql`, `sql/mysql/*.sql` — the actual idempotent scripts.
+- `scripts/release.sh` — top-level schema + 49 platform seed + env seed execution;
+  skips 50–53 for non-dev environments.
+- `sql/postgres/*.sql`, `sql/mysql/*.sql` — the actual idempotent scripts
+  (`49-init-platform-tenant.sql`, `50-init-tenant.sql`, `54-extend-sys-filemap.sql`).
