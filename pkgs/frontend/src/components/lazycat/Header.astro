@@ -13,6 +13,10 @@ const { site = null } = Astro.props;
 // đã khai báo trong bundle để nginx resolve đúng tenant.
 const ssrHost = Astro.request.headers.host ?? site?.hosts?.[0] ?? 'localhost';
 
+// Petverse dùng logo vector chính thức (sources/Logo petverse-Outline.svg,
+// 54×62) thay cho badge text tạm. Các tenant khác giữ fallback text.
+const isPetverse = site?.slug === 'petverse';
+
 // Logo 2 dòng suy từ brand trong bundle ("Lazy Cat Petverse" → "LAZY CAT" /
 // "Petverse"); thiếu brand → giữ fallback Figma.
 const brandWords = (site?.brand ?? '').trim().split(/\s+/).filter(Boolean);
@@ -57,12 +61,23 @@ try {
 
 <header class="lc-header">
   <div class="flex items-center justify-between w-full px-4">
-    <!-- Logo theo Figma: 54×62, text suy từ site.brand (bundle) -->
+    <!-- Logo: petverse dùng SVG vector chính thức 54×62; tenant khác fallback text -->
     <a href="/" class="lc-logo mx-auto" aria-label={site?.brand ?? 'Lazy Cat Petverse'}>
-      <div class="lc-logo-badge">
-        <span class="lc-logo-text-lazy">{logoLine1}</span>
-        <span class="lc-logo-text-petverse">{logoLine2}</span>
-      </div>
+      {isPetverse ? (
+        <img
+          src="/logo-petverse-outline.svg"
+          alt="Lazy Cat Petverse"
+          width="54"
+          height="62"
+          class="block h-[62px] w-[54px]"
+          decoding="async"
+        />
+      ) : (
+        <div class="lc-logo-badge">
+          <span class="lc-logo-text-lazy">{logoLine1}</span>
+          <span class="lc-logo-text-petverse">{logoLine2}</span>
+        </div>
+      )}
     </a>
     <!-- Icon align-right ở bên phải -->
     <button class="lc-header-icon">
