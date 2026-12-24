@@ -5,11 +5,15 @@
  * findaily không bị lẫn theme petverse.
  */
 
-/** Bật/tắt tạm từng khối của tenant. `false` = ẩn khỏi menu, bỏ khối trên
- *  trang chủ và route trả 404 — bật lại bằng cách đổi thành `true`. */
+/**
+ * Bật/tắt từng khối của tenant. `false` = ẩn khỏi menu, bỏ khối trên trang
+ * chủ và route trả 404. Home hiện bật bảng giá quốc gia + tỷ giá
+ * Vietcombank (khối design 2:298 / 2:499); các trang chi tiết đang tắt để
+ * chưa mở route.
+ */
 export const findailyFeatures = {
-  goldPriceTable: false,
-  exchangeRate: false,
+  goldPriceTable: true,
+  exchangeRate: true,
   technicalAnalysis: false,
   bankRates: false,
   storeDirectory: false,

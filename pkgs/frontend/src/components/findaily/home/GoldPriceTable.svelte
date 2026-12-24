@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import GoldPriceCell from './GoldPriceCell.svelte';
-  import GoldSparkline from './GoldSparkline.astro';
+  import GoldSparkline from './GoldSparkline.svelte';
   import { clientInvestingV2Fetch } from '../../../lib/investing';
   import { type HomeGoldRow } from '../../../lib/findaily-home';
 

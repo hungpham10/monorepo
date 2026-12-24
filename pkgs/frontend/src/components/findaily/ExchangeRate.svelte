@@ -25,6 +25,34 @@
     sell: number;
   }
 
+  // Dữ liệu demo cho dev/offline khi `sys_api_map` chưa trả về (findaily.local).
+  // Production có api_map thì dùng dữ liệu thật; nhánh này không chạy.
+  const DEMO_RATES: Array<{ code: string; name: string; cash: number; sell: number }> = [
+    { code: 'USD', name: 'Đô la Mỹ', cash: 26090, sell: 26440 },
+    { code: 'EUR', name: 'Euro', cash: 29404.57, sell: 30954.73 },
+    { code: 'GBP', name: 'Bảng Anh', cash: 33889.27, sell: 35327.8 },
+    { code: 'JPY', name: 'Yên Nhật', cash: 157.77, sell: 167.79 },
+    { code: 'AUD', name: 'Đô la Úc', cash: 17990.12, sell: 18753.77 },
+    { code: 'SGD', name: 'Đô la Singapore', cash: 19879.58, sell: 20764.93 },
+    { code: 'CNY', name: 'Nhân dân tệ', cash: 3620, sell: 3720 },
+  ];
+
+  function demoHistory(baseCash: number, baseSell: number): HistoryPoint[] {
+    const now = Date.now();
+    const points: HistoryPoint[] = [];
+    for (let i = 29; i >= 0; i -= 1) {
+      const d = new Date(now);
+      d.setDate(d.getDate() - i);
+      const wave = Math.sin(i / 3.5) * 0.004 + Math.sin(i / 7.1) * 0.002;
+      points.push({
+        date: `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`,
+        cash: Math.round(baseCash * (1 + wave)),
+        sell: Math.round(baseSell * (1 + wave)),
+      });
+    }
+    return points;
+  }
+
   let exchangeData: ExchangeItem[] = [];
   let currentDate = '';
   let isLoading = true;
@@ -125,6 +153,28 @@
       const cashVal = parseFloat(String(item.cash));
       return !Number.isNaN(cashVal) && cashVal !== 0;
     });
+
+    if (
+      validRates.length === 0 &&
+      typeof window !== 'undefined' &&
+      ['localhost', '127.0.0.1', 'findaily.local'].includes(window.location.hostname)
+    ) {
+      // Dev/offline: api_map chưa trả dữ liệu → hiển thị bảng demo để UI còn
+      // đối chiếu được. Production có api_map sẽ dùng dữ liệu thật.
+      exchangeData = DEMO_RATES.map((r) => ({
+        code: r.code,
+        name: r.name,
+        cash: formatMoney(r.cash),
+        sell: formatMoney(r.sell),
+      }));
+      historyCache = {};
+      for (const r of DEMO_RATES) historyCache[r.code] = demoHistory(r.cash, r.sell);
+      currentDate = currentDateTime();
+      updatePagedData();
+      focusedCurrency = exchangeData[0] ?? null;
+      if (focusedCurrency) generateTrendPoints(focusedCurrency.code);
+      return;
+    }
 
     exchangeData = validRates.map((item) => {
       const code = String(item.currencyCode ?? '');

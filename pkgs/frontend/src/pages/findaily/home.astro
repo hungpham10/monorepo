@@ -29,8 +29,8 @@ import type { SiteConfig } from '../../env.d.ts';
 // thiết kế Figma (sources/findaily.json, frame 2:110): hero + 2 thẻ tổng
 // quan, bảng giá quốc gia (HÔM NAY / HÔM QUA / XU HƯỚNG), bảng theo vùng
 // miền, tỷ giá Vietcombank, nút Góp ý. Không có FAQ / "Nguồn dữ liệu".
-// Khối bảng giá quốc gia và tỷ giá chỉ render khi bật cờ tương ứng trong
-// `sites/findaily/config.ts` (đang tắt tạm).
+// Khối bảng giá quốc gia và tỷ giá đang bật theo cờ trong
+// `sites/findaily/config.ts`; các trang chi tiết thì đang tắt tạm.
 const site = Astro.locals.site as SiteConfig | null;
 if (!site || site.slug !== 'findaily') {
   return new Response('Not found', { status: 404 });
@@ -117,6 +117,7 @@ const finalSummary: HomeSummary = {
   <RegionalPriceTable
     slug={site.slug}
     regions={[...regions.keys()].sort((a, b) => a.localeCompare(b, 'vi'))}
+    initialStores={stores}
     client:visible
   />
 

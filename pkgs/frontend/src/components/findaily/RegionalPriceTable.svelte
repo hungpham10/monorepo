@@ -16,14 +16,17 @@
   // thì tên sản phẩm render dạng text, không phải link 404.
   export let slug = 'findaily';
   export let regions: string[] = [];
+  // SSR truyền từ home (stores đã fetch qua GraphQL goldStores) để bảng có
+  // dữ liệu ngay lần đầu render, không chờ client fetch/skeleton.
+  export let initialStores: Store[] = [];
 
   const linkStorePages = findailyFeatures.storeDirectory;
 
   let selectedRegion = regions.includes('Hồ Chí Minh')
     ? 'Hồ Chí Minh'
     : regions.find((r) => r.toLowerCase().includes('hồ chí minh')) ?? regions[0] ?? '';
-  let stores: Store[] = [];
-  let loading = true;
+  let stores: Store[] = initialStores;
+  let loading = initialStores.length === 0;
 
   let currentPage = 1;
   const pageSize = 5;
@@ -131,7 +134,9 @@
   }
 
   onMount(() => {
-    fetchStores();
+    // SSR đã có stores (từ home) → render ngay; chỉ fetch lại khi component
+    // được dùng standalone không truyền initialStores.
+    if (initialStores.length === 0) fetchStores();
   });
 </script>
 

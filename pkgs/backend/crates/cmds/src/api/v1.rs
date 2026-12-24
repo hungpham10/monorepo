@@ -490,6 +490,7 @@ pub fn module_v1(
                 "goldStores",
                 "goldStore",
                 "bankRates",
+                "goldPriceHistory",
                 "candles",
                 "exchangeRate",
             ]
