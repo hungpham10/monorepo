@@ -182,11 +182,14 @@ This production has decided **not to use a platform tenant** because domain sepa
 does not apply. `release.sh` therefore skips `49-init-platform-tenant.sql` for
 `APP_ENV=prod` unless `PLATFORM_TENANT_ENABLED=1`. The old UAT `lighttrading.pp.ua`
 is removed by `02-remove-old-uat-tenant.sql`; `findaily.vn` remains id 1 and all
-`tenant_id=1` data stays with it. Run the schema files `03–08`/`54`/`99`;
-`50–53` are skipped for non-dev. The old `prod/` placeholder tenant seed
-(`opsense.example.com` id 3) was deleted so production cannot create a phantom
-tenant. If a multi-tenant/platform tenant is required later, enable
-`PLATFORM_TENANT_ENABLED=1` and resolve the id1/platform/token question first.
+`tenant_id=1` data stays with it. Run `00`, `02` (no-op if the old UAT tenant is
+already gone), `03–08`, `54`, `99` in order; `49` and `50–53` are skipped for
+non-dev/prod. The old `prod/` placeholder tenant seed (`opsense.example.com` id 3) was
+deleted so production cannot create a phantom tenant. `prod/51-seed-admin-rbac.sql`
+then seeds the admin role/maps for `findaily.vn` id 1 (no platform tenant row); it
+does not insert the admin OIDC. If a multi-tenant/platform
+tenant is required later, enable `PLATFORM_TENANT_ENABLED=1` and resolve the
+id1/platform/token question first.
 
 ## 5. Seeds and environments
 
@@ -194,7 +197,13 @@ tenant. If a multi-tenant/platform tenant is required later, enable
   roles/maps, and admin OIDC for multi-tenant/dev environments. It does not insert the
   dev marker or dev tokens; production should replace the placeholder admin OIDC with
   the real IdP via the admin API/env. `release.sh` skips this file on `APP_ENV=prod`
-  by default for this no-platform-tenant deployment.
+  by default for this no-platform-tenant deployment; `prod/51-seed-admin-rbac.sql`
+  supplies the RBAC roles/maps for id 1 in that case.
+- `sql/postgres/prod/51-seed-admin-rbac.sql`: production-only RBAC seed. It inserts
+  the `admin` and `*` roles plus the `roles` claim maps for tenant id 1
+  (`findaily.vn`) that `49` would create, without inserting a platform tenant row.
+  It is idempotent, does not insert an OIDC (configure the real IdP separately), and
+  refuses to run if id 1 is neither `findaily.vn` nor `platform.internal`.
 - `50-init-tenant.sql`: **dev-only** seed for `petverse.local` (id 2) and
   `petverse.vn` (id 3), dev site/filemap/OIDC, dev tokens, and the dev marker. It
   skips everything when production hosts are present or the dev ids are occupied, and
@@ -319,6 +328,9 @@ Recommended rollout:
   the env-specific seed.
 - Deleted the placeholder `prod/` tenant seeds (`opsense.example.com`, id 3) from
   Postgres and MySQL so production cannot create a phantom tenant or fake token.
+- Added `sql/postgres/prod/51-seed-admin-rbac.sql`: seeds the admin RBAC roles/maps
+  for `findaily.vn` id 1 when `49` is skipped on prod, without creating a platform
+  tenant or admin OIDC.
 - Mirrored the dev-only `50` in `sql/postgres/dev/50-init-tenant.sql`.
 - Added `02-remove-old-uat-tenant.sql`: deletes the old UAT `lighttrading.pp.ua`
   tenant row, keeps findaily at id 1, and leaves every `tenant_id=1` row/token
@@ -329,9 +341,11 @@ Recommended rollout:
 - `08` reconciles duplicate `ohcl_product_anchors` rows on `(store, symbol)` by
   keeping the highest id/scope and adding the unique constraint; the production
   snapshot had one tied duplicate (id 93/scope 2 vs 93/scope 4), so one row is
-  removed deterministically. It also ensures the current and next 12 monthly
-  partitions exist, so the Dec 2026 snapshot gains 12 empty 2027 partitions while
-  all 12 existing 2026 partitions keep their bounds and row counts.
+  removed deterministically. It also renames any legacy `ohcl_bank_interest_rate`
+  to `ohcl_bank_interest_rate_legacy` (the snapshot copy was empty) and creates the
+  new table, and ensures the current and next 12 monthly partitions exist, so the
+  Dec 2026 snapshot gains 12 empty 2027 partitions while all 12 existing 2026
+  partitions keep their bounds and row counts.
 
 ### Verification matrix
 
@@ -340,15 +354,17 @@ Recommended rollout:
 | Exact production snapshot | Fails fast at `03` on duplicate `sys_tenant.id`. |
 | Exact snapshot + `02-remove-old-uat-tenant.sql` | `02` removes `lighttrading.pp.ua`, keeps findaily id 1 and all `tenant_id=1` rows/tokens unchanged; `03–08`/`54`/`99` pass twice; `release.sh` skips `49`/`50–53` and the old `prod/` tenant seed on `APP_ENV=prod`; tenants are exactly `1:findaily.vn` and `2:lazycatpetshop.pp.ua`; no platform/opsense/dev rows; 537,606 OHCL rows preserved and all 12 existing 2026 partitions/bounds intact (`08` adds 12 empty forward 2027 partitions, 24 total) with triggers; missing host slugs backfilled. |
 | Legacy `ohcl_product_anchors` duplicate | One `(store=22, symbol=2)` duplicate has ids tied at 93 (scope 2 older, scope 4 newer); `08` deterministically keeps the higher id/scope (scope 4) and removes the scope 2 row (38 -> 37), then adds `unique_store_symbol_anchor`. |
+| Live production (pre-schema backup + two passes + RBAC seed) | `02` no-op; `00`/`03–08`/`54`/`99` pass twice; `prod/51-seed-admin-rbac.sql` seeds 2 roles/admin maps for tenant 1. Tenants are exactly `1:findaily.vn`, `2:lazycatpetshop.pp.ua`; 538,154 OHCL rows (548 more than the snapshot) with per-2026 partition counts identical to the pre-schema backup; 24 partitions/49 triggers; anchors 37 with 0 duplicate groups; `ohcl_bank_interest_rate` renamed to `_legacy` (0 rows) and the new table empty; no platform/opsense/lighttrading/dev rows; `uq_sys_tenant_id` and 11 FKs present. |
 | Duplicate-only manual fix (lighttrading id 3, findaily still id 1, no `02`) | Passes `03–08`, then fails fast at `49` because platform `id=1` is occupied. |
-| Fully renumbered clone + release-style run (schema `00–08/49/54/99`, skip `50–53`) | Passes twice; platform tenant/roles/admin OIDC seeded; no dev token/marker/fixtures; production row count 537,606 and 24 OHCL partitions/triggers preserved; missing host slugs backfilled (`findaily`, `lazycatpetshop`, `lighttrading`, `platform`). |
+| Fully renumbered clone + release-style run (schema `00–08/49/54/99`, skip `50–53`) | Passes twice; platform tenant/roles/admin OIDC seeded; no dev token/marker/fixtures; 537,606 rows preserved; 12 existing 2026 partitions intact plus 12 empty forward 2027 partitions (24 total) with 49 triggers; missing host slugs backfilled (`findaily`, `lazycatpetshop`, `lighttrading`, `platform`). |
 | Fully renumbered clone + all top-level scripts twice | Passes twice; `50` detects production hosts and skips dev fixtures; `51–53` no-op; no dev data. |
 | Fresh Postgres dev DB + all top-level twice + `dev/` env twice | Passes; platform/petverse.local/petverse.vn/findaily.local seeded; OIDC/token links correct; marker present; 42 sample price rows (idempotent); every tenant has exactly one slug. |
 | MySQL fresh DB + env seeds twice; legacy `sys_filemap` fixture + `04`/`54` twice | Passes; `VARCHAR(2048)` width preserved; relative `src` normalized; duplicate keep-highest-id; constraints/indexes re-added; `03` backfills missing host slugs and preserves a custom slug. |
 | Simulated naive `ohcl_price_history` rebuild | Preserves 537,606 rows/24 partitions and triggers; second `08` run idempotent. |
 
-These are the results from the local PostgreSQL 17 production-snapshot rehearsal and
-MySQL fixtures; they are not a substitute for a production backup/rollout check.
+These are the results from the local PostgreSQL 17 production-snapshot rehearsal,
+MySQL fixtures, and the live production rollout recorded above; they are not a
+substitute for a future backup/rollout check.
 
 ## 8. Out of scope
 
