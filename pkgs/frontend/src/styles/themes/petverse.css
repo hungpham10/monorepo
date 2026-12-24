@@ -60,7 +60,7 @@ body {
 }
 
 .lc-logo {
-  @apply flex items-center gap-2 min-h-[44px] mx-auto;
+  @apply flex items-center gap-2 min-h-[44px];
 }
 
 .lc-logo-badge {

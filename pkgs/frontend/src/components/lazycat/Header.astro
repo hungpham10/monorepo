@@ -14,7 +14,9 @@ const { site = null } = Astro.props;
 const ssrHost = Astro.request.headers.host ?? site?.hosts?.[0] ?? 'localhost';
 
 // Petverse dùng logo vector chính thức (sources/Logo petverse-Outline.svg,
-// 54×62) thay cho badge text tạm. Các tenant khác giữ fallback text.
+// 54×62) quản lý trong S3 (petverse/catalog/logo-petverse-outline.svg) và
+// phục vụ qua edge filemap /img/products/; không nhúng asset trong frontend.
+// Các tenant khác giữ fallback text.
 const isPetverse = site?.slug === 'petverse';
 
 // Logo 2 dòng suy từ brand trong bundle ("Lazy Cat Petverse" → "LAZY CAT" /
@@ -60,12 +62,13 @@ try {
 ---
 
 <header class="lc-header">
-  <div class="flex items-center justify-between w-full px-4">
+  <div class="grid grid-cols-[1fr_auto_1fr] items-center w-full px-4">
+    <span aria-hidden="true"></span>
     <!-- Logo: petverse dùng SVG vector chính thức 54×62; tenant khác fallback text -->
-    <a href="/" class="lc-logo mx-auto" aria-label={site?.brand ?? 'Lazy Cat Petverse'}>
+    <a href="/" class="lc-logo justify-self-center" aria-label={site?.brand ?? 'Lazy Cat Petverse'}>
       {isPetverse ? (
         <img
-          src="/logo-petverse-outline.svg"
+          src="/img/products/logo-petverse-outline.svg"
           alt="Lazy Cat Petverse"
           width="54"
           height="62"
@@ -80,7 +83,7 @@ try {
       )}
     </a>
     <!-- Icon align-right ở bên phải -->
-    <button class="lc-header-icon">
+    <button class="lc-header-icon justify-self-end">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
         <path d="M3 12h18M3 12l4-4M3 12l4 4" stroke="#111827" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
