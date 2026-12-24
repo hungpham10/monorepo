@@ -19,7 +19,7 @@ services:
     # Image release mới nhất từ GHCR (GitHub Actions release.yml).
     # Nếu login GHCR cần thiết: echo <PAT> | docker login ghcr.io -u <user> --password-stdin
     # Build local: đổi thành image: lazycat-monoserver:local + pull_policy: never
-    image: ghcr.io/hungpham10/monorepo:1.0.9
+    image: ghcr.io/hungpham10/monorepo:sha-f9284fb
     pull_policy: always
     ports:
       - "80:80"
@@ -38,15 +38,20 @@ services:
       DATABASE_URL: postgres://postgres:postgres@db:5432/lazycat
       # Giá trị dev; không dùng cho production (secret thật ở docs/06 §6)
       INTERNAL_EDGE_TOKEN: "dev-internal-edge-token"
-      # Object storage (MinIO nội bộ của compose) cho `/img/` + admin upload ảnh.
+      # Object storage (RustFS nội bộ, theo ../opsense-rs) cho `/img/` + admin upload ảnh.
       S3_BUCKET: lazycat-images
       S3_REGION: us-east-1
-      S3_ENDPOINT: http://minio:9000
-      S3_ACCESS_KEY_ID: minioadmin
-      S3_SECRET_KEY: minioadmin
+      S3_ENDPOINT: http://rustfs:9000
+      S3_ACCESS_KEY_ID: opsense
+      S3_SECRET_KEY: opsense123
       S3_FORCE_PATH_STYLE: "1"
     depends_on:
-      - minio
+      rustfs:
+        condition: service_healthy
+      rustfs-bucket:
+        condition: service_healthy
+      db:
+        condition: service_healthy
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:80/healthz"]
@@ -55,40 +60,58 @@ services:
       retries: 5
       start_period: 20s
 
-  # ---------- MinIO: S3-compatible object storage cho ảnh (/img/) ----------
-  # Dev only. Bucket `lazycat-images` được seed từ pkgs/frontend/public/images
+  # ---------- RustFS: S3-compatible object storage (theo ../opsense-rs) ----------
+  # MinIO (`quay.io/minio/*`, `minio/mc`) bị chặn pull trong môi trường này;
+  # RustFS là S3-compatible (path-style), image Docker Hub public, hỗ trợ /health.
+  # Bucket `lazycat-images` được tạo và seed từ pkgs/frontend/public/images
   # dưới prefix `petverse/catalog/` (khớp seed sys_filemap `/products/`).
-  minio:
-    image: minio/minio:RELEASE.2024-12-18T13-15-44Z
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+  rustfs:
+    image: rustfs/rustfs:latest
     ports:
       - "9000:9000"
       - "9001:9001"
+    environment:
+      RUSTFS_ACCESS_KEY: opsense
+      RUSTFS_SECRET_KEY: opsense123
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_OBS_LOGGER_LEVEL: error
     volumes:
-      - minio-data:/data
+      - rustfs-data:/data
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/health || exit 1"]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 20
+      start_period: 5s
     restart: unless-stopped
 
-  minio-init:
-    image: minio/mc:RELEASE.2024-11-21T17-21-54Z
+  # Tạo bucket `lazycat-images` + upload seed ảnh bằng aws-cli (thay minio/mc,
+  # vì image mc cũng bị chặn pull). Giữ container alive để healthcheck.
+  rustfs-bucket:
+    image: amazon/aws-cli:latest
     depends_on:
-      minio:
+      rustfs:
         condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: opsense
+      AWS_SECRET_ACCESS_KEY: opsense123
+      AWS_DEFAULT_REGION: us-east-1
     entrypoint: >
-      /bin/sh -c "
-      mc alias set local http://minio:9000 minioadmin minioadmin &&
-      mc mb --ignore-existing local/lazycat-images &&
-      mc mirror --overwrite /seed local/lazycat-images/petverse/catalog
-      "
+      sh -c "aws --endpoint-url http://rustfs:9000 s3 mb s3://lazycat-images 2>/dev/null || true;
+      aws --endpoint-url http://rustfs:9000 s3 cp --recursive /seed s3://lazycat-images/petverse/catalog;
+      touch /tmp/bucket-ready &&
+      echo 'Bucket ready, keeping container alive...' &&
+      sleep infinity"
     volumes:
       - ./pkgs/frontend/public/images:/seed:ro
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /tmp/bucket-ready"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 2s
     restart: "no"
 
   # ---------- Postgres: nguồn sự thật cho tenants.toml/bundle.json ----------
@@ -112,4 +135,4 @@ services:
 
 volumes:
   pg-data:
-  minio-data:
+  rustfs-data:
