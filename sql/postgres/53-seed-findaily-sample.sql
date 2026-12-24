@@ -432,6 +432,69 @@ INSERT INTO ohcl_price_history (symbol_id, buy, sell) VALUES
   (99006, 137900000, 151900000), (99006, 138100000, 152100000),
   (99006, 138300000, 152300000);
 
+-- ===== Gán mốc thời gian 7 ngày (6 ngày trước → hôm nay) cho 6 sản phẩm mẫu
+-- để trend/yesterday có dữ liệu. Bảng partitioned theo created_at, nên update
+-- theo từng symbol thay vì update toàn bảng một lần.
+UPDATE ohcl_price_history h
+SET created_at = NOW() - ((7 - r.rn) || ' day')::interval,
+    updated_at = NOW() - ((7 - r.rn) || ' day')::interval
+FROM (
+  SELECT id, row_number() OVER (ORDER BY id) AS rn
+  FROM ohcl_price_history
+  WHERE symbol_id = 99001
+) r
+WHERE h.id = r.id;
+
+UPDATE ohcl_price_history h
+SET created_at = NOW() - ((7 - r.rn) || ' day')::interval,
+    updated_at = NOW() - ((7 - r.rn) || ' day')::interval
+FROM (
+  SELECT id, row_number() OVER (ORDER BY id) AS rn
+  FROM ohcl_price_history
+  WHERE symbol_id = 99002
+) r
+WHERE h.id = r.id;
+
+UPDATE ohcl_price_history h
+SET created_at = NOW() - ((7 - r.rn) || ' day')::interval,
+    updated_at = NOW() - ((7 - r.rn) || ' day')::interval
+FROM (
+  SELECT id, row_number() OVER (ORDER BY id) AS rn
+  FROM ohcl_price_history
+  WHERE symbol_id = 99003
+) r
+WHERE h.id = r.id;
+
+UPDATE ohcl_price_history h
+SET created_at = NOW() - ((7 - r.rn) || ' day')::interval,
+    updated_at = NOW() - ((7 - r.rn) || ' day')::interval
+FROM (
+  SELECT id, row_number() OVER (ORDER BY id) AS rn
+  FROM ohcl_price_history
+  WHERE symbol_id = 99004
+) r
+WHERE h.id = r.id;
+
+UPDATE ohcl_price_history h
+SET created_at = NOW() - ((7 - r.rn) || ' day')::interval,
+    updated_at = NOW() - ((7 - r.rn) || ' day')::interval
+FROM (
+  SELECT id, row_number() OVER (ORDER BY id) AS rn
+  FROM ohcl_price_history
+  WHERE symbol_id = 99005
+) r
+WHERE h.id = r.id;
+
+UPDATE ohcl_price_history h
+SET created_at = NOW() - ((7 - r.rn) || ' day')::interval,
+    updated_at = NOW() - ((7 - r.rn) || ' day')::interval
+FROM (
+  SELECT id, row_number() OVER (ORDER BY id) AS rn
+  FROM ohcl_price_history
+  WHERE symbol_id = 99006
+) r
+WHERE h.id = r.id;
+
 -- ===== Ngăn chặn các giá trị NULL created_at hỏng khi query lọc created_at >= since
 UPDATE ohcl_price_history SET created_at = NOW(), updated_at = NOW()
 WHERE created_at IS NULL OR updated_at IS NULL;
