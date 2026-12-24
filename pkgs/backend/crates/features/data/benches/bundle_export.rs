@@ -5,6 +5,7 @@
 //! run of `bundle export` against a seeded dev database; these benches cover
 //! the assembly path that dominates a single-tenant export.
 
+use bundle::FileMode;
 use crypto::MasterKey;
 use data::bundle_generate::{
     BundleSource, LoadedFile, LoadedOidc, LoadedRole, LoadedRoleMap, LoadedSitemap, LoadedTenant,
@@ -70,6 +71,7 @@ fn tenant(id: i64, host: &str, slug: &str, with_oidc: bool) -> LoadedTenant {
         files: vec![LoadedFile {
             src: "/products/".into(),
             dest: "petverse/catalog/".into(),
+            mode: FileMode::S3,
             required_role: None,
         }],
         ui_screens: vec![],

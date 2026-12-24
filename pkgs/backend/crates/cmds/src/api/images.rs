@@ -656,7 +656,7 @@ mod tests {
         )
         .await;
         assert_eq!(status, 200);
-        assert!(headers.get("location").is_none());
+        assert!(!headers.contains_key("location"));
         assert_eq!(body, b"FALLBACK");
     }
 
