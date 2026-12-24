@@ -2,15 +2,21 @@
 import FindailyLayout from '../../../components/findaily/FindailyLayout.astro';
 import CandleChart from '../../../components/findaily/CandleChart.svelte';
 import { fetchCandles } from '../../../lib/investing';
+import { findailyFeatures } from '../../../sites/findaily/config';
 import type { SiteConfig } from '../../../env.d.ts';
 
 // Trang phân tích kỹ thuật vàng thế giới (port từ finpathvn
 // `src/pages/gia-vang-the-gioi/index.astro`). Bản gốc dùng lightweight-charts
 // + Pine indicators; mono dùng CandleChart SVG và SSR sẵn nến 7 ngày gần
 // nhất, đổi broker/khung thời gian thì island fetch lại qua investing v1.
+// Đang tắt tạm cùng cờ `technicalAnalysis` trong `sites/findaily/config.ts`.
 const site = Astro.locals.site as SiteConfig | null;
 if (!site || site.slug !== 'findaily') {
   return new Response('Not found', { status: 404 });
+}
+if (!findailyFeatures.technicalAnalysis) {
+  Astro.response.status = 404;
+  return Astro.rewrite('/404');
 }
 const host = Astro.request.headers.host ?? site.hosts[0] ?? 'localhost';
 const to = Math.floor(Date.now() / 1000);

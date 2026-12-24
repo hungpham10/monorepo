@@ -2,13 +2,19 @@
 import FindailyLayout from '../../../components/findaily/FindailyLayout.astro';
 import BankRateTable from '../../../components/findaily/BankRateTable.astro';
 import { fetchBankRates, type BankRate } from '../../../lib/investing';
+import { findailyFeatures } from '../../../sites/findaily/config';
 import type { SiteConfig } from '../../../env.d.ts';
 
 // Trang lãi suất ngân hàng (port từ finpathvn `src/pages/lai-suat/index.astro`):
 // hai kênh online (0) / tại quầy (1) lấy SSR qua GraphQL `bankRates`.
+// Đang tắt tạm cùng cờ `bankRates` trong `sites/findaily/config.ts`.
 const site = Astro.locals.site as SiteConfig | null;
 if (!site || site.slug !== 'findaily') {
   return new Response('Not found', { status: 404 });
+}
+if (!findailyFeatures.bankRates) {
+  Astro.response.status = 404;
+  return Astro.rewrite('/404');
 }
 const host = Astro.request.headers.host ?? site.hosts[0] ?? 'localhost';
 

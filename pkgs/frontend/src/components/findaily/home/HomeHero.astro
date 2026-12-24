@@ -2,6 +2,10 @@
 // Port từ thiết kế Figma (sources/findaily.json, frame 2:177 / 2:178): hero
 // trang chủ FinDaily — badge cập nhật, tiêu đề, mô tả, 2 nút hành động.
 // Không dùng Summary islands ở đây: hai thẻ tổng quan render trong SummaryCards.
+// Nút hành động ẩn theo cờ trong `sites/findaily/config.ts` để không trỏ vào
+// khối/route đang tắt tạm.
+import { findailyFeatures } from '../../../sites/findaily/config';
+
 interface Props {
   initialData: {
     vn: { buy: string; sell: string; diffBuy: string; diffSell: string };
@@ -36,26 +40,32 @@ const stamp = `${hh}:${mm} - ${currentDate}`;
         <!-- Description -->
         <p class="mt-6 text-md text-gray-600 max-w-2xl leading-relaxed">
           Bảng giá vàng SJC, PNJ, DOJI, Phú Quý cùng giá vàng thế giới —
-          đối chiếu trực tiếp, biểu đồ xu hướng 7 ngày, và dữ liệu theo từng vùng miền.
+          đối chiếu trực tiếp và dữ liệu theo từng vùng miền.
         </p>
 
         <!-- Buttons -->
-        <div class="mt-8 flex flex-wrap gap-4">
-          <a
-            href="#prices"
-            class="inline-flex items-center gap-2 bg-blue-500 hover:bg-blue-600 text-white font-semibold px-5 py-3 rounded-full transition"
-          >
-            Xem bảng giá
-            <span class="text-xl">→</span>
-          </a>
+        {(findailyFeatures.goldPriceTable || findailyFeatures.technicalAnalysis) && (
+          <div class="mt-8 flex flex-wrap gap-4">
+            {findailyFeatures.goldPriceTable && (
+              <a
+                href="#prices"
+                class="inline-flex items-center gap-2 bg-blue-500 hover:bg-blue-600 text-white font-semibold px-5 py-3 rounded-full transition"
+              >
+                Xem bảng giá
+                <span class="text-xl">→</span>
+              </a>
+            )}
 
-          <a
-            href="/gia-vang-the-gioi"
-            class="inline-flex items-center gap-2 px-5 py-3 rounded-full text-blue-600 transition border border-blue-200 bg-white"
-          >
-            Giá vàng thế giới
-          </a>
-        </div>
+            {findailyFeatures.technicalAnalysis && (
+              <a
+                href="/gia-vang-the-gioi"
+                class="inline-flex items-center gap-2 px-5 py-3 rounded-full text-blue-600 transition border border-blue-200 bg-white"
+              >
+                Giá vàng thế giới
+              </a>
+            )}
+          </div>
+        )}
       </div>
     </div>
   </div>

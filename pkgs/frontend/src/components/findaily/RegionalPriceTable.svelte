@@ -7,12 +7,17 @@
     goldUnitPrice,
     type Store,
   } from '../../lib/investing';
+  import { findailyFeatures } from '../../sites/findaily/config';
 
   // Port từ finpathvn `components/gold/RegionalPriceTable.svelte`.
   // Bản gốc gọi `prices/by-province`; mono dùng REST v2 `stores?detail=true`
   // (đã có đầy đủ locations + products + giá) rồi lọc theo tỉnh phía client.
+  // Trang chi tiết tiệm (`/gia-vang/<store>`) có thể đang tắt tạm → khi tắt
+  // thì tên sản phẩm render dạng text, không phải link 404.
   export let slug = 'findaily';
   export let regions: string[] = [];
+
+  const linkStorePages = findailyFeatures.storeDirectory;
 
   let selectedRegion = regions.includes('Hồ Chí Minh')
     ? 'Hồ Chí Minh'
@@ -201,17 +206,23 @@
               <tr class="hover:bg-slate-50/60 transition-colors group">
                 <td class="p-2 md:p-4 pl-3 md:pl-6 align-middle w-[40%] md:w-1/3">
                   <div class="flex flex-col min-w-0">
-                    <a
-                      href={`/gia-vang/${item.store ? encodeURIComponent(item.store) : ''}`}
-                      class="inline-flex items-start gap-1 hover:text-amber-600 font-semibold text-slate-800 transition-colors"
-                    >
-                      <span class="text-[14px] md:text-[17px] leading-tight break-words font-semibold text-gray-800 group-hover:text-amber-600 transition-colors">
+                    {#if linkStorePages}
+                      <a
+                        href={`/gia-vang/${item.store ? encodeURIComponent(item.store) : ''}`}
+                        class="inline-flex items-start gap-1 hover:text-amber-600 font-semibold text-slate-800 transition-colors"
+                      >
+                        <span class="text-[14px] md:text-[17px] leading-tight break-words font-semibold text-gray-800 group-hover:text-amber-600 transition-colors">
+                          {item.product}
+                        </span>
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 mt-0.5 opacity-0 group-hover:opacity-100 text-amber-500 transition-all transform translate-x-[-4px] group-hover:translate-x-0 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7" />
+                        </svg>
+                      </a>
+                    {:else}
+                      <span class="text-[14px] md:text-[17px] leading-tight break-words font-semibold text-gray-800">
                         {item.product}
                       </span>
-                      <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 mt-0.5 opacity-0 group-hover:opacity-100 text-amber-500 transition-all transform translate-x-[-4px] group-hover:translate-x-0 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7" />
-                      </svg>
-                    </a>
+                    {/if}
                     <span class="text-[10px] md:text-xs text-gray-400 mt-0.5 whitespace-nowrap">
                       Triệu đồng/chỉ
                     </span>

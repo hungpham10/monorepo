@@ -8,12 +8,24 @@
 
 import type { APIRoute } from 'astro';
 import { buildSitemapXml } from '../lib/sitemap';
+import { findailyHiddenPrefixes } from '../sites/findaily/config';
 
 export const GET: APIRoute = ({ locals, url }) => {
   const site = locals.site;
   if (!site) return new Response('Not found', { status: 404 });
 
-  const body = buildSitemapXml(site.sitemap, url.origin, site.rules);
+  // Route đang tắt tạm của findaily trả 404 → không quảng bá trong sitemap.
+  const entries =
+    site.slug === 'findaily'
+      ? site.sitemap.filter(
+          (e) =>
+            !findailyHiddenPrefixes.some(
+              (p) => e.loc === p || e.loc.startsWith(`${p}/`),
+            ),
+        )
+      : site.sitemap;
+
+  const body = buildSitemapXml(entries, url.origin, site.rules);
   return new Response(body, {
     headers: {
       'Content-Type': 'application/xml; charset=utf-8',

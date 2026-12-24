@@ -2,14 +2,20 @@
 import FindailyLayout from '../../../components/findaily/FindailyLayout.astro';
 import StoreDirectory from '../../../components/findaily/StoreDirectory.svelte';
 import { fetchStores } from '../../../lib/investing';
+import { findailyFeatures } from '../../../sites/findaily/config';
 import type { SiteConfig } from '../../../env.d.ts';
 
 // Trang investing của tenant findaily (port từ finpathvn `gia-vang/index`):
 // dữ liệu lấy SSR từ API investing của chính tenant, không qua GraphQL
-// astra-render như bản gốc (endpoint đó chưa port).
+// astra-render như bản gốc (endpoint đó chưa port). Đang tắt tạm cùng cờ
+// `storeDirectory` trong `sites/findaily/config.ts`.
 const site = Astro.locals.site as SiteConfig | null;
 if (!site || site.slug !== 'findaily') {
   return new Response('Not found', { status: 404 });
+}
+if (!findailyFeatures.storeDirectory) {
+  Astro.response.status = 404;
+  return Astro.rewrite('/404');
 }
 const host = Astro.request.headers.host ?? site.hosts[0] ?? 'localhost';
 const stores = await fetchStores(site.slug, host);

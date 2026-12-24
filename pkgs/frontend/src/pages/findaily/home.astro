@@ -6,10 +6,10 @@ import GoldPriceTable from '../../components/findaily/home/GoldPriceTable.svelte
 import RegionalPriceTable from '../../components/findaily/RegionalPriceTable.svelte';
 import ExchangeRate from '../../components/findaily/ExchangeRate.svelte';
 import FeedbackWidget from '../../components/findaily/FeedbackWidget.svelte';
+import { findailyFeatures } from '../../sites/findaily/config';
 import {
   fetchStores,
   fetchPriceHistory,
-  fetchExchangeRates,
   fetchCandles,
 } from '../../lib/investing';
 import {
@@ -17,7 +17,6 @@ import {
   buildGoldRows,
   buildSummary,
   buildRegionRows,
-  buildExchangeRates,
   formatTableDate,
   formatStamp,
   type HomeGoldRow,
@@ -30,6 +29,8 @@ import type { SiteConfig } from '../../env.d.ts';
 // thiết kế Figma (sources/findaily.json, frame 2:110): hero + 2 thẻ tổng
 // quan, bảng giá quốc gia (HÔM NAY / HÔM QUA / XU HƯỚNG), bảng theo vùng
 // miền, tỷ giá Vietcombank, nút Góp ý. Không có FAQ / "Nguồn dữ liệu".
+// Khối bảng giá quốc gia và tỷ giá chỉ render khi bật cờ tương ứng trong
+// `sites/findaily/config.ts` (đang tắt tạm).
 const site = Astro.locals.site as SiteConfig | null;
 if (!site || site.slug !== 'findaily') {
   return new Response('Not found', { status: 404 });
@@ -62,11 +63,7 @@ const goldRows: HomeGoldRow[] = buildGoldRows(items, history);
 const summary: HomeSummary = buildSummary(items, history);
 const regions = buildRegionRows(stores);
 
-// 4. Tỷ giá ngoại tệ Vietcombank (SSR latest; chart 30 ngày tải client).
-const exchangeRows = await fetchExchangeRates(site.slug, host);
-const exchangeRates = buildExchangeRates(exchangeRows);
-
-// 5. Giá vàng thế giới (nến XAUUSD 1 ngày) — hoàn thiện thẻ Thế giới.
+// 4. Giá vàng thế giới (nến XAUUSD 1 ngày) — hoàn thiện thẻ Thế giới.
 const to = Math.floor(Date.now() / 1000);
 const candles = await fetchCandles(site.slug, host, 'simplefx', 'XAUUSD', '1D', 0, to);
 const last = candles[candles.length - 1];
@@ -100,20 +97,22 @@ const finalSummary: HomeSummary = {
 <FindailyLayout
   site={site}
   title="Bảng giá vàng trực tuyến - Cập nhật liên tục 24h"
-  description="Bảng giá vàng SJC, DOJI, Phú Quý hôm nay, tỷ giá ngoại tệ Vietcombank và phân tích kỹ thuật vàng thế giới XAUUSD. Cập nhật liên tục 24h."
+  description="Bảng giá vàng SJC, DOJI, Phú Quý hôm nay, giá vàng thế giới và giá vàng theo từng vùng miền. Cập nhật liên tục 24h."
   canonicalUrl="/"
 >
   <HomeHero initialData={finalSummary} />
 
   <SummaryCards initialData={finalSummary} client:load />
 
-  <GoldPriceTable
-    slug={site.slug}
-    host={host}
-    rows={goldRows}
-    productIds={productIds}
-    client:load
-  />
+  {findailyFeatures.goldPriceTable && (
+    <GoldPriceTable
+      slug={site.slug}
+      host={host}
+      rows={goldRows}
+      productIds={productIds}
+      client:load
+    />
+  )}
 
   <RegionalPriceTable
     slug={site.slug}
@@ -121,7 +120,7 @@ const finalSummary: HomeSummary = {
     client:visible
   />
 
-  <ExchangeRate slug={site.slug} client:load />
+  {findailyFeatures.exchangeRate && <ExchangeRate slug={site.slug} client:load />}
 
   <FeedbackWidget slug={site.slug} client:load />
 </FindailyLayout>

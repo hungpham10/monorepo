@@ -4,11 +4,41 @@
  * `/` của tenant này được middleware rewrite sang `/findaily/home`, nên layout
  * findaily không bị lẫn theme petverse.
  */
-export const findailyNav = [
+
+/** Bật/tắt tạm từng khối của tenant. `false` = ẩn khỏi menu, bỏ khối trên
+ *  trang chủ và route trả 404 — bật lại bằng cách đổi thành `true`. */
+export const findailyFeatures = {
+  goldPriceTable: false,
+  exchangeRate: false,
+  technicalAnalysis: false,
+  bankRates: false,
+  storeDirectory: false,
+};
+
+export type FindailyFeature = keyof typeof findailyFeatures;
+
+interface NavItem {
+  label: string;
+  href: string;
+  feature?: FindailyFeature;
+}
+
+const NAV: NavItem[] = [
   { label: 'Trang Chủ', href: '/' },
-  { label: 'Bảng Giá Vàng', href: '/#prices' },
-  { label: 'Tỷ giá ngân hàng', href: '/#exchange-rates' },
-  { label: 'Phân Tích Kỹ Thuật', href: '/gia-vang-the-gioi' },
-  { label: 'Lãi suất ngân hàng', href: '/lai-suat' },
-  { label: 'Tiệm Vàng', href: '/gia-vang' },
+  { label: 'Bảng Giá Vàng', href: '/#prices', feature: 'goldPriceTable' },
+  { label: 'Tỷ giá ngân hàng', href: '/#exchange-rates', feature: 'exchangeRate' },
+  { label: 'Phân Tích Kỹ Thuật', href: '/gia-vang-the-gioi', feature: 'technicalAnalysis' },
+  { label: 'Lãi suất ngân hàng', href: '/lai-suat', feature: 'bankRates' },
+  { label: 'Tiệm Vàng', href: '/gia-vang', feature: 'storeDirectory' },
+];
+
+export const findailyNav = NAV.filter(
+  (item) => !item.feature || findailyFeatures[item.feature],
+).map(({ label, href }) => ({ label, href }));
+
+/** Prefix route đang trả 404 theo cờ trên — `sitemap.xml` bỏ các URL này. */
+export const findailyHiddenPrefixes: string[] = [
+  ...(findailyFeatures.storeDirectory ? [] : ['/gia-vang']),
+  ...(findailyFeatures.bankRates ? [] : ['/lai-suat']),
+  ...(findailyFeatures.technicalAnalysis ? [] : ['/gia-vang-the-gioi']),
 ];
