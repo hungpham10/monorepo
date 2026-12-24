@@ -326,13 +326,20 @@ Recommended rollout:
 - `03` backfills missing `sys_host_slug` rows (Postgres DO block, MySQL procedure)
   from the host's first DNS label, preserving custom slugs; prod/uat/dev env seeds
   add slugs for tenants they create.
+- `08` reconciles duplicate `ohcl_product_anchors` rows on `(store, symbol)` by
+  keeping the highest id/scope and adding the unique constraint; the production
+  snapshot had one tied duplicate (id 93/scope 2 vs 93/scope 4), so one row is
+  removed deterministically. It also ensures the current and next 12 monthly
+  partitions exist, so the Dec 2026 snapshot gains 12 empty 2027 partitions while
+  all 12 existing 2026 partitions keep their bounds and row counts.
 
 ### Verification matrix
 
 | Scenario | Result |
 |---|---|
 | Exact production snapshot | Fails fast at `03` on duplicate `sys_tenant.id`. |
-| Exact snapshot + `02-remove-old-uat-tenant.sql` | `02` removes `lighttrading.pp.ua`, keeps findaily id 1 and all `tenant_id=1` rows/tokens unchanged; `03–08`/`54`/`99` pass twice; `release.sh` skips `49`/`50–53` and the old `prod/` tenant seed on `APP_ENV=prod`; tenants are exactly `1:findaily.vn` and `2:lazycatpetshop.pp.ua`; no platform/opsense/dev rows; 537,606 OHCL rows and 24 partitions/triggers preserved; missing host slugs backfilled. |
+| Exact snapshot + `02-remove-old-uat-tenant.sql` | `02` removes `lighttrading.pp.ua`, keeps findaily id 1 and all `tenant_id=1` rows/tokens unchanged; `03–08`/`54`/`99` pass twice; `release.sh` skips `49`/`50–53` and the old `prod/` tenant seed on `APP_ENV=prod`; tenants are exactly `1:findaily.vn` and `2:lazycatpetshop.pp.ua`; no platform/opsense/dev rows; 537,606 OHCL rows preserved and all 12 existing 2026 partitions/bounds intact (`08` adds 12 empty forward 2027 partitions, 24 total) with triggers; missing host slugs backfilled. |
+| Legacy `ohcl_product_anchors` duplicate | One `(store=22, symbol=2)` duplicate has ids tied at 93 (scope 2 older, scope 4 newer); `08` deterministically keeps the higher id/scope (scope 4) and removes the scope 2 row (38 -> 37), then adds `unique_store_symbol_anchor`. |
 | Duplicate-only manual fix (lighttrading id 3, findaily still id 1, no `02`) | Passes `03–08`, then fails fast at `49` because platform `id=1` is occupied. |
 | Fully renumbered clone + release-style run (schema `00–08/49/54/99`, skip `50–53`) | Passes twice; platform tenant/roles/admin OIDC seeded; no dev token/marker/fixtures; production row count 537,606 and 24 OHCL partitions/triggers preserved; missing host slugs backfilled (`findaily`, `lazycatpetshop`, `lighttrading`, `platform`). |
 | Fully renumbered clone + all top-level scripts twice | Passes twice; `50` detects production hosts and skips dev fixtures; `51–53` no-op; no dev data. |
