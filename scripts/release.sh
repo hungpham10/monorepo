@@ -119,10 +119,20 @@ function prepare() {
     local pg_args="-h $POSTGRES_HOST -p ${POSTGRES_PORT:-5432} -U $POSTGRES_USER -d $POSTGRES_DATABASE"
 
     # Giai đoạn 1: schema (depth=1). Dev-only top-level seeds (50–53) are skipped
-    # for non-dev environments; 49 seeds the platform tenant for all environments.
+    # for non-dev environments; 49 is skipped on prod unless PLATFORM_TENANT_ENABLED=1
+    # because this deployment has no platform tenant.
     if [ -d "${SQL_BASE}/postgres" ]; then
       for script_path in $(ls -1 "${SQL_BASE}"/postgres/*.sql 2>/dev/null | sort); do
         case "$script_path" in
+          */49-init-platform-tenant.sql)
+            # This production is single-domain/no tenant separation: platform
+            # tenant is not created. Set PLATFORM_TENANT_ENABLED=1 for a
+            # multi-tenant production that needs platform.internal id=1.
+            if [ "$ENV" = "prod" ] && [ "${PLATFORM_TENANT_ENABLED:-0}" != "1" ]; then
+              echo "[skip platform tenant] $script_path"
+              continue
+            fi
+            ;;
           */50-init-tenant.sql|*/51-seed-catalog.sql|*/52-seed-findaily.sql|*/53-seed-findaily-sample.sql)
             if [ "$ENV" != "dev" ]; then
               echo "[skip dev seed] $script_path"

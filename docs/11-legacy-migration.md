@@ -147,16 +147,19 @@ Postgres release flow (`scripts/release.sh`):
    `07-create-ui.sql`, `08-create-ohcl-tables.sql`,
    `49-init-platform-tenant.sql`, `54-extend-sys-filemap.sql`,
    `99-create-indexes.sql`.
-2. Environment-specific files in `sql/postgres/${APP_ENV}/` (e.g. `prod/50-init-tenant.sql`).
+2. Environment-specific files in `sql/postgres/${APP_ENV}/`.
 
 `49-init-platform-tenant.sql` seeds the platform tenant/id 1, slug, RBAC roles/maps,
-and admin OIDC for **all** environments. `50-init-tenant.sql` through
+and admin OIDC for multi-tenant/dev environments. `50-init-tenant.sql` through
 `53-seed-findaily-sample.sql` are **dev-only** bootstrap seeds.
-`scripts/release.sh` skips `50–53` when `APP_ENV != dev` and runs `49` for every
-environment; `50` also has a production-host guard for manual top-level runs.
+`scripts/release.sh` skips `50–53` when `APP_ENV != dev`, and skips `49` on `APP_ENV=prod`
+by default because this deployment has no domain separation/platform tenant; set
+`PLATFORM_TENANT_ENABLED=1` for a multi-tenant production that needs platform id 1.
+`50` also has a production-host guard for manual top-level runs.
 `02-remove-old-uat-tenant.sql` is the one-off/idempotent removal of the known old
 UAT `lighttrading.pp.ua` tenant row; run it before `03` on the affected production
-database. It is a no-op on fresh/dev databases or when the tenant is already gone. `03` must run before `08` because `08` creates `ohcl_pine_builtin` with an FK to
+database. It is a no-op on fresh/dev databases or when the tenant is already gone.
+`03` must run before `08` because `08` creates `ohcl_pine_builtin` with an FK to
 `sys_tenant(id)`; `sys_tenant.id` must therefore already be unique by then.
 
 MySQL has no top-level `50–53` seeds; it runs its schema files (`03`–`08`, `54`) and then
@@ -175,23 +178,23 @@ as a whole is not one transaction. Take a backup/snapshot before applying to pro
 
 ### Production deployment note
 
-`scripts/release.sh` now runs `49-init-platform-tenant.sql` for every environment and
-skips the top-level `50–53` dev seeds when `APP_ENV != dev`; the `prod/`/`uat/` env seed
-runs afterward. `50` is dev-only and also skips when the database contains the known
-production hosts (`findaily.vn`, `lighttrading.pp.ua`, `lazycatpetshop.pp.ua`), so a
-manual top-level run will not inject dev tenants/sample prices into an existing
-production database. `49` still fails fast if platform `id=1` is occupied by a real
-tenant. For a completely empty database run manually (not via `release.sh`), `50` can
-seed dev tenants if ids 2/3 are free; use `release.sh`/the `prod/` env seed for clean
-production deployments. This was the previous rough edge; it is now handled by the
-49/50 split plus the release.sh skip/guard.
+This production has decided **not to use a platform tenant** because domain separation
+does not apply. `release.sh` therefore skips `49-init-platform-tenant.sql` for
+`APP_ENV=prod` unless `PLATFORM_TENANT_ENABLED=1`. The old UAT `lighttrading.pp.ua`
+is removed by `02-remove-old-uat-tenant.sql`; `findaily.vn` remains id 1 and all
+`tenant_id=1` data stays with it. Run the schema files `03–08`/`54`/`99`;
+`50–53` are skipped for non-dev. The old `prod/` placeholder tenant seed
+(`opsense.example.com` id 3) was deleted so production cannot create a phantom
+tenant. If a multi-tenant/platform tenant is required later, enable
+`PLATFORM_TENANT_ENABLED=1` and resolve the id1/platform/token question first.
 
 ## 5. Seeds and environments
 
 - `49-init-platform-tenant.sql`: creates the platform tenant/id 1, slug, RBAC
-  roles/maps, and admin OIDC for all environments. It does not insert the dev marker
-  or dev tokens; production should replace the placeholder admin OIDC with the real
-  IdP via the admin API/env.
+  roles/maps, and admin OIDC for multi-tenant/dev environments. It does not insert the
+  dev marker or dev tokens; production should replace the placeholder admin OIDC with
+  the real IdP via the admin API/env. `release.sh` skips this file on `APP_ENV=prod`
+  by default for this no-platform-tenant deployment.
 - `50-init-tenant.sql`: **dev-only** seed for `petverse.local` (id 2) and
   `petverse.vn` (id 3), dev site/filemap/OIDC, dev tokens, and the dev marker. It
   skips everything when production hosts are present or the dev ids are occupied, and
@@ -205,10 +208,10 @@ production deployments. This was the previous rough edge; it is now handled by t
   including `DELETE` + re-insert for sample symbol ids `99001–99006`; explicitly not
   for production. Its marker gate prevents it from running when `50` did not seed the
   dev tenant.
-- `sql/postgres/prod/50-init-tenant.sql` and `uat/...` are small env seeds
-  (`opsense.example.com`, `uat.opsense.internal`) with placeholder tokens; they are
-  idempotent, run after the schema files, and also add the matching `sys_host_slug`
-  row (`opsense` / `uat`).
+- `sql/postgres/uat/50-init-tenant.sql` seeds the UAT tenant
+  `uat.opsense.internal` with a placeholder token and slug; it is idempotent. The old
+  `prod/` placeholder tenant (`opsense.example.com`, id 3) was deleted from Postgres
+  and MySQL: production does not use a tenant and must not create a phantom one.
 
 The dev marker is `sys_key_version.id=1` with
 `key_hash='dev-master-key-hash-placeholder'`. It is intentionally a dev fixture marker,
@@ -298,7 +301,7 @@ Recommended rollout:
 1. Take a backup/`pg_dump` snapshot (or restore a clone for rehearsal).
 2. Run the schema files once, then a second time; inspect `NOTICE`/`ERROR` and confirm
    the second pass makes no unintended changes.
-3. Run the `prod`/`uat` env seed twice if used.
+3. Run the `uat` env seed twice if used (production has no tenant seed).
 4. Verify counts, constraints, indexes, triggers, partition bounds, and that dev fixtures
    are absent on production.
 5. Deploy the application/backend that expects the new invariants.
@@ -311,8 +314,11 @@ Recommended rollout:
   OIDC; all environments).
 - Split `50-init-tenant.sql` into a dev-only seed (dev site, dev tokens, dev marker)
   with a production-host guard; removed platform seeding from `50`.
-- Updated `scripts/release.sh` to skip top-level `50–53` when `APP_ENV != dev` while
-  still running `49` and the `prod/`/`uat/` env seed.
+- Updated `scripts/release.sh` to skip top-level `50–53` when `APP_ENV != dev` and
+  to skip `49` on `APP_ENV=prod` unless `PLATFORM_TENANT_ENABLED=1`; it still runs
+  the env-specific seed.
+- Deleted the placeholder `prod/` tenant seeds (`opsense.example.com`, id 3) from
+  Postgres and MySQL so production cannot create a phantom tenant or fake token.
 - Mirrored the dev-only `50` in `sql/postgres/dev/50-init-tenant.sql`.
 - Added `02-remove-old-uat-tenant.sql`: deletes the old UAT `lighttrading.pp.ua`
   tenant row, keeps findaily at id 1, and leaves every `tenant_id=1` row/token
@@ -326,9 +332,9 @@ Recommended rollout:
 | Scenario | Result |
 |---|---|
 | Exact production snapshot | Fails fast at `03` on duplicate `sys_tenant.id`. |
-| Exact snapshot + `02-remove-old-uat-tenant.sql` | `02` removes `lighttrading.pp.ua`, keeps findaily id 1 and all `tenant_id=1` rows/tokens unchanged; `03–08`/`54`/`99` pass; `49` still fails fast because platform `id=1` is occupied by findaily. |
+| Exact snapshot + `02-remove-old-uat-tenant.sql` | `02` removes `lighttrading.pp.ua`, keeps findaily id 1 and all `tenant_id=1` rows/tokens unchanged; `03–08`/`54`/`99` pass twice; `release.sh` skips `49`/`50–53` and the old `prod/` tenant seed on `APP_ENV=prod`; tenants are exactly `1:findaily.vn` and `2:lazycatpetshop.pp.ua`; no platform/opsense/dev rows; 537,606 OHCL rows and 24 partitions/triggers preserved; missing host slugs backfilled. |
 | Duplicate-only manual fix (lighttrading id 3, findaily still id 1, no `02`) | Passes `03–08`, then fails fast at `49` because platform `id=1` is occupied. |
-| Fully renumbered clone + release-style run (schema `00–08/49/54/99`, skip `50–53`, `prod/` seed) | Passes twice; platform tenant/roles/admin OIDC seeded; no dev token/marker/fixtures; production row count 537,606 and 24 OHCL partitions/triggers preserved; missing host slugs backfilled (`findaily`, `lazycatpetshop`, `lighttrading`, `opsense`, `platform`). |
+| Fully renumbered clone + release-style run (schema `00–08/49/54/99`, skip `50–53`) | Passes twice; platform tenant/roles/admin OIDC seeded; no dev token/marker/fixtures; production row count 537,606 and 24 OHCL partitions/triggers preserved; missing host slugs backfilled (`findaily`, `lazycatpetshop`, `lighttrading`, `platform`). |
 | Fully renumbered clone + all top-level scripts twice | Passes twice; `50` detects production hosts and skips dev fixtures; `51–53` no-op; no dev data. |
 | Fresh Postgres dev DB + all top-level twice + `dev/` env twice | Passes; platform/petverse.local/petverse.vn/findaily.local seeded; OIDC/token links correct; marker present; 42 sample price rows (idempotent); every tenant has exactly one slug. |
 | MySQL fresh DB + env seeds twice; legacy `sys_filemap` fixture + `04`/`54` twice | Passes; `VARCHAR(2048)` width preserved; relative `src` normalized; duplicate keep-highest-id; constraints/indexes re-added; `03` backfills missing host slugs and preserves a custom slug. |
@@ -351,7 +357,8 @@ MySQL fixtures; they are not a substitute for a production backup/rollout check.
 - `docs/05-database.md` — target schema, invariants, migration checklist.
 - `docs/06-tenant-bundle.md` — what the exporter reads from these tables.
 - `docs/09-search-architecture.md` — catalog/search tables created by `06`.
-- `scripts/release.sh` — top-level schema + 49 platform seed + env seed execution;
-  skips 50–53 for non-dev environments.
+- `scripts/release.sh` — top-level schema + env seed execution; skips `50–53` for
+  non-dev environments and skips `49` on `APP_ENV=prod` unless
+  `PLATFORM_TENANT_ENABLED=1`.
 - `sql/postgres/*.sql`, `sql/mysql/*.sql` — the actual idempotent scripts
   (`49-init-platform-tenant.sql`, `50-init-tenant.sql`, `54-extend-sys-filemap.sql`).
