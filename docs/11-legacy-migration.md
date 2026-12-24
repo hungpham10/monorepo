@@ -1,0 +1,296 @@
+# Legacy → Current Migration: Why and How
+
+This document explains why the repository still contains older SQL/seed data, what the
+current bootstrap scripts change, which repairs are automatic and which require a human
+data decision, and how to verify/apply the migration safely.
+
+The canonical target is **PostgreSQL** (`docs/05-database.md`). MySQL DDL in
+`sql/mysql/` is kept for local/legacy setups; differences are noted at the end.
+Legacy `wms_*`, `sys_streams`, `sys_sinks`, and `sys_link_streams_to_sinks` are out of
+scope and are left untouched by these bootstraps.
+
+## 1. Why a migration is needed
+
+Many databases were created by older `algorithm/sql` bootstraps or earlier Track A
+schemas. The current backend/admin code assumes the target invariants in `docs/05`:
+stable tenant ids, `tenant_id NOT NULL`, vault secret references, RBAC/role maps,
+sitemap hidden/role rules, image filemap modes, `TIMESTAMPTZ` OHCL data, and the
+canonical bank-interest table.
+
+The SQL under `sql/postgres/*.sql` and `sql/mysql/*.sql` is therefore both:
+
+- a **fresh-install bootstrap** for empty databases, and
+- an **idempotent upgrade** for existing databases created by older SQL.
+
+The new scripts do not assume a clean database. They create missing objects, backfill
+safe defaults, deduplicate deterministically, and fail fast when a row has no safe
+automatic repair. This lets an existing production database adopt the new schema
+without restoring a fresh dump.
+
+The main reasons the old data cannot simply be used as-is:
+
+- Tenant ids were not unique in some legacy databases, while every child table and the
+  vault AAD uses `tenant_id`.
+- `tenant_id` was nullable in several admin tables, but the vault AAD is
+  `<tenant_id>:<service>`; a NULL tenant is ambiguous/unusable.
+- OIDC rows had no reliable identity/unique key, and secret columns could reference
+  missing token rows.
+- `sys_sitemap`/`sys_filemap` were missing new columns/constraints, and filemap `src`
+  values could be relative instead of root-relative.
+- OHCL price data used naive timestamps and legacy partition names/triggers; the bank
+  interest table had a different grain/columns from the canonical table.
+- Seed files assume clean development ids and must not be allowed to rewrite production
+  tenants/OIDC rows.
+
+## 2. Legacy shape vs current target
+
+| Area | Legacy shape | Why current code needs the target | Migration behavior |
+|---|---|---|---|
+| `sys_tenant` | Often only `host`, `id`, inline JWT/OIDC columns; no `brand`/`theme`/`active`; no `UNIQUE(id)` | Every child table and the vault uses `tenant_id`; platform tenant must be `id=1`; one host = one id | Add `brand`, `theme JSONB`, `active`; backfill defaults; add `uq_sys_tenant_id`; **duplicate ids fail fast** |
+| `sys_oidc` | No reliable identity/unique key; possible NULL/duplicate ids; missing tenant FK | Exporter/admin look up `(tenant_id, name)`; secret columns reference `sys_token_map` | Add identity if missing, set sequence, dedupe `(tenant_id, name)` keep highest id, add unique + FK; NULL ids/orphans fail fast |
+| `sys_token_map` | Nullable `tenant_id` in some schemas | Vault AAD and unique `(tenant_id, service)` require a tenant | Backfill impossible by policy: **NULL tenant_id fails fast**; then `NOT NULL` + unique |
+| Secret columns (`jwt_secret`, `oidc_client_secret`, `session_secret`) | Could point to missing token ids | Foreign keys enforce integrity; `ON DELETE SET NULL` | Clear dangling refs, then add FKs → `sys_token_map(id)` |
+| `sys_api_map` / `sys_table_map` / `sys_database_map` | Nullable columns, missing defaults/FKs/unique | Dynamic API/table/database registries need tenant/table integrity | Backfill `mode=0`, `parser=[]`, `backend=0`, `schema={"columns":[]}`, `name/title/language=''`; add NOT NULL/FKs/unique; NULL/orphans fail fast |
+| `sys_articlemap` | Nullable columns, missing unique/FK | Article lookup by `(tenant_id, loc)` | Backfill text defaults, dedupe keep highest id, add unique + FK |
+| `sys_sitemap` | Nullable `loc`/`freq`/`priority`; no `hidden`, `required_role_id`, unique, FK, or check | Sitemap export, hidden-page protection, and required-role enforcement need complete rows | Backfill `hidden=false`, `freq='weekly'`, `priority=0.5`; set NOT NULL; add unique/FK/check; hidden rows without a role fail fast |
+| `sys_filemap` | Nullable tenant, no `mode`/`required_role_id`/checks/unique; relative `src`; sometimes wide `VARCHAR(2048)` | Image resolution needs absolute paths, exact-vs-prefix rules, S3/redirect modes, and role protection | Normalize `src` to start with `/`; backfill `mode='s3'`; set NOT NULL; dedupe `(tenant_id, src)` keep highest id; add unique/FK/checks; **preserve legacy width** |
+| `ohcl_products` / `ohcl_product_anchors` | Missing `stored`; possible duplicate `(store, symbol)` anchors | Investing queries rely on `stored` and one anchor per store/symbol | Add/backfill `stored=false`; dedupe anchors keep highest id/scope; add unique |
+| `ohcl_price_history` | Naive `timestamp` (no timezone), legacy `_yYYYYmMM` partitions/triggers | New code expects `TIMESTAMPTZ` and stable partition/trigger behavior | Rebuild parent/partitions to `TIMESTAMPTZ` (UTC), preserve bounds/rows/ids/sequence, rename children back, reattach triggers; pre-create current + next 12 months |
+| `ohcl_bank_interest_rate` | Old `id`/`tenant_id`/`1_month`..`12_month` shape (sometimes added `bank`, no `channel`) | Canonical table is `bank, channel, rate_1..rate_12` with PK `(bank, channel)` | Rename old table to `ohcl_bank_interest_rate_legacy`; create canonical empty; **no data migration** |
+| Search/UI/catalog tables | Older/newer partial schemas | Backend bundle/export/search needs versioned docs/meta, UI screens, indexes | `06`/`07` create missing tables/indexes; they are not used to repair old business rows |
+
+## 3. Automatic repairs vs manual decisions
+
+### Automatic / idempotent repairs
+
+These are safe because they either add missing structure, apply a documented default,
+or remove exact duplicates with a deterministic winner:
+
+- Add missing columns, constraints, unique indexes, and triggers when absent.
+- Backfill documented defaults before setting `NOT NULL`:
+  - `brand=''`, `theme='{}'`, `active=true`
+  - `hidden=false`, `freq='weekly'`, `priority=0.5`
+  - `mode='s3'`, `parser=[]`, `backend=0`, `schema={"columns":[]}`
+  - `name/title/language=''`, `stored=false`
+- Prefix `sys_filemap.src` with `/` when missing. This is a safe path repair:
+  relative legacy paths are treated as root-relative; no redirect/S3 destination is
+  changed.
+- Deduplicate exact duplicates and keep the **highest id** (or highest id/scope for
+  anchors), logging a `NOTICE`. Affected: `sys_oidc` on `(tenant_id, name)`,
+  `sys_filemap` on `(tenant_id, src)`, `sys_articlemap` on `(tenant_id, loc)`,
+  `ohcl_product_anchors` on `(store, symbol)`.
+- Clear secret columns that point to missing `sys_token_map` rows before adding FKs.
+- Advance identity sequences to `MAX(id)` after manual-id inserts/rebuilds.
+- Rename the legacy OHCL bank table to `ohcl_bank_interest_rate_legacy` without copying
+  rows.
+- Rebuild `ohcl_price_history` when its timestamp column is still naive, converting
+  values with `AT TIME ZONE 'UTC'` and preserving partition bounds, rows, ids, and the
+  sequence.
+
+### Fail fast / manual data decisions
+
+These are deliberately **not** auto-fixed because a guess could misassign tenants,
+secrets, pages, or prices:
+
+- **Duplicate `sys_tenant.id`.** The old database may contain multiple hosts sharing an
+  id. Renumbering only the `sys_tenant` row leaves child rows pointing at the wrong
+  tenant, and it is often ambiguous which host owns which rows. Stop, decide ownership,
+  renumber the tenant and **all** relevant `tenant_id` rows, then rerun. The production
+  snapshot has `findaily.vn` and `lighttrading.pp.ua` both at `id=1`; `03` fails with
+  `sys_tenant.id has 1 duplicate value(s)`.
+- **Platform tenant id conflict.** Current code/auth expects platform tenant `id=1`,
+  host `platform.internal`. If `id=1` is occupied by a real tenant, `50-init-tenant.sql`
+  fails fast with an explicit error instead of silently skipping platform seeding or
+  rewriting an existing tenant's OIDC/role rows.
+- **NULL `tenant_id`** in `sys_token_map`, `sys_sitemap`, `sys_filemap`,
+  `sys_api_map`, `sys_table_map`, `sys_database_map`, or `sys_articlemap`: no safe
+  tenant can be inferred; fail fast.
+- **Orphan FKs / missing referenced rows** in OIDC, API/table/database maps, article
+  maps, secret columns, or `sys_database_map.table_id`: resolve or delete the orphan
+  deliberately; the migration will not guess.
+- **Hidden sitemap rows without `required_role_id`**: the target invariant is
+  `hidden = TRUE ⇒ required_role_id IS NOT NULL`. Set a role or set `hidden=false`
+  explicitly.
+- **Invalid filemap rules**: `src` not starting with `/` after normalization, containing
+  `..`, non-`s3` prefix rules, or `redirect` destinations that are not `http(s)://`.
+  These can expose or misroute images; fix the data.
+- **Duplicates that block a unique constraint and have no documented dedupe rule**
+  (for example `sys_sitemap` duplicates on PostgreSQL). Resolve them manually; MySQL
+  `04` does dedupe sitemap rows, but PostgreSQL does not.
+- **Rebuild preconditions**: `ohcl_price_history__mig` already exists, or the legacy
+  bank table has already been renamed to `_legacy` while the canonical table is still
+  missing. These indicate a partial/parallel migration; stop and inspect.
+
+## 4. Order, idempotency, and deployment
+
+### Script order
+
+Postgres release flow (`scripts/release.sh`):
+
+1. Top-level schema files, sorted: `00-create-update-trigger-function.sql`,
+   `03-create-tables-of-sys.sql`, `04-create-sys-sitemap-filemap.sql`,
+   `05-create-sys-api-table-database-article.sql`, `06-create-search-storage.sql`,
+   `07-create-ui.sql`, `08-create-ohcl-tables.sql`,
+   `54-extend-sys-filemap.sql`, `99-create-indexes.sql`.
+2. Environment-specific files in `sql/postgres/${APP_ENV}/` (e.g. `prod/50-init-tenant.sql`).
+
+`50-init-tenant.sql` through `53-seed-findaily-sample.sql` are top-level dev/bootstrap
+seeds. `03` must run before `08` because `08` creates `ohcl_pine_builtin` with an FK to
+`sys_tenant(id)`; `sys_tenant.id` must therefore already be unique by then.
+
+MySQL has no top-level `50–53` seeds; it runs its schema files (`03`–`08`, `54`) and then
+`sql/mysql/${APP_ENV}/` seeds.
+
+### Why it is idempotent
+
+The scripts use `CREATE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`, existence checks
+for constraints/indexes/triggers, backfill-then-constrain ordering, deterministic
+dedupe, and sequence resets. Re-running should produce notices/no structural changes and
+no data loss. The second pass is part of verification: it catches assumptions that only
+hold on a fresh database.
+
+Each file runs with `ON_ERROR_STOP=1`; the `08` rebuild DO block is atomic, but the file
+as a whole is not one transaction. Take a backup/snapshot before applying to production.
+
+### Production deployment note
+
+`scripts/release.sh` currently executes the top-level `50–53` files for every environment.
+`51–53` are gated by a dev-only marker written by `50` when the dev petverse tenant is
+seeded, so they normally no-op on a production database whose ids are occupied by real
+tenants. `50` still seeds platform/dev tenants only for expected free ids and fails fast
+if platform `id=1` is taken. For a clean production database with free ids 2/3, top-level
+dev seeds can therefore still run; for production deployments prefer schema + the `prod/`
+env seed, or move the dev-only seeds into `sql/postgres/dev/` in a follow-up. This is a
+known deployment rough edge, not a reason to skip the schema migration.
+
+## 5. Seeds and environments
+
+- `50-init-tenant.sql`: creates the platform tenant/id 1, RBAC roles/maps, platform
+  OIDC, dev `petverse.local` (id 2) and `petverse.vn` (id 3) when those ids/hosts are
+  free, and dev tokens. It syncs sequences, uses natural keys for OIDC/token links so
+  it never points an OIDC at another tenant's token, and fails fast if platform `id=1`
+  is occupied. It does not insert the dev marker when the dev tenant is not seeded.
+- `51-seed-catalog.sql`: dev catalog for tenant 2 (`petverse.local`); skips if tenant 2
+  already has an active catalog version.
+- `52-seed-findaily.sql`: dev `findaily.local` id 4, sitemap/API/UI seed for investing.
+- `53-seed-findaily-sample.sql`: sample stores/locations/symbols/prices/bank rates,
+  including `DELETE` + re-insert for sample symbol ids `99001–99006`; explicitly not
+  for production. Its marker gate prevents it from running when `50` did not seed the
+  dev tenant.
+- `sql/postgres/prod/50-init-tenant.sql` and `uat/...` are small env seeds
+  (`opsense.example.com`, `uat.opsense.internal`) with placeholder tokens; they are
+  idempotent and run after the schema files.
+
+The dev marker is `sys_key_version.id=1` with
+`key_hash='dev-master-key-hash-placeholder'`. It is intentionally a dev fixture marker,
+not a vault key.
+
+## 6. OHCL specifics
+
+### `ohcl_price_history`
+
+PostgreSQL cannot alter the partition key column type in place, so `08` rebuilds the
+parent and partitions when `created_at` is still `timestamp without time zone`:
+
+1. Create `ohcl_price_history__mig` as a `TIMESTAMPTZ` partitioned table.
+2. Create replacement children from the old bounds (including a `DEFAULT` partition if
+   present) and copy rows with `created_at/updated_at AT TIME ZONE 'UTC'`.
+3. Reset the identity sequence to `MAX(id)`.
+4. Drop the old parent, rename the new table, rename children back to their original
+   names, and reattach the partition/updated_at triggers.
+5. Convert other top-level OHCL timestamp columns to `TIMESTAMPTZ` using UTC.
+
+Assumptions/notes:
+
+- Legacy naive timestamps are interpreted as **UTC**. If a legacy database stored local
+  time, this migration would shift values; validate before applying.
+- Rows, partition bounds (including `DEFAULT`), ids, and the sequence are preserved.
+  This was verified on a snapshot with 537,606 rows and 12 legacy partitions (plus the
+  precreated future partitions).
+- `08` pre-creates the current month and the next 12 months as `_pYYYYMM` partitions
+  (recognizing existing `_yYYYYmMM` partitions). PostgreSQL routes an INSERT before a
+  parent `BEFORE ROW` trigger can create a missing partition, so future inserts need a
+  pre-existing partition. Beyond the 12-month window, run a maintenance step/manual
+  `CREATE TABLE ... PARTITION OF` before writing that month.
+- The trigger recognizes both new `_pYYYYMM` and legacy `_yYYYYmMM` names so it does
+  not create an overlapping partition.
+
+### Bank interest rate
+
+The legacy table has a different grain/columns from the canonical table and the
+production table is not used by current code. `08` renames it to
+`ohcl_bank_interest_rate_legacy` and creates the canonical `(bank, channel, rate_1..rate_12)`
+table empty. No rows are copied because a mapping would require assumptions (for
+example which legacy row/bank/channel a monthly value belongs to). Keep `_legacy` for
+audit; migrate manually only if there is a verified business mapping.
+
+## 7. Verification and rollout
+
+Suggested checks after a full pass (twice) and after `prod/` seeds twice:
+
+```sql
+-- No duplicate tenant ids
+SELECT count(*) FROM (SELECT id FROM sys_tenant GROUP BY id HAVING count(*) > 1) x;
+
+-- Filemap paths are root-relative; width preserved on legacy schemas
+SELECT count(*) FROM sys_filemap WHERE src NOT LIKE '/%' OR src LIKE '%..%';
+SELECT column_name, character_maximum_length
+FROM information_schema.columns
+WHERE table_name = 'sys_filemap' AND column_name IN ('src', 'dest');
+
+-- OHCL timestamps/partitions/triggers
+SELECT count(*) FROM ohcl_price_history;
+SELECT count(*) FROM pg_class c JOIN pg_inherits i ON i.inhrelid = c.oid
+WHERE i.inhparent = 'ohcl_price_history'::regclass;
+SELECT count(DISTINCT c.relname)
+FROM pg_class c JOIN pg_inherits i ON i.inhrelid = c.oid
+JOIN pg_trigger t ON t.tgrelid = c.oid AND NOT t.tgisinternal
+WHERE i.inhparent = 'ohcl_price_history'::regclass
+  AND t.tgname = 'trg_' || c.relname || '_updated_at';
+
+-- Bank table split
+SELECT to_regclass('ohcl_bank_interest_rate_legacy') IS NOT NULL AS legacy_exists,
+       (SELECT count(*) FROM ohcl_bank_interest_rate) AS canonical_rows;
+```
+
+Recommended rollout:
+
+1. Take a backup/`pg_dump` snapshot (or restore a clone for rehearsal).
+2. Run the schema files once, then a second time; inspect `NOTICE`/`ERROR` and confirm
+   the second pass makes no unintended changes.
+3. Run the `prod`/`uat` env seed twice if used.
+4. Verify counts, constraints, indexes, triggers, partition bounds, and that dev fixtures
+   are absent on production.
+5. Deploy the application/backend that expects the new invariants.
+6. Keep the backup until the new schema/app has been stable. DDL is not fully
+   reversible file-by-file; restore from backup for a true rollback.
+
+Known production-snapshot results from rehearsals:
+
+- Exact snapshot: fails fast at `03` on duplicate `sys_tenant.id`.
+- Duplicate-only fix: passes `03–08`/`54`/`99`, then fails fast at `50` because platform
+  `id=1` is occupied by a real tenant.
+- Fully renumbered clone (platform id free, app rows moved): all schema files and
+  `prod/` seeds pass twice; platform tenant/roles/OIDC/token are seeded; production row
+  counts/partitions/triggers are preserved; no dev fixtures are injected.
+- MySQL fresh and legacy filemap fixtures pass twice, including `VARCHAR(2048)` width
+  preservation and duplicate keep-highest-id behavior.
+- A simulated naive `ohcl_price_history` rebuild preserves 537,606 rows/24 partitions
+  and triggers, and is idempotent.
+
+## 8. Out of scope
+
+- `wms_*`, `sys_streams`, `sys_sinks`, `sys_link_streams_to_sinks`: legacy tables left
+  untouched for a separate plan/PR.
+- Removed session/device-code tables (`sys_device_code`, `sys_long_sessions`,
+  `sys_short_sessions`) are not part of the current schema.
+- This document does not replace `docs/05-database.md` (schema/invariants) or
+  `docs/06-tenant-bundle.md` (export/runtime behavior).
+
+## 9. Related docs
+
+- `docs/05-database.md` — target schema, invariants, migration checklist.
+- `docs/06-tenant-bundle.md` — what the exporter reads from these tables.
+- `docs/09-search-architecture.md` — catalog/search tables created by `06`.
+- `scripts/release.sh` — top-level schema + env seed execution.
+- `sql/postgres/*.sql`, `sql/mysql/*.sql` — the actual idempotent scripts.

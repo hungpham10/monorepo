@@ -32,7 +32,7 @@ sys_key_version            — vault key rotation metadata
 
 ## 3. Tables
 
-The DDL below is the **target** schema. The current files are close but missing the columns marked *(new)* and the RBAC tables. The migration checklist is in §10.
+The DDL below is the **target** schema. The current files are close but missing the columns marked *(new)* and the RBAC tables. The migration checklist is in §10; for the legacy → current path, rationale, data decisions, and rollout checklist see `docs/11-legacy-migration.md`.
 
 ### 3.1 `sys_tenant`
 
@@ -568,6 +568,9 @@ WHERE tenant_id = $1;
 - The exporter writes OIDC secrets to the bundle **only as ciphertext** (`X1.6`), so a stolen bundle does not reveal the IdP client secret without `MASTER_KEY`.
 
 ## 10. Migration checklist (D1 / D2)
+
+Full legacy → current rationale, automatic repairs vs manual data decisions, and the
+rollout/verification checklist are in `docs/11-legacy-migration.md`.
 
 1. **D1.1** `sys_sitemap.priority`: `DOUBLE` → `DOUBLE PRECISION`.
 2. **D1.2** `sys_token_map.tenant_id`: nullable → `NOT NULL` (backfill or delete NULL rows first).
