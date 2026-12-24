@@ -3,6 +3,7 @@
   import { compareUiStore, closeCompareUi } from '../../stores/compareUiStore';
   import { createApiClient, fetchProducts, type ApiClient } from '../../lib/api';
   import { imageUrl } from '../../lib/images';
+  import CdnImage from '../shared/CdnImage.svelte';
   import type { Product } from '../../lib/mocks/products';
 
   /** Base API theo tenant; rỗng → đọc meta lc-api-base của trang */
@@ -74,7 +75,7 @@
         {#each filtered as p}
           {@const sel = $compareStore.some((e) => e.id === p.id)}
           <div class="lc-picker-row">
-            <img src={imageUrl(p.image_url)} alt={p.name} class="lc-picker-img" loading="lazy" />
+            <CdnImage src={imageUrl(p.image_url)} alt={p.name} class="lc-picker-img" />
             <div class="lc-picker-info">
               {#if p.brand}<p class="lc-picker-brand">{p.brand}</p>{/if}
               <p class="lc-picker-name">{p.name}</p>

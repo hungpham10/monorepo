@@ -21,8 +21,8 @@ use actix_web::http::header::{
 use actix_web::{HttpRequest, HttpResponse, web};
 use library_restapi::Configure;
 
-use crate::api::image_map::resolve;
-use crate::api::s3::{Object, ObjectStore};
+use crate::api::image_map::{ImageTarget, resolve};
+use storage::{Object, ObjectStore};
 
 /// Deployment default image, overridable per environment (`DEFAULT_IMAGE`).
 const DEFAULT_IMAGE: &str = "/img/default.webp";
@@ -149,21 +149,37 @@ async fn load_image(
         return default_image_response(state, None).await;
     };
 
-    let Some(target) = resolve(tenant.files(), path) else {
-        eprintln!("image: no filemap match for {path}, using default");
-        return default_image_response(state, Some(tenant)).await;
-    };
-
-    match fetch_key_response(state, &target.key).await {
-        Some(response) => response,
+    match resolve(tenant.files(), path) {
         None => {
-            eprintln!(
-                "image: object missing for {path} (key {}), using default",
-                target.key
-            );
+            eprintln!("image: no filemap match for {path}, using default");
             default_image_response(state, Some(tenant)).await
         }
+        Some(ImageTarget::Redirect { url, .. }) => {
+            // Re-check at serve time: a hand-edited bundle must not turn the
+            // image route into an open redirect.
+            if let Err(e) = bundle::validate_redirect_url(&url) {
+                eprintln!("image: ignoring unsafe redirect for {path}: {e}");
+                return default_image_response(state, Some(tenant)).await;
+            }
+            redirect_response(&url)
+        }
+        Some(ImageTarget::Object { key, .. }) => match fetch_key_response(state, &key).await {
+            Some(response) => response,
+            None => {
+                eprintln!("image: object missing for {path} (key {key}), using default");
+                default_image_response(state, Some(tenant)).await
+            }
+        },
     }
+}
+
+/// External redirect: short cache so an admin can repoint it quickly.
+fn redirect_response(url: &str) -> HttpResponse {
+    HttpResponse::Found()
+        .insert_header((actix_web::http::header::LOCATION, url))
+        .insert_header((CACHE_CONTROL, "public, max-age=300"))
+        .insert_header((X_CONTENT_TYPE_OPTIONS, "nosniff"))
+        .finish()
 }
 
 async fn default_image_response(
@@ -181,8 +197,8 @@ async fn default_image_response(
     // First resolve the default through the tenant filemap so a tenant can
     // point DEFAULT_IMAGE at an S3 object like `/img/products/default.webp`.
     if let Some(tenant) = tenant
-        && let Some(target) = resolve(tenant.files(), default_path)
-        && let Some(response) = fetch_key_response(state, &target.key).await
+        && let Some(ImageTarget::Object { key, .. }) = resolve(tenant.files(), default_path)
+        && let Some(response) = fetch_key_response(state, &key).await
     {
         return response;
     }
@@ -296,11 +312,11 @@ pub async fn actix_handler(req: HttpRequest, state: web::Data<ImagesState>) -> H
         return builder.into();
     }
     if req.method() == Method::HEAD {
-        let mut builder = HttpResponse::Ok();
+        let mut builder = HttpResponse::build(image.status());
         for (name, value) in image.headers() {
             builder.append_header((name.clone(), value.clone()));
         }
-        return builder.into();
+        return builder.finish();
     }
     image
 }
@@ -308,9 +324,9 @@ pub async fn actix_handler(req: HttpRequest, state: web::Data<ImagesState>) -> H
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::s3::guess_content_type;
     use actix_web::http::header::HeaderName;
     use actix_web::{App, http::Method, test, web};
+    use storage::guess_content_type;
 
     struct MockStore {
         objects: std::collections::HashMap<String, String>,
@@ -325,12 +341,39 @@ mod tests {
                 content_type: guess_content_type(key),
             })
         }
+
+        async fn put(
+            &self,
+            _key: &str,
+            _body: Vec<u8>,
+            _content_type: &str,
+        ) -> Result<(), storage::StorageError> {
+            Ok(())
+        }
+
+        async fn delete(&self, _key: &str) -> Result<(), storage::StorageError> {
+            Ok(())
+        }
+
+        async fn list(&self, _prefix: &str) -> Result<Vec<String>, storage::StorageError> {
+            Ok(Vec::new())
+        }
     }
 
     fn file_rule(src: &str, dest: &str) -> bundle::FileRule {
         bundle::FileRule {
             src: src.to_string(),
             dest: dest.to_string(),
+            mode: bundle::FileMode::S3,
+            required_roles: vec![],
+        }
+    }
+
+    fn redirect_rule(src: &str, url: &str) -> bundle::FileRule {
+        bundle::FileRule {
+            src: src.to_string(),
+            dest: url.to_string(),
+            mode: bundle::FileMode::Redirect,
             required_roles: vec![],
         }
     }
@@ -545,6 +588,76 @@ mod tests {
             assert_eq!(resp.status().as_u16(), 200);
             assert_eq!(test::read_body(resp).await.as_ref(), expected);
         }
+    }
+
+    #[actix_web::test]
+    async fn redirect_rule_returns_302_with_short_cache() {
+        let files = vec![
+            file_rule("/products/", "petverse/catalog/"),
+            redirect_rule("/products/promo.webp", "https://cdn.example.com/promo.webp"),
+        ];
+        let (status, headers, body) = fetch(
+            files,
+            &[],
+            "/img/default.webp",
+            get("/img/products/promo.webp"),
+        )
+        .await;
+        assert_eq!(status, 302);
+        assert_eq!(
+            headers.get("location").map(String::as_str),
+            Some("https://cdn.example.com/promo.webp")
+        );
+        assert_eq!(
+            headers.get(CACHE_CONTROL.as_str()).map(String::as_str),
+            Some("public, max-age=300")
+        );
+        assert_eq!(
+            headers
+                .get(X_CONTENT_TYPE_OPTIONS.as_str())
+                .map(String::as_str),
+            Some("nosniff")
+        );
+        assert!(body.is_empty());
+    }
+
+    #[actix_web::test]
+    async fn exact_s3_rule_beats_prefix_and_uses_full_key() {
+        let files = vec![
+            file_rule("/products/", "petverse/catalog/"),
+            file_rule("/products/featured.webp", "other/featured.webp"),
+        ];
+        let (status, _headers, body) = fetch(
+            files,
+            &[("other/featured.webp", "EXACT")],
+            "/img/default.webp",
+            get("/img/products/featured.webp"),
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_eq!(body, b"EXACT");
+    }
+
+    #[actix_web::test]
+    async fn unsafe_redirect_falls_back_to_default() {
+        // Hand-edited bundle redirecting to loopback must be ignored.
+        let mut rule = redirect_rule("/products/promo.webp", "http://127.0.0.1/secret");
+        rule.mode = bundle::FileMode::Redirect;
+        let files = vec![
+            file_rule("/products/", "petverse/catalog/"),
+            file_rule("/", "petverse/catalog/"),
+            rule,
+        ];
+        let (status, headers, body) = fetch(
+            files,
+            &[("petverse/catalog/default.webp", "FALLBACK")],
+            "/img/default.webp",
+            get("/img/products/promo.webp"),
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert!(headers.get("location").is_none());
+        assert_eq!(body, b"FALLBACK");
     }
 
     #[actix_web::test]

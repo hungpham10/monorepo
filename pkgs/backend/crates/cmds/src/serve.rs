@@ -159,8 +159,8 @@ pub async fn run(
 
     // S3 object store for `/img/<src>`. When S3_BUCKET is unset the route
     // stays mounted and serves the default image so product images never 404.
-    let image_store: Option<Arc<dyn crate::api::s3::ObjectStore>> =
-        match crate::api::s3::S3Store::from_env().await {
+    let image_store: Option<Arc<dyn storage::ObjectStore>> =
+        match storage::S3Store::from_env().await {
             Some(store) => {
                 eprintln!("backend: image store ready (bucket via S3_BUCKET)");
                 Some(Arc::new(store))

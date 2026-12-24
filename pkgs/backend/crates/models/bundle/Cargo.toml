@@ -21,3 +21,4 @@ required-features = ["schema"]
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 schemars = { workspace = true, optional = true }
+url = { workspace = true }

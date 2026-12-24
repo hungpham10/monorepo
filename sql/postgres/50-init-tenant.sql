@@ -17,41 +17,41 @@
 -- ============================================================
 INSERT INTO sys_tenant (host, id, brand, theme, active)
 VALUES ('platform.internal', 1, 'Lazy Cat Platform', '{}'::jsonb, TRUE)
-ON CONFLICT (host) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 INSERT INTO sys_host_slug (host, slug)
 VALUES ('platform.internal', 'platform')
-ON CONFLICT (host, slug) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- Platform admin role (no parent, full permissions)
 INSERT INTO sys_role (id, tenant_id, name, parent_id, permissions)
-VALUES (1, 1, 'admin', NULL, '["tenant:read","tenant:write","token:read","token:write","rbac:manage","ops:rebuild","bundle:export"]'::jsonb)
-ON CONFLICT (tenant_id, name) DO NOTHING;
+VALUES (1, 1, 'admin', NULL, '["tenant:read","tenant:write","file:read","file:write","token:read","token:write","rbac:manage","ops:rebuild","bundle:export"]'::jsonb)
+ON CONFLICT DO NOTHING;
 
 -- Platform default role (* fallback)
 INSERT INTO sys_role (id, tenant_id, name, parent_id, permissions)
 VALUES (2, 1, '*', NULL, '[]'::jsonb)
-ON CONFLICT (tenant_id, name) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- Platform role map: claim "roles" -> "admin" maps to admin role
 INSERT INTO sys_role_map (id, tenant_id, oidc_claim, claim_value, role_id)
 VALUES (1, 1, 'roles', 'admin', 1)
-ON CONFLICT (tenant_id, oidc_claim, claim_value) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- Platform default role map: claim "roles" -> "*" maps to default role
 INSERT INTO sys_role_map (id, tenant_id, oidc_claim, claim_value, role_id)
 VALUES (2, 1, 'roles', '*', 2)
-ON CONFLICT (tenant_id, oidc_claim, claim_value) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- Platform admin OIDC (name 'admin', dev fallback to env if missing)
 INSERT INTO sys_oidc (id, tenant_id, name, jwt_mode, oidc_issuer, oidc_jwks_url, oidc_client_id, oidc_expected_alg)
 VALUES (1, 1, 'admin', 'jwks', 'http://localhost:5556/dex', 'http://opsense-dex:5556/dex/keys', 'lazycat-admin', 'RS256')
-ON CONFLICT (tenant_id, name) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- Vault key version placeholder (dev master key hash)
 INSERT INTO sys_key_version (id, key_hash, state)
 VALUES (1, 'dev-master-key-hash-placeholder', 'active')
-ON CONFLICT (key_hash) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- Advance sequences for explicit-id inserts above
 SELECT setval(pg_get_serial_sequence('sys_role', 'id'),
@@ -69,41 +69,41 @@ SELECT setval(pg_get_serial_sequence('sys_key_version', 'id'),
 -- ============================================================
 INSERT INTO sys_tenant (host, id, brand, theme, active)
 VALUES ('petverse.local', 2, 'Lazy Cat Petverse', '{"--lc-primary": "#F97316"}'::jsonb, TRUE)
-ON CONFLICT (host) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 INSERT INTO sys_host_slug (host, slug)
 VALUES ('petverse.local', 'petverse')
-ON CONFLICT (host, slug) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- Image filemap: same-origin `/img/products/<key>` → private S3 prefix.
 INSERT INTO sys_filemap (tenant_id, src, dest)
 VALUES (2, '/products/', 'petverse/catalog/')
-ON CONFLICT (tenant_id, src) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- Dev site OIDC (Dex integration test)
 INSERT INTO sys_oidc (id, tenant_id, name, jwt_mode, oidc_issuer, oidc_jwks_url, oidc_client_id, oidc_expected_alg)
 VALUES (2, 2, 'default', 'jwks', 'http://localhost:5556/dex',
         'http://opsense-dex:5556/dex/keys',
         'opsense-test', 'RS256')
-ON CONFLICT (tenant_id, name) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- Token 1: dev-service (placeholder, tenant=2)
 INSERT INTO sys_token_map (id, tenant_id, service, token)
 VALUES (1, 2, 'dev-service',
         '\x6247bda500ff5305e751beae07294cceea697ecdd04e142fe4b9f39c4cdaac89ebb07881e188b65b775e1869ecd92b56dce0871f698fda5c245501')
-ON CONFLICT (tenant_id, service) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- Token 2: dev-oidc-secret for platform tenant (tenant=1, oidc_client_secret=2)
 INSERT INTO sys_token_map (id, tenant_id, service, token)
 VALUES (2, 1, 'dev-oidc-secret',
         '\x3422f5aa4c2612539d15080952aceeb2e92da72297f4cc57b13b5d754e986a87a32b69a14543bd7c27e39a29daedea7dff964194c64b48387a9eaa8ec13007881b072b1eff')
-ON CONFLICT (tenant_id, service) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- Token 3: dev-oidc-secret for dev tenant (tenant=2, oidc_client_secret=3)
 INSERT INTO sys_token_map (id, tenant_id, service, token)
 VALUES (3, 2, 'dev-oidc-secret',
         '\x3422f5aa4c2612539d15080952aceeb2e92da72297f4cc57b13b5d754e986a87a32b69a14543bd7c27e39a29daedea7dff964194c64b48387a9eaa8ec13007881b072b1eff')
-ON CONFLICT (tenant_id, service) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- Link platform OIDC client_secret to token_map id=2
 UPDATE sys_oidc SET oidc_client_secret = 2 WHERE id = 1;
@@ -120,8 +120,8 @@ SELECT setval(pg_get_serial_sequence('sys_token_map', 'id'),
 -- ============================================================
 INSERT INTO sys_tenant (host, id, brand, theme, active)
 VALUES ('petverse.vn', 3, 'Lazy Cat Petverse', '{"--lc-primary": "#F97316"}'::jsonb, FALSE)
-ON CONFLICT (host) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 INSERT INTO sys_host_slug (host, slug)
 VALUES ('petverse.vn', 'petverse')
-ON CONFLICT (host, slug) DO NOTHING;
+ON CONFLICT DO NOTHING;

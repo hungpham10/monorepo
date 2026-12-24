@@ -36,7 +36,7 @@ INSERT INTO ohcl_stores (id, name, website, phone) VALUES
 (29, 'TIỆM VÀNG NGỌC TRÂM QUẬN 4', 'tiemvangngoctramq4.com', '090 107 89 89'),
 (30, 'CÔNG TY TNHH TM VẠN THÔNG', 'www.tiemvangvanthong.com', '028 39502746'),
 (40, 'CÔNG TY TNHH KINH DOANH VÀNG BẠC ĐÁ QUÍ XUÂN TÙNG', 'tiemvangxuantung.com', '032.862.1630')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 SELECT setval(pg_get_serial_sequence('ohcl_stores', 'id'), COALESCE(MAX(id), 1)) FROM ohcl_stores;
 
@@ -53,7 +53,7 @@ INSERT INTO ohcl_store_locations (id, store, address_line, district, province) V
 (5, 1, 'Tầng 1 Nhà B, Toà Tecco, C1', 'Vinh', 'Nghệ An'),
 (6, 1, 'Số 1A Cao Thắng', 'Vinh', 'Nghệ An'),
 (7, 1, 'Số 83 Lê Lợi', 'Thành phố Hưng Yên', 'Hưng Yên')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- ANCARAT (ID từ 10)
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
@@ -64,7 +64,7 @@ INSERT INTO ohcl_store_locations (id, store, address_line, district, province) V
 (14, 2, '243 Xã Đàn, P. Đống Đa', 'Quận Đống Đa', 'Hà Nội'),
 (15, 2, '47 Trần Nhân Tông, P. Hai Bà Trưng', 'Quận Hai Bà Trưng', 'Hà Nội'),
 (16, 2, '24 Trần Hưng Đạo, Phường Hồng Gai', 'TP. Hạ Long', 'Quảng Ninh')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- DOJI (ID từ 100)
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
@@ -123,27 +123,27 @@ INSERT INTO ohcl_store_locations (id, store, address_line, district, province) V
 (152, 3, '172 Hùng Vương, Phường Hải Châu', 'Quận Hải Châu', 'Đà Nẵng'),
 (153, 3, '202-206 Lê Duẩn, Phường Thanh Khê', 'Quận Thanh Khê', 'Đà Nẵng'),
 (154, 3, '105-107 Nguyễn Văn Linh, Phường Hải Châu', 'Quận Hải Châu', 'Đà Nẵng')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- HẢI HỒNG JEWELRY
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
 (155, 4, '32A - 48 Trần Hưng Đạo', 'Thành phố Hải Dương', 'Hải Dương')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- HIỆU VÀNG THANH TÀU
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
 (156, 5, '55 Trần Hưng Đạo, Phường Bồng Sơn', 'Thị xã Hoài Nhơn', 'Bình Định')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- HIỆU VÀNG HOA KIM NGUYÊN
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
 (157, 6, '270 Ông Ích Khiêm, Phường Tân Chính', 'Quận Thanh Khê', 'Đà Nẵng')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- HỒNG PHÚC GOLD
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
 (158, 7, '19-21 Lê Thị Phỉ, P. Mỹ Tho', 'Thành phố Cao Lãnh', 'Đồng Tháp')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- HUYTHANH
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
@@ -182,17 +182,17 @@ INSERT INTO ohcl_store_locations (id, store, address_line, district, province) V
 (191, 8, '197 Trần Nguyên Hãn', 'Lê Chân', 'Hải Phòng'),
 (192, 8, '1K76+77, Tầng 1, GO! Thăng Long, 222 Trần Duy Hưng', 'Cầu Giấy', 'Hà Nội'),
 (193, 8, '689 Tôn Đức Thắng', 'Liên Chiểu', 'Đà Nẵng')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- KIM CHÂU
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
 (194, 9, 'Số 16 - 18 Nguyễn Văn Linh, Tổ 5, Khóm Long Thạnh A', 'Thị xã Tân Châu', 'An Giang')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- HỘI MỸ NGHỆ KIM HOÀN TỈNH CÀ MAU
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
 (195, 10, '8A Hùng Vương, P7', 'Thành phố Cà Mau', 'Cà Mau')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- Cập nhật/Bổ sung danh sách chi nhánh cho Kim Khánh Việt Hùng (Store ID: 11)
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
@@ -202,60 +202,60 @@ INSERT INTO ohcl_store_locations (id, store, address_line, district, province) V
 (198, 11, '86 Hoàng Xuân Hãn, Phường Cẩm Lệ', 'Cẩm Lệ', 'Đà Nẵng'),
 (199, 11, '320 Lý Thường Kiệt, Phường Hội An Tây', 'Hội An', 'Quảng Nam'),
 (200, 11, '799A Nguyễn Lương Bằng, Phường Hải Vân', 'Liên Chiểu', 'Đà Nẵng')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- KIM LONG ĐỒNG THÁP
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
 (209, 12, '6 - 8, Lê Thị Hồng Gấm, P.2', 'Thành phố Cao Lãnh', 'Đồng Tháp')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- KIM NGÂN PHÚC
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
 (210, 13, 'Số 5 Nguyễn Thị Định, Phường Yên Hòa', 'Cầu Giấy', 'Hà Nội'),
 (211, 13, '140 Hoàng Quốc Việt, Phường Nghĩa Đô', 'Cầu Giấy', 'Hà Nội'),
 (212, 13, '247 Đường Nguyễn Văn Cừ, Phường Bồ Đề', 'Long Biên', 'Hà Nội')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- KIM PHÁT GIA HUY
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
 (213, 14, '101/5A Nguyễn Văn Tạo, Ấp 1, Xã Hiệp Phước', 'Huyện Nhà Bè', 'Hồ Chí Minh')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- KIM TÀI NGỌC
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
 (214, 15, '722 Trần Phú, P3', 'Thành phố Bảo Lộc', 'Lâm Đồng')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- KIM THÀNH H
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
 (215, 16, '1394 Tỉnh Lộ 10, P. Tân Tạo', 'Quận Bình Tân', 'Hồ Chí Minh')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- KIM TÍN CẦN THƠ
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
 (216, 17, '171 Đường 30/4, Phường Xuân Khánh', 'Quận Ninh Kiều', 'Cần Thơ')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- MI HỒNG
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
 (217, 18, '306 Bùi Hữu Nghĩa, Phường Gia Định', 'Quận Bình Thạnh', 'Hồ Chí Minh')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- MINH VŨ
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
 (218, 19, '179-181 Đường 30/4, P. Ninh Kiều', 'Quận Ninh Kiều', 'Cần Thơ')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- NGỌC BÌNH
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
 (219, 20, '21 - 23 Nguyễn Du, Phường An Hội', 'Thành phố Vĩnh Long', 'Vĩnh Long'),
 (220, 20, '123B Đại Lộ Đồng Khởi, Phường Phú Khương', 'Thành phố Vĩnh Long', 'Vĩnh Long')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- NGỌC THỊNH
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
 (221, 21, '289 Trưng Nữ Vương', 'Quận Hải Châu', 'Đà Nẵng')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- PHÚ QUÝ
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
@@ -264,7 +264,7 @@ INSERT INTO ohcl_store_locations (id, store, address_line, district, province) V
 (224, 22, 'Số 30 Trần Nhân Tông, Phường Nguyễn Du', 'Quận Hai Bà Trưng', 'Hà Nội'),
 (225, 22, 'Số 167 Trần Não, Phường An Khánh', 'Quận 2', 'Hồ Chí Minh'),
 (226, 22, 'Số 193B Nam Kỳ Khởi Nghĩa, Phường Võ Thị Sáu', 'Quận 3', 'Hồ Chí Minh')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- SJC
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
@@ -302,47 +302,47 @@ INSERT INTO ohcl_store_locations (id, store, address_line, district, province) V
 (258, 23, '4A-5A Hùng Vương, Phường Tân Thành', 'Cà Mau', 'Cà Mau'),
 (259, 23, 'Gian T18, Sense City, 09 Trần Hưng Đạo', 'Cà Mau', 'Cà Mau'),
 (260, 23, '423 Đường Hai Tháng Tư', 'Nha Trang', 'Khánh Hòa')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- HOÀNG CHIÊU
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
 (261, 24, '348-348A Tô Ngọc Vân, Phường Tam Phú', 'Thành phố Thủ Đức', 'Hồ Chí Minh')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- HỒNG NGA
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
 (262, 25, 'Số 48, Đốc Binh Kiều, Phường 2', 'Thành phố Cao Lãnh', 'Đồng Tháp')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- KIM HƯNG PHÁT
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
 (263, 24, '1529 đường Nguyễn Ái Quốc, phường Tân Tiến', 'Thành phố Biên Hòa', 'Đồng Nai')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- MỸ NGỌC
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
 (265, 26, '506 Đường Lê Duẩn', 'Huyện Long Thành', 'Đồng Nai')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- NGỌC THỦY
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
 (276, 37, '182 Đ. Kênh Tân Hóa, Phường Phú Trung', 'Quận Tân Phú', 'Hồ Chí Minh')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- NGỌC TRÂM Q4
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
 (277, 38, '99-99A Tôn Thất Thuyết, Phường 15', 'Quận 4', 'Hồ Chí Minh')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- VẠN THÔNG
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
 (278, 39, '808 Hưng Phú, Phường 10', 'Quận 8', 'Hồ Chí Minh')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- XUÂN TÙNG
 INSERT INTO ohcl_store_locations (id, store, address_line, district, province) VALUES
 (279, 40, '62 Nguyễn Đình Chiểu, Phường 2', 'Thành phố Cao Lãnh', 'Đồng Tháp')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 SELECT setval(pg_get_serial_sequence('ohcl_store_locations', 'id'), COALESCE(MAX(id), 1)) FROM ohcl_store_locations;
 
@@ -351,7 +351,7 @@ INSERT INTO ohcl_symbols (id, broker_id, product_id, name, symbol) VALUES
   (99001, 10, 39, 'Vàng SJC 1 lượng', 'SJC1L'),
   (99002, 10, 39, 'Vàng nhẫn 24K', 'NHAN24K'),
   (99003, 10, 38, 'Trang sức vàng 18K', 'TS18K')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- ===== Mapping store -> symbol + giá hiện tại (price_current.id = mapping.id) =====
 INSERT INTO ohcl_mapping_product_in_store_to_symbol (id, symbol, store, product_name, alias, layer, location) VALUES
@@ -361,7 +361,7 @@ INSERT INTO ohcl_mapping_product_in_store_to_symbol (id, symbol, store, product_
   (99004, 99002, 3,  'Vàng nhẫn DOJI 24K', NULL, 0, NULL),
   (99005, 99001, 2,  'Vàng SJC 1 lượng', NULL, 0, NULL),
   (99006, 99003, 2,  'Trang sức 18K', NULL, 0, NULL)
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 INSERT INTO ohcl_price_current (id, buy, sell) VALUES
   (99001, 152800000, 154800000),
@@ -370,7 +370,7 @@ INSERT INTO ohcl_price_current (id, buy, sell) VALUES
   (99004, 151700000, 153500000),
   (99005, 152400000, 154400000),
   (99006, 138000000, 152000000)
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- ===== Lãi suất ngân hàng mẫu (kênh 0=online, 1=tại quầy), đơn vị %/năm =====
 INSERT INTO ohcl_bank_interest_rate (bank, channel, rate_1, rate_3, rate_6, rate_9, rate_12) VALUES
@@ -382,7 +382,7 @@ INSERT INTO ohcl_bank_interest_rate (bank, channel, rate_1, rate_3, rate_6, rate
   ('Techcombank', 1, 2.20, 2.60, 3.60, 3.90, 4.55),
   ('MBBank',      1, 2.00, 2.40, 3.40, 3.70, 4.45),
   ('ACB',         1, 2.10, 2.50, 3.50, 3.80, 4.50)
-ON CONFLICT (bank, channel) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 SELECT setval(pg_get_serial_sequence('ohcl_symbols', 'id'), COALESCE(MAX(id), 1)) FROM ohcl_symbols;
 SELECT setval(pg_get_serial_sequence('ohcl_mapping_product_in_store_to_symbol', 'id'), COALESCE(MAX(id), 1)) FROM ohcl_mapping_product_in_store_to_symbol;

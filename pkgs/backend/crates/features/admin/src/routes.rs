@@ -1349,9 +1349,74 @@ struct FileRuleBody {
     src: String,
     dest: String,
     #[serde(default)]
+    mode: Option<String>,
+    #[serde(default)]
     required_role_id: Option<i64>,
     #[serde(default)]
     required_role: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct FileListQuery {
+    #[serde(default)]
+    prefix: Option<String>,
+}
+
+const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+const IMAGE_UPDATE_CACHE: &str = "public, max-age=86400, immutable";
+const IMAGE_REDIRECT_CACHE: &str = "public, max-age=300";
+
+fn image_etag(key: &str) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in key.as_bytes() {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("W/\"{hash:x}\"")
+}
+
+fn redirect_allowlist() -> Vec<String> {
+    std::env::var("IMAGE_REDIRECT_HOSTS")
+        .ok()
+        .map(|value| {
+            value
+                .split(',')
+                .map(|host| host.trim().to_string())
+                .filter(|host| !host.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn validate_redirect_target(url: &str) -> Result<(), String> {
+    bundle::validate_redirect_url_with_allowlist(url, &redirect_allowlist())
+}
+
+fn parse_file_mode(raw: Option<&str>) -> Result<bundle::FileMode, String> {
+    match raw.map(str::trim).unwrap_or("s3") {
+        "" | "s3" => Ok(bundle::FileMode::S3),
+        "redirect" => Ok(bundle::FileMode::Redirect),
+        other => Err(format!(
+            "invalid filemap mode \"{other}\": must be \"s3\" or \"redirect\""
+        )),
+    }
+}
+
+fn allowed_image_mime(content_type: &str) -> Option<&'static str> {
+    let mime = content_type
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    match mime.as_str() {
+        "image/webp" => Some("image/webp"),
+        "image/jpeg" => Some("image/jpeg"),
+        "image/png" => Some("image/png"),
+        "image/avif" => Some("image/avif"),
+        "image/gif" => Some("image/gif"),
+        _ => None,
+    }
 }
 
 fn files_list(body: &serde_json::Value) -> Result<Vec<FileRuleBody>, String> {
@@ -1371,8 +1436,9 @@ async fn list_files(
     rt: web::Data<AdminRuntime>,
     user: AdminUser,
     path: web::Path<i64>,
+    query: web::Query<FileListQuery>,
 ) -> HttpResponse {
-    if let Err(resp) = require(&user, "tenant:read") {
+    if let Err(resp) = require(&user, "file:read") {
         return resp;
     }
     let state = match context(&rt) {
@@ -1380,10 +1446,16 @@ async fn list_files(
         Err(resp) => return resp,
     };
     let tenant_id = path.into_inner();
+    let prefix = query.prefix.clone().unwrap_or_default();
+    if !prefix.is_empty() && !prefix.starts_with('/') {
+        return bad_request("prefix must start with '/'");
+    }
     let rows = match pg_all(
         &state.services.db,
-        "SELECT src, dest, required_role_id FROM sys_filemap WHERE tenant_id = $1 ORDER BY LENGTH(src) DESC, src",
-        vec![v_i64(tenant_id)],
+        "SELECT src, dest, mode, required_role_id FROM sys_filemap \
+         WHERE tenant_id = $1 AND ($2 = '' OR starts_with(src, $2)) \
+         ORDER BY LENGTH(src) DESC, src",
+        vec![v_i64(tenant_id), v_str(prefix)],
     )
     .await
     {
@@ -1396,6 +1468,7 @@ async fn list_files(
             serde_json::json!({
                 "src": get_str(r, "src").unwrap_or_default(),
                 "dest": get_str(r, "dest").unwrap_or_default(),
+                "mode": get_str(r, "mode").unwrap_or_else(|_| "s3".to_string()),
                 "required_role_id": get_opt_i64(r, "required_role_id").unwrap_or(None),
             })
         })
@@ -1403,12 +1476,20 @@ async fn list_files(
     HttpResponse::Ok().json(serde_json::json!({ "files": files }))
 }
 
-/// Validate one filemap entry (S3.3): `src` must be a path prefix that
-/// starts and ends with `/`, neither side may contain `..`, `dest` must be
-/// non-empty, must not contain `..`, and must be a relative S3 key (no
-/// leading `/`). Returns a human-readable error string.
-fn validate_file_entry(src: &str, dest: &str) -> Result<(), String> {
-    if let Err(error) = tenant::validate_path_prefix(src) {
+/// Validate one filemap entry. Prefix rules are S3-only; exact file rules may
+/// be S3 (relative key) or redirect (public http/https URL).
+fn validate_file_entry(src: &str, dest: &str, mode: bundle::FileMode) -> Result<(), String> {
+    let is_prefix = src.ends_with('/');
+    if is_prefix {
+        if let Err(error) = tenant::validate_path_prefix(src) {
+            return Err(error.to_string());
+        }
+        if mode == bundle::FileMode::Redirect {
+            return Err(format!(
+                "invalid filemap src \"{src}\": redirect requires an exact file path"
+            ));
+        }
+    } else if let Err(error) = tenant::validate_image_path(src) {
         return Err(error.to_string());
     }
     if src.contains("..") {
@@ -1416,20 +1497,32 @@ fn validate_file_entry(src: &str, dest: &str) -> Result<(), String> {
             "invalid filemap src \"{src}\": must not contain \"..\""
         ));
     }
-    if dest.trim().is_empty() {
-        return Err("invalid filemap dest: must not be empty".to_string());
-    }
-    if dest.contains("..") {
-        return Err(format!(
-            "invalid filemap dest \"{dest}\": must not contain \"..\""
-        ));
-    }
-    if dest.starts_with('/') {
-        return Err(format!(
-            "invalid filemap dest \"{dest}\": must be a relative S3 key"
-        ));
+    match mode {
+        bundle::FileMode::S3 => {
+            if dest.trim().is_empty() {
+                return Err("invalid filemap dest: must not be empty".to_string());
+            }
+            if dest.contains("..") {
+                return Err(format!(
+                    "invalid filemap dest \"{dest}\": must not contain \"..\""
+                ));
+            }
+            if dest.starts_with('/') {
+                return Err(format!(
+                    "invalid filemap dest \"{dest}\": must be a relative S3 key"
+                ));
+            }
+        }
+        bundle::FileMode::Redirect => validate_redirect_target(dest)?,
     }
     Ok(())
+}
+
+fn file_mode_text(mode: bundle::FileMode) -> &'static str {
+    match mode {
+        bundle::FileMode::S3 => "s3",
+        bundle::FileMode::Redirect => "redirect",
+    }
 }
 
 async fn put_files(
@@ -1438,7 +1531,7 @@ async fn put_files(
     path: web::Path<i64>,
     body: web::Json<serde_json::Value>,
 ) -> HttpResponse {
-    if let Err(resp) = require(&user, "tenant:write") {
+    if let Err(resp) = require(&user, "file:write") {
         return resp;
     }
     let state = match context(&rt) {
@@ -1452,7 +1545,14 @@ async fn put_files(
     };
     let mut resolved = Vec::with_capacity(files.len());
     for file in files {
-        if let Err(error) = validate_file_entry(&file.src, &file.dest) {
+        let mode = match parse_file_mode(file.mode.as_deref()) {
+            Ok(mode) => mode,
+            Err(error) => {
+                return HttpResponse::UnprocessableEntity()
+                    .json(serde_json::json!({ "error": error }));
+            }
+        };
+        if let Err(error) = validate_file_entry(&file.src, &file.dest, mode) {
             return HttpResponse::UnprocessableEntity().json(serde_json::json!({ "error": error }));
         }
         let role_id = match resolve_role(
@@ -1466,7 +1566,7 @@ async fn put_files(
             Ok(id) => id,
             Err(resp) => return resp,
         };
-        resolved.push((file, role_id));
+        resolved.push((file, mode, role_id));
     }
     let txn = match state.services.db.begin().await {
         Ok(t) => t,
@@ -1490,14 +1590,16 @@ async fn put_files(
     {
         return db_err(e);
     }
-    for (file, role_id) in &resolved {
+    for (file, mode, role_id) in &resolved {
         if let Err(e) = pg_exec(
             &txn,
-            "INSERT INTO sys_filemap (tenant_id, src, dest, required_role_id) VALUES ($1, $2, $3, $4)",
+            "INSERT INTO sys_filemap (tenant_id, src, dest, mode, required_role_id) \
+             VALUES ($1, $2, $3, $4, $5)",
             vec![
                 v_i64(tenant_id),
                 v_str(file.src.clone()),
                 v_str(file.dest.clone()),
+                v_str(file_mode_text(*mode)),
                 v_opt_i64(*role_id),
             ],
         )
@@ -1511,11 +1613,256 @@ async fn put_files(
     }
     state.trigger.notify();
     HttpResponse::Ok().json(serde_json::json!({
-        "files": resolved.iter().map(|(f, rid)| serde_json::json!({
+        "files": resolved.iter().map(|(f, mode, rid)| serde_json::json!({
             "src": f.src,
             "dest": f.dest,
+            "mode": file_mode_text(*mode),
             "required_role_id": rid,
         })).collect::<Vec<_>>(),
+    }))
+}
+
+/// Resolve an exact image path through the S3 prefix rules and return the
+/// object key. The key is always derived from `sys_filemap`, never from the
+/// request.
+async fn resolve_upload_key(
+    db: &DatabaseConnection,
+    tenant_id: i64,
+    src: &str,
+) -> Result<Option<String>, String> {
+    let row = pg_one(
+        db,
+        "SELECT src, dest FROM sys_filemap \
+         WHERE tenant_id = $1 AND mode = 's3' AND src LIKE '%/' AND starts_with($2, src) \
+         ORDER BY LENGTH(src) DESC LIMIT 1",
+        vec![v_i64(tenant_id), v_str(src.to_string())],
+    )
+    .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let prefix = get_str(&row, "src")?;
+    let dest = get_str(&row, "dest")?;
+    let rest = src.strip_prefix(&prefix).unwrap_or("");
+    if rest.is_empty()
+        || rest.starts_with('/')
+        || rest
+            .split('/')
+            .any(|s| s.is_empty() || s == "." || s == "..")
+    {
+        return Ok(None);
+    }
+    if dest.is_empty() || dest.starts_with('/') || dest.contains("..") {
+        return Ok(None);
+    }
+    let key = format!("{dest}{rest}");
+    if !key.starts_with(&dest) {
+        return Ok(None);
+    }
+    Ok(Some(key))
+}
+
+/// `PUT /tenants/{id}/files/{path:.*}`:
+/// - `image/*` → upload bytes to S3 and upsert an exact `mode=s3` row.
+/// - `application/json` `{ "mode": "redirect", "url": "https://…" }` → upsert
+///   an exact `mode=redirect` row.
+async fn put_file(
+    rt: web::Data<AdminRuntime>,
+    user: AdminUser,
+    path: web::Path<(i64, String)>,
+    req: actix_web::HttpRequest,
+    body: web::Bytes,
+) -> HttpResponse {
+    if let Err(resp) = require(&user, "file:write") {
+        return resp;
+    }
+    let state = match context(&rt) {
+        Ok(s) => s,
+        Err(resp) => return resp,
+    };
+    let (tenant_id, raw_path) = path.into_inner();
+    let raw_path = raw_path.trim_start_matches('/');
+    if raw_path.is_empty() {
+        return bad_request("file path is required");
+    }
+    let src = format!("/{raw_path}");
+    if let Err(e) = tenant::validate_image_path(&src) {
+        return HttpResponse::UnprocessableEntity()
+            .json(serde_json::json!({ "error": e.to_string() }));
+    }
+    if !tenant_exists(&state.services.db, tenant_id)
+        .await
+        .unwrap_or(false)
+    {
+        return not_found(format!("tenant {tenant_id} not found"));
+    }
+    let content_type = req
+        .headers()
+        .get(actix_web::http::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let mime_base = content_type
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+
+    if mime_base == "application/json" {
+        let value: serde_json::Value = match serde_json::from_slice(&body) {
+            Ok(v) => v,
+            Err(e) => return bad_request(format!("invalid JSON body: {e}")),
+        };
+        let mode = value.get("mode").and_then(|v| v.as_str()).unwrap_or("");
+        if mode != "redirect" {
+            return HttpResponse::UnprocessableEntity().json(serde_json::json!({
+                "error": "JSON upload only supports {\"mode\":\"redirect\",\"url\":\"https://…\"}"
+            }));
+        }
+        let Some(url) = value.get("url").and_then(|v| v.as_str()) else {
+            return HttpResponse::UnprocessableEntity().json(serde_json::json!({
+                "error": "redirect url is required"
+            }));
+        };
+        if let Err(e) = validate_redirect_target(url) {
+            return HttpResponse::UnprocessableEntity().json(serde_json::json!({ "error": e }));
+        }
+        if let Err(e) = pg_exec(
+            &state.services.db,
+            "INSERT INTO sys_filemap (tenant_id, src, dest, mode, required_role_id) \
+             VALUES ($1, $2, $3, 'redirect', NULL) \
+             ON CONFLICT (tenant_id, src) DO UPDATE \
+             SET dest = EXCLUDED.dest, mode = 'redirect', required_role_id = NULL",
+            vec![v_i64(tenant_id), v_str(src.clone()), v_str(url)],
+        )
+        .await
+        {
+            return db_err(e);
+        }
+        state.trigger.notify();
+        return HttpResponse::Ok()
+            .insert_header((actix_web::http::header::CACHE_CONTROL, IMAGE_REDIRECT_CACHE))
+            .json(serde_json::json!({
+                "url": format!("/img{src}"),
+                "mode": "redirect",
+                "dest": url,
+                "etag": image_etag(&format!("redirect:{url}")),
+            }));
+    }
+
+    let Some(mime) = allowed_image_mime(&content_type) else {
+        return HttpResponse::UnsupportedMediaType().json(serde_json::json!({
+            "error": "Content-Type must be image/webp, image/jpeg, image/png, image/avif, image/gif or application/json"
+        }));
+    };
+    if body.len() > MAX_IMAGE_BYTES {
+        return HttpResponse::PayloadTooLarge().json(serde_json::json!({
+            "error": format!("image exceeds {MAX_IMAGE_BYTES} bytes")
+        }));
+    }
+    if body.is_empty() {
+        return HttpResponse::UnprocessableEntity()
+            .json(serde_json::json!({ "error": "empty image body" }));
+    }
+    let Some(store) = state.services.storage.clone() else {
+        return unavailable("object storage is not configured");
+    };
+    let key = match resolve_upload_key(&state.services.db, tenant_id, &src).await {
+        Ok(Some(key)) => key,
+        Ok(None) => {
+            return HttpResponse::UnprocessableEntity().json(serde_json::json!({
+                "error": format!("no s3 prefix rule matches \"{src}\"")
+            }));
+        }
+        Err(e) => return db_err(e),
+    };
+    if let Err(e) = store.put(&key, body.to_vec(), mime).await {
+        return db_err(format!("upload object: {e}"));
+    }
+    if let Err(e) = pg_exec(
+        &state.services.db,
+        "INSERT INTO sys_filemap (tenant_id, src, dest, mode, required_role_id) \
+         VALUES ($1, $2, $3, 's3', NULL) \
+         ON CONFLICT (tenant_id, src) DO UPDATE \
+         SET dest = EXCLUDED.dest, mode = 's3', required_role_id = NULL",
+        vec![v_i64(tenant_id), v_str(src.clone()), v_str(key.clone())],
+    )
+    .await
+    {
+        return db_err(e);
+    }
+    state.trigger.notify();
+    HttpResponse::Ok()
+        .insert_header((actix_web::http::header::CACHE_CONTROL, IMAGE_UPDATE_CACHE))
+        .json(serde_json::json!({
+            "url": format!("/img{src}"),
+            "mode": "s3",
+            "dest": key,
+            "etag": image_etag(&key),
+        }))
+}
+
+/// `DELETE /tenants/{id}/files/{path:.*}`: remove the filemap row and, for
+/// `mode=s3`, the object it points at.
+async fn delete_file(
+    rt: web::Data<AdminRuntime>,
+    user: AdminUser,
+    path: web::Path<(i64, String)>,
+) -> HttpResponse {
+    if let Err(resp) = require(&user, "file:write") {
+        return resp;
+    }
+    let state = match context(&rt) {
+        Ok(s) => s,
+        Err(resp) => return resp,
+    };
+    let (tenant_id, raw_path) = path.into_inner();
+    let raw_path = raw_path.trim_start_matches('/');
+    if raw_path.is_empty() {
+        return bad_request("file path is required");
+    }
+    let src = format!("/{raw_path}");
+    if let Err(e) = tenant::validate_image_path(&src) {
+        return HttpResponse::UnprocessableEntity()
+            .json(serde_json::json!({ "error": e.to_string() }));
+    }
+    let row = match pg_one(
+        &state.services.db,
+        "SELECT dest, mode FROM sys_filemap WHERE tenant_id = $1 AND src = $2",
+        vec![v_i64(tenant_id), v_str(src.clone())],
+    )
+    .await
+    {
+        Ok(Some(row)) => row,
+        Ok(None) => return not_found(format!("file \"{src}\" not found")),
+        Err(e) => return db_err(e),
+    };
+    let dest = get_str(&row, "dest").unwrap_or_default();
+    let mode = get_str(&row, "mode").unwrap_or_else(|_| "s3".to_string());
+    if mode == "s3" {
+        let Some(store) = state.services.storage.clone() else {
+            return unavailable("object storage is not configured");
+        };
+        if let Err(e) = store.delete(&dest).await {
+            return db_err(format!("delete object: {e}"));
+        }
+    }
+    if let Err(e) = pg_exec(
+        &state.services.db,
+        "DELETE FROM sys_filemap WHERE tenant_id = $1 AND src = $2",
+        vec![v_i64(tenant_id), v_str(src.clone())],
+    )
+    .await
+    {
+        return db_err(e);
+    }
+    state.trigger.notify();
+    HttpResponse::Ok().json(serde_json::json!({
+        "deleted": true,
+        "src": src,
+        "dest": dest,
+        "mode": mode,
     }))
 }
 
@@ -2071,6 +2418,12 @@ fn register(cfg: &mut web::ServiceConfig) {
                 .route(web::get().to(list_files))
                 .route(web::put().to(put_files)),
         )
+        .service(
+            web::resource("/tenants/{tenant_id}/files/{path:.*}")
+                .app_data(web::PayloadConfig::new(MAX_IMAGE_BYTES + 1024 * 1024))
+                .route(web::put().to(put_file))
+                .route(web::delete().to(delete_file)),
+        )
         // UI documents
         .service(
             web::resource("/tenants/{tenant_id}/ui/screens").route(web::get().to(list_ui_screens)),
@@ -2208,29 +2561,95 @@ mod tests {
 
 #[cfg(test)]
 mod filemap_validation_tests {
-    use super::validate_file_entry;
+    use super::{
+        allowed_image_mime, parse_file_mode, validate_file_entry, validate_redirect_target,
+    };
+    use bundle::FileMode;
+
+    fn validate_file_entry_v2(src: &str, dest: &str) -> Result<(), String> {
+        validate_file_entry(src, dest, FileMode::S3)
+    }
 
     #[test]
     fn accepts_valid_entry() {
-        assert!(validate_file_entry("/products/", "petverse/catalog/").is_ok());
-        assert!(validate_file_entry("/staff/", "petverse/staff/").is_ok());
+        assert!(validate_file_entry_v2("/products/", "petverse/catalog/").is_ok());
+        assert!(validate_file_entry_v2("/staff/", "petverse/staff/").is_ok());
+        assert!(
+            validate_file_entry("/products/a.webp", "petverse/catalog/a.webp", FileMode::S3)
+                .is_ok()
+        );
     }
 
     #[test]
     fn rejects_src_not_anchored() {
-        assert!(validate_file_entry("products/", "petverse/catalog/").is_err());
-        assert!(validate_file_entry("/products", "petverse/catalog/").is_err());
+        assert!(validate_file_entry_v2("products/", "petverse/catalog/").is_err());
+        assert!(validate_file_entry_v2("/products", "petverse/catalog/").is_ok());
+        assert!(validate_file_entry_v2("products/a.webp", "petverse/catalog/a.webp").is_err());
     }
 
     #[test]
     fn rejects_traversal() {
-        assert!(validate_file_entry("/products/../secret/", "petverse/catalog/").is_err());
-        assert!(validate_file_entry("/products/", "../etc/passwd").is_err());
+        assert!(validate_file_entry_v2("/products/../secret/", "petverse/catalog/").is_err());
+        assert!(validate_file_entry_v2("/products/", "../etc/passwd").is_err());
+        assert!(validate_file_entry("/products/%2e%2e/a.webp", "k", FileMode::S3).is_err());
+        assert!(validate_file_entry("/products\\a.webp", "k", FileMode::S3).is_err());
     }
 
     #[test]
     fn rejects_empty_or_absolute_dest() {
-        assert!(validate_file_entry("/products/", "   ").is_err());
-        assert!(validate_file_entry("/products/", "/etc/passwd").is_err());
+        assert!(validate_file_entry_v2("/products/", "   ").is_err());
+        assert!(validate_file_entry_v2("/products/", "/etc/passwd").is_err());
+    }
+
+    #[test]
+    fn accepts_valid_redirect_only_for_exact_paths() {
+        assert!(
+            validate_file_entry(
+                "/products/promo.webp",
+                "https://cdn.example.com/promo.webp",
+                FileMode::Redirect
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_file_entry(
+                "/products/",
+                "https://cdn.example.com/promo.webp",
+                FileMode::Redirect
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn redirect_url_rejects_bad_schemes_userinfo_and_private_hosts() {
+        assert!(validate_redirect_target("https://cdn.example.com/a.webp").is_ok());
+        assert!(validate_redirect_target("http://cdn.example.com/a.webp").is_ok());
+        assert!(validate_redirect_target("ftp://cdn.example.com/a.webp").is_err());
+        assert!(validate_redirect_target("https://user:pass@cdn.example.com/a.webp").is_err());
+        assert!(validate_redirect_target("http://127.0.0.1/a.webp").is_err());
+        assert!(validate_redirect_target("http://10.0.0.5/a.webp").is_err());
+        assert!(validate_redirect_target("http://192.168.1.10/a.webp").is_err());
+        assert!(validate_redirect_target("http://172.16.0.1/a.webp").is_err());
+        assert!(validate_redirect_target("http://localhost/a.webp").is_err());
+        assert!(validate_redirect_target("http://169.254.169.254/latest").is_err());
+        assert!(validate_redirect_target("http://[::1]/a.webp").is_err());
+    }
+
+    #[test]
+    fn parses_modes_and_mime_allowlist() {
+        assert_eq!(parse_file_mode(None).unwrap(), FileMode::S3);
+        assert_eq!(parse_file_mode(Some("s3")).unwrap(), FileMode::S3);
+        assert_eq!(
+            parse_file_mode(Some("redirect")).unwrap(),
+            FileMode::Redirect
+        );
+        assert!(parse_file_mode(Some("other")).is_err());
+        assert_eq!(
+            allowed_image_mime("image/webp; charset=x"),
+            Some("image/webp")
+        );
+        assert!(allowed_image_mime("image/svg+xml").is_none());
+        assert!(allowed_image_mime("text/html").is_none());
     }
 }

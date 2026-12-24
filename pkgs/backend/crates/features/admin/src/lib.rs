@@ -48,6 +48,9 @@ pub struct AdminServices {
     pub tokens: TokenServices,
     pub auth: AuthServices,
     pub db: DatabaseConnection,
+    /// S3-compatible object store for image uploads; `None` when S3 is not
+    /// configured (upload/delete of S3 objects then fail closed with 503).
+    pub storage: Option<Arc<dyn storage::ObjectStore>>,
     pub auth_store: Arc<auth::AuthStore>,
     pub master_key: MasterKey,
     /// `sys_api_map`: HTTP API schemas + jq parser execution.
@@ -82,6 +85,9 @@ impl AdminServices {
         ));
         let content = Arc::new(ContentService::new(db.clone()));
         let tokens = TokenServices::new(token_store);
+        let object_store = storage::S3Store::from_env()
+            .await
+            .map(|store| Arc::new(store) as Arc<dyn storage::ObjectStore>);
 
         let auth_store = Arc::new(auth::AuthStore::new(db.clone()));
         let auth = AuthServices::new(auth_store.clone());
@@ -91,6 +97,7 @@ impl AdminServices {
             tokens,
             auth,
             db,
+            storage: object_store,
             auth_store,
             master_key,
             api,

@@ -146,6 +146,7 @@ pub struct LoadedSitemap {
 pub struct LoadedFile {
     pub src: String,
     pub dest: String,
+    pub mode: bundle::FileMode,
     pub required_role: Option<String>,
 }
 
@@ -647,7 +648,7 @@ async fn load_source_in<C: ConnectionTrait>(
 
         let file_rows = query_rows(
             conn,
-            "SELECT src, dest, required_role_id FROM sys_filemap \
+            "SELECT src, dest, mode, required_role_id FROM sys_filemap \
              WHERE tenant_id = $1 ORDER BY LENGTH(src) DESC, src",
             vec![Value::from(tenant_id)],
         )
@@ -660,6 +661,18 @@ async fn load_source_in<C: ConnectionTrait>(
             let dest: String = r
                 .try_get("", "dest")
                 .map_err(|e| GenerateError::Load(e.to_string()))?;
+            let mode_text: String = r
+                .try_get("", "mode")
+                .map_err(|e| GenerateError::Load(e.to_string()))?;
+            let mode = match mode_text.as_str() {
+                "s3" => bundle::FileMode::S3,
+                "redirect" => bundle::FileMode::Redirect,
+                other => {
+                    return Err(GenerateError::Invalid(format!(
+                        "tenant {tenant_id} filemap \"{src}\" has invalid mode \"{other}\""
+                    )));
+                }
+            };
             let required_role_id: Option<i64> = r
                 .try_get("", "required_role_id")
                 .map_err(|e| GenerateError::Load(e.to_string()))?;
@@ -680,6 +693,7 @@ async fn load_source_in<C: ConnectionTrait>(
             files.push(LoadedFile {
                 src,
                 dest,
+                mode,
                 required_role,
             });
         }
@@ -969,6 +983,7 @@ fn assemble_with(
             .map(|f| FileRule {
                 src: f.src.clone(),
                 dest: f.dest.clone(),
+                mode: f.mode,
                 required_roles: f.required_role.clone().into_iter().collect(),
             })
             .collect();
@@ -1551,6 +1566,7 @@ mod tests {
             files: vec![LoadedFile {
                 src: "/products/".into(),
                 dest: "petverse/catalog/".into(),
+                mode: bundle::FileMode::S3,
                 required_role: None,
             }],
             ui_screens: vec![],

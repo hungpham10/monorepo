@@ -38,6 +38,9 @@ pub enum TenantError {
     #[error("invalid path prefix: {0} (must start and end with /)")]
     InvalidPathPrefix(String),
 
+    #[error("invalid image path: {0}")]
+    InvalidImagePath(String),
+
     #[error("reserved slug: {0}")]
     ReservedSlug(String),
 

@@ -24,3 +24,5 @@ thiserror = { workspace = true }
 chrono = { version = "0.4", features = ["serde"] }
 reqwest = { workspace = true }
 tokio = { workspace = true, features = ["sync", "rt", "time"] }
+storage = { path = "../../libraries/storage" }
+url = { workspace = true }

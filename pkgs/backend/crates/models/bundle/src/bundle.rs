@@ -107,13 +107,25 @@ pub struct Role {
     pub permissions: Vec<String>,
 }
 
-/// Filemap entry: URL prefix → S3 key prefix (`docs/06 §4`).
+/// Filemap entry: URL prefix → S3 key prefix, or a single URL path → S3 key /
+/// external redirect (`docs/06 §4`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FileRule {
     pub src: String,
     pub dest: String,
+    #[serde(default)]
+    pub mode: FileMode,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub required_roles: Vec<String>,
+}
+
+/// How a filemap entry is served: from S3 or as a redirect to an external URL.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FileMode {
+    #[default]
+    S3,
+    Redirect,
 }
 
 /// Explicit sitemap overrides merged with Astro/Snapshot URLs.

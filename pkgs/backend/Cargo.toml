@@ -8,6 +8,7 @@ members = [
 	"crates/libraries/crypto",
 	"crates/libraries/jq",
 	"crates/libraries/search",
+	"crates/libraries/storage",
 	"crates/features/tenant",
 	"crates/features/auth",
 	"crates/features/token",

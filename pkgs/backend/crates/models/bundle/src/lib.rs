@@ -9,9 +9,12 @@ pub mod ui;
 pub mod validate;
 
 pub use bundle::{
-    Bundle, FileRule, Oidc, Role, Rule, RuleMode, Secret, Secrets, Sitemap, SitemapEntry, Tenant,
-    Theme,
+    Bundle, FileMode, FileRule, Oidc, Role, Rule, RuleMode, Secret, Secrets, Sitemap, SitemapEntry,
+    Tenant, Theme,
 };
 pub use rule::{normalize_path, resolve_rule};
 pub use ui::{Binding, DataSource, Hydration, Screen, Section, SectionProps, Style, UiDoc};
-pub use validate::{BundleError, normalize_host, validate, validate_ui};
+pub use validate::{
+    BundleError, normalize_host, validate, validate_redirect_url,
+    validate_redirect_url_with_allowlist, validate_ui,
+};

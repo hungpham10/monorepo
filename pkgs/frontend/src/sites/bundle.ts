@@ -27,9 +27,12 @@ export interface Role {
   permissions?: string[];
 }
 
+export type FileMode = 's3' | 'redirect';
+
 export interface FileRule {
   src: string;
   dest: string;
+  mode?: FileMode;
   required_roles?: string[];
 }
 

@@ -15,10 +15,9 @@ use crate::resolve::{
 };
 use crate::types::{
     BankRateGql, CandleGql, ExchangeRateGql, FilterCategoryGql, FilterOptionGql, GoldLocationGql,
-    GoldPriceGql, GoldProductGql, GoldProductHistoryGql, GoldPricePointGql,
-    GoldStoreGql, NavigationItemGql, ProductConnectionGql,
-    ProductFilterInput, ProductGql, ProductSummaryGql, ScreenGql, ScreenParams, SectionGql,
-    SiteInfoGql, SlotGql,
+    GoldPriceGql, GoldPricePointGql, GoldProductGql, GoldProductHistoryGql, GoldStoreGql,
+    NavigationItemGql, ProductConnectionGql, ProductFilterInput, ProductGql, ProductSummaryGql,
+    ScreenGql, ScreenParams, SectionGql, SiteInfoGql, SlotGql,
 };
 
 pub struct Query;

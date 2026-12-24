@@ -1,4 +1,5 @@
-//! S3 object access for image serving (`/img/<src>`).
+//! S3 object access shared by the public image route (`/img/<src>`) and the
+//! admin file endpoints.
 //!
 //! The bucket is private: the public edge only ever sees `/img/<src>`, and the
 //! backend is the component that resolves `src` → S3 key through the tenant
@@ -17,12 +18,29 @@ pub struct Object {
     pub content_type: String,
 }
 
-/// Object storage contract used by the image route. Mocked in tests so the
-/// resolution/security logic is tested without AWS.
+#[derive(Debug, thiserror::Error)]
+pub enum StorageError {
+    #[error("object storage is not configured")]
+    NotConfigured,
+    #[error("object storage error: {0}")]
+    Aws(String),
+}
+
+/// Object storage contract used by the image and admin routes. Mocked in
+/// tests so resolution/security logic is tested without AWS.
 #[async_trait::async_trait]
 pub trait ObjectStore: Send + Sync {
     /// Fetch `key`; `None` when the bucket does not hold it.
     async fn get(&self, key: &str) -> Option<Object>;
+
+    /// Create or overwrite `key` with `body` and `content_type`.
+    async fn put(&self, key: &str, body: Vec<u8>, content_type: &str) -> Result<(), StorageError>;
+
+    /// Remove `key` (idempotent when the object does not exist).
+    async fn delete(&self, key: &str) -> Result<(), StorageError>;
+
+    /// List keys under `prefix` (all pages, sorted).
+    async fn list(&self, prefix: &str) -> Result<Vec<String>, StorageError>;
 }
 
 pub struct S3Store {
@@ -137,6 +155,64 @@ impl ObjectStore for S3Store {
             body: out.body,
             content_type,
         })
+    }
+
+    async fn put(&self, key: &str, body: Vec<u8>, content_type: &str) -> Result<(), StorageError> {
+        self.client
+            .put_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .content_type(content_type)
+            .body(ByteStream::from(body))
+            .send()
+            .await
+            .map_err(|err| StorageError::Aws(err.to_string()))?;
+        Ok(())
+    }
+
+    async fn delete(&self, key: &str) -> Result<(), StorageError> {
+        self.client
+            .delete_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .send()
+            .await
+            .map_err(|err| StorageError::Aws(err.to_string()))?;
+        Ok(())
+    }
+
+    async fn list(&self, prefix: &str) -> Result<Vec<String>, StorageError> {
+        let mut keys = Vec::new();
+        let mut continuation_token: Option<String> = None;
+        loop {
+            let mut req = self
+                .client
+                .list_objects_v2()
+                .bucket(&self.bucket)
+                .prefix(prefix);
+            if let Some(token) = continuation_token.as_deref() {
+                req = req.continuation_token(token);
+            }
+            let out = req
+                .send()
+                .await
+                .map_err(|err| StorageError::Aws(err.to_string()))?;
+            for obj in out.contents() {
+                if let Some(key) = obj.key() {
+                    keys.push(key.to_string());
+                }
+            }
+            if out.is_truncated() == Some(true) {
+                continuation_token = out.next_continuation_token().map(str::to_string);
+                if continuation_token.is_none() {
+                    break;
+                }
+            } else {
+                break;
+            }
+        }
+        keys.sort();
+        Ok(keys)
     }
 }
 

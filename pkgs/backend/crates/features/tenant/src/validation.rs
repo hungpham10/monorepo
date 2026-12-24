@@ -71,6 +71,34 @@ pub fn validate_path_prefix(prefix: &str) -> Result<()> {
     Ok(())
 }
 
+/// Validate a concrete image path (an exact file, not a prefix): must be
+/// absolute, must not end with `/`, and must not carry traversal or
+/// percent-encoded separators/dots that a proxy could decode later.
+pub fn validate_image_path(path: &str) -> Result<()> {
+    let invalid = || TenantError::InvalidImagePath(path.to_string());
+    if !path.starts_with('/') || path.ends_with('/') || path.len() < 2 {
+        return Err(invalid());
+    }
+    if path.contains('\\') || path.contains('\0') || path.contains("..") {
+        return Err(invalid());
+    }
+    if path.contains('?') || path.contains('#') {
+        return Err(invalid());
+    }
+    let lower = path.to_ascii_lowercase();
+    if lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c") {
+        return Err(invalid());
+    }
+    if path
+        .split('/')
+        .skip(1)
+        .any(|segment| segment.is_empty() || segment == "." || segment == "..")
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -109,5 +137,20 @@ mod tests {
         assert!(validate_path_prefix("/").is_err()); // too short
         assert!(validate_path_prefix("products/").is_err()); // missing leading /
         assert!(validate_path_prefix("/products").is_err()); // missing trailing /
+    }
+
+    #[test]
+    fn test_validate_image_path() {
+        assert!(validate_image_path("/products/a.webp").is_ok());
+        assert!(validate_image_path("/a.png").is_ok());
+        assert!(validate_image_path("products/a.webp").is_err());
+        assert!(validate_image_path("/products/").is_err());
+        assert!(validate_image_path("/products/../secret").is_err());
+        assert!(validate_image_path("/products/%2e%2e/secret").is_err());
+        assert!(validate_image_path("/products/a%2Fb.webp").is_err());
+        assert!(validate_image_path("/products\\a.webp").is_err());
+        assert!(validate_image_path("/products//a.webp").is_err());
+        assert!(validate_image_path("/products/a.webp?x=1").is_err());
+        assert!(validate_image_path("/products/a..b.webp").is_err());
     }
 }

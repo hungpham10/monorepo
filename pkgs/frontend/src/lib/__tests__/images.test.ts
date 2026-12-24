@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { imageUrl } from '../images';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { cdnImage, imageUrl } from '../images';
 
 describe('lib/images.imageUrl', () => {
   it('prefixes bare keys with /img/', () => {
@@ -22,5 +22,63 @@ describe('lib/images.imageUrl', () => {
     expect(imageUrl(null)).toBe('');
     expect(imageUrl(undefined)).toBe('');
     expect(imageUrl('')).toBe('');
+  });
+});
+
+describe('lib/images.cdnImage', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('builds an absolute wsrv.nl URL with w/h/output/q', () => {
+    expect(
+      cdnImage('/img/products/a.webp', 'https://shop.example', {
+        width: 300,
+        height: 200,
+        quality: 75,
+      }),
+    ).toBe(
+      'https://wsrv.nl/?url=https%3A%2F%2Fshop.example%2Fimg%2Fproducts%2Fa.webp&w=300&h=200&output=webp&q=75',
+    );
+  });
+
+  it('keeps absolute src in the url param and defaults format/quality', () => {
+    expect(cdnImage('https://cdn.example.com/a.jpg', 'https://shop.example')).toBe(
+      'https://wsrv.nl/?url=https%3A%2F%2Fcdn.example.com%2Fa.jpg&output=webp&q=80',
+    );
+  });
+
+  it('returns empty/data URIs unchanged', () => {
+    expect(cdnImage('', 'https://shop.example')).toBe('');
+    expect(cdnImage('data:image/png;base64,xx', 'https://shop.example')).toBe(
+      'data:image/png;base64,xx',
+    );
+  });
+
+  it('skips SVG unless another format is requested', () => {
+    expect(cdnImage('/images/a.svg', 'https://shop.example')).toBe('/images/a.svg');
+    expect(cdnImage('/images/a.svg', 'https://shop.example', { format: 'svg' })).toBe(
+      '/images/a.svg',
+    );
+    expect(cdnImage('/images/a.svg', 'https://shop.example', { format: 'png' })).toContain(
+      'output=png',
+    );
+  });
+
+  it('can be disabled and configured via env', () => {
+    vi.stubEnv('PUBLIC_IMAGE_PROXY', 'none');
+    expect(cdnImage('/img/a.webp', 'https://shop.example')).toBe('/img/a.webp');
+    vi.unstubAllEnvs();
+
+    vi.stubEnv('PUBLIC_IMAGE_PROXY_BASE', 'https://img-proxy.example/');
+    expect(cdnImage('/img/a.webp', 'https://shop.example')).toContain(
+      'https://img-proxy.example/?url=',
+    );
+  });
+
+  it('bypasses configured protected prefixes', () => {
+    vi.stubEnv('PUBLIC_IMAGE_PROXY_BYPASS_PREFIXES', '/img/staff/,/img/private/');
+    expect(cdnImage('/img/staff/a.webp', 'https://shop.example')).toBe('/img/staff/a.webp');
+    expect(cdnImage('/img/products/a.webp', 'https://shop.example')).toContain('wsrv.nl');
   });
 });

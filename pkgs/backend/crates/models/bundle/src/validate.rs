@@ -4,8 +4,154 @@
 //! an exporter bug report lists all broken invariants at once.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::net::{Ipv4Addr, Ipv6Addr};
 
-use crate::bundle::{Bundle, RuleMode};
+use crate::bundle::{Bundle, FileMode, RuleMode};
+
+/// Whether `url` is a safe external image redirect target: http(s) only, no
+/// userinfo, and the host must be a public non-loopback/non-private address
+/// (or a domain name that is not a local-only suffix).
+pub fn validate_redirect_url(url: &str) -> Result<(), String> {
+    validate_redirect_url_with_allowlist(url, &[])
+}
+
+/// Same as [`validate_redirect_url`] plus an optional host allowlist. When
+/// `allowlist` is non-empty the host must match an entry exactly or be a
+/// subdomain of one.
+pub fn validate_redirect_url_with_allowlist(url: &str, allowlist: &[String]) -> Result<(), String> {
+    let parsed =
+        url::Url::parse(url).map_err(|e| format!("invalid redirect URL \"{url}\": {e}"))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err(format!("redirect URL \"{url}\" must use http or https"));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(format!("redirect URL \"{url}\" must not contain userinfo"));
+    }
+    let Some(host) = parsed.host_str() else {
+        return Err(format!("redirect URL \"{url}\" has no host"));
+    };
+    let host_lower = host.trim_end_matches('.').to_ascii_lowercase();
+    if host_lower.is_empty() {
+        return Err(format!("redirect URL \"{url}\" has no host"));
+    }
+    if host_lower == "localhost"
+        || host_lower.ends_with(".localhost")
+        || host_lower.ends_with(".local")
+    {
+        return Err(format!("redirect URL \"{url}\" host \"{host}\" is local"));
+    }
+    match parsed.host() {
+        Some(url::Host::Ipv4(ip)) => {
+            if !is_public_ipv4(ip) {
+                return Err(format!(
+                    "redirect URL \"{url}\" host \"{host}\" is not public"
+                ));
+            }
+        }
+        Some(url::Host::Ipv6(ip)) => {
+            if !is_public_ipv6(ip) {
+                return Err(format!(
+                    "redirect URL \"{url}\" host \"{host}\" is not public"
+                ));
+            }
+        }
+        Some(url::Host::Domain(_)) => {}
+        None => return Err(format!("redirect URL \"{url}\" has no host")),
+    }
+    if !allowlist.is_empty() {
+        let allowed = allowlist.iter().any(|entry| {
+            let entry = entry.trim().trim_end_matches('.').to_ascii_lowercase();
+            !entry.is_empty() && (host_lower == entry || host_lower.ends_with(&format!(".{entry}")))
+        });
+        if !allowed {
+            return Err(format!(
+                "redirect URL host \"{host}\" is not in IMAGE_REDIRECT_HOSTS"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn is_public_ipv4(ip: Ipv4Addr) -> bool {
+    let o = ip.octets();
+    let is_private = o[0] == 10
+        || (o[0] == 172 && (16..=31).contains(&o[1]))
+        || (o[0] == 192 && o[1] == 168)
+        || (o[0] == 169 && o[1] == 254)
+        || o[0] == 127
+        || o[0] == 0
+        || (o[0] == 100 && (64..=127).contains(&o[1]));
+    !is_private
+}
+
+fn is_public_ipv6(ip: Ipv6Addr) -> bool {
+    if ip.is_loopback() || ip.is_unspecified() {
+        return false;
+    }
+    let segments = ip.segments();
+    let first = segments[0];
+    // fc00::/7 unique local, fe80::/10 link local, ff00::/8 multicast.
+    !((first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80 || (first & 0xff00) == 0xff00)
+}
+
+fn validate_file_rule(slug: &str, file: &crate::bundle::FileRule, errors: &mut Vec<BundleError>) {
+    let where_ = format!("tenant \"{slug}\" files[]");
+    let src = &file.src;
+    if !src.starts_with('/') {
+        errors.push(err(
+            "files",
+            format!("{where_} src \"{src}\" must start with '/'"),
+        ));
+    }
+    let is_prefix = src.ends_with('/');
+    if is_prefix {
+        if src.len() < 2 {
+            errors.push(err("files", format!("{where_} src \"{src}\" is too short")));
+        }
+    } else {
+        let invalid = src.contains("..")
+            || src.contains('\\')
+            || src.contains('\0')
+            || src.contains('?')
+            || src.contains('#')
+            || src
+                .split('/')
+                .skip(1)
+                .any(|s| s.is_empty() || s == "." || s == "..");
+        let lower = src.to_ascii_lowercase();
+        if invalid || lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c") {
+            errors.push(err(
+                "files",
+                format!("{where_} src \"{src}\" is not a safe image path"),
+            ));
+        }
+    }
+    match file.mode {
+        FileMode::S3 => {
+            if file.dest.trim().is_empty() || file.dest.starts_with('/') || file.dest.contains("..")
+            {
+                errors.push(err(
+                    "files",
+                    format!(
+                        "{where_} s3 dest \"{}\" must be a relative key without traversal",
+                        file.dest
+                    ),
+                ));
+            }
+        }
+        FileMode::Redirect => {
+            if is_prefix {
+                errors.push(err(
+                    "files",
+                    format!("{where_} redirect src \"{src}\" must be an exact file path"),
+                ));
+            }
+            if let Err(message) = validate_redirect_url(&file.dest) {
+                errors.push(err("files", format!("{where_} {message}")));
+            }
+        }
+    }
+}
 
 /// One validation problem. Never panics; the exporter/loader decides policy.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,15 +264,7 @@ pub fn validate(bundle: &Bundle) -> Result<(), Vec<BundleError>> {
         }
 
         for file in &tenant.files {
-            if !file.src.starts_with('/') || !file.src.ends_with('/') {
-                errors.push(err(
-                    "files",
-                    format!(
-                        "tenant \"{slug}\" files[].src \"{}\" must start and end with '/'",
-                        file.src
-                    ),
-                ));
-            }
+            validate_file_rule(slug, file, &mut errors);
         }
 
         for rule in &tenant.rules {

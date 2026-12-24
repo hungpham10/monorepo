@@ -2,6 +2,7 @@
   import { compareStore } from '../../stores/compareStore';
   import { openCompareConflict } from '../../stores/compareUiStore';
   import { imageUrl } from '../../lib/images';
+  import CdnImage from '../shared/CdnImage.svelte';
   import type { Product } from '../../lib/mocks/products';
 
   export let product: Product;
@@ -24,7 +25,7 @@
     <!-- Ảnh sản phẩm: Figma 130×130 at rel(17,17) -->
     <div class="lc-product-card-media">
       {#if product.image_url}
-        <img src={imageUrl(product.image_url)} alt={product.name} loading="lazy" class="lc-product-card-img" />
+        <CdnImage src={imageUrl(product.image_url)} alt={product.name} class="lc-product-card-img" />
       {:else}
         <span class="text-xs text-gray-400">Ảnh sản phẩm</span>
       {/if}

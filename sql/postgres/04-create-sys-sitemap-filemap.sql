@@ -4,16 +4,98 @@ CREATE TABLE IF NOT EXISTS sys_sitemap (
     tenant_id        BIGINT NOT NULL,
     created_at       TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     updated_at       TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-    loc              VARCHAR(500) NOT NULL,
-    freq             VARCHAR(50)  NOT NULL DEFAULT 'weekly',
+    loc              TEXT NOT NULL,
+    freq             VARCHAR(100) NOT NULL DEFAULT 'weekly',
     priority         DOUBLE PRECISION NOT NULL DEFAULT 0.5,
     hidden           BOOLEAN NOT NULL DEFAULT TRUE,
-    required_role_id BIGINT DEFAULT NULL REFERENCES sys_role(id) ON DELETE SET NULL,
+    required_role_id BIGINT DEFAULT NULL,
 
     CONSTRAINT uk_sys_sitemap_tenant_loc UNIQUE (tenant_id, loc),
+    CONSTRAINT fk_sys_sitemap_role
+      FOREIGN KEY (required_role_id) REFERENCES sys_role(id) ON DELETE SET NULL,
     CONSTRAINT ck_sys_sitemap_hidden_role
       CHECK (NOT hidden OR required_role_id IS NOT NULL)
 );
+
+-- Reconcile legacy sys_sitemap: production had loc/freq/priority nullable and
+-- was missing hidden/required_role_id + role FK/check.
+ALTER TABLE sys_sitemap ADD COLUMN IF NOT EXISTS hidden BOOLEAN;
+ALTER TABLE sys_sitemap ADD COLUMN IF NOT EXISTS required_role_id BIGINT;
+
+DO $$
+DECLARE
+  v_bad INT;
+BEGIN
+  UPDATE sys_sitemap SET hidden = FALSE WHERE hidden IS NULL;
+  ALTER TABLE sys_sitemap ALTER COLUMN hidden SET DEFAULT TRUE;
+  ALTER TABLE sys_sitemap ALTER COLUMN hidden SET NOT NULL;
+
+  SELECT count(*) INTO v_bad FROM sys_sitemap WHERE tenant_id IS NULL;
+  IF v_bad > 0 THEN
+    RAISE EXCEPTION 'sys_sitemap has % row(s) with NULL tenant_id; resolve them before SET NOT NULL', v_bad;
+  END IF;
+  SELECT count(*) INTO v_bad FROM sys_sitemap WHERE loc IS NULL;
+  IF v_bad > 0 THEN
+    RAISE EXCEPTION 'sys_sitemap has % row(s) with NULL loc; resolve them before SET NOT NULL', v_bad;
+  END IF;
+
+  UPDATE sys_sitemap SET freq = 'weekly' WHERE freq IS NULL;
+  UPDATE sys_sitemap SET priority = 0.5 WHERE priority IS NULL;
+
+  ALTER TABLE sys_sitemap ALTER COLUMN tenant_id SET NOT NULL;
+  ALTER TABLE sys_sitemap ALTER COLUMN loc SET NOT NULL;
+  ALTER TABLE sys_sitemap ALTER COLUMN freq SET DEFAULT 'weekly';
+  ALTER TABLE sys_sitemap ALTER COLUMN freq SET NOT NULL;
+  ALTER TABLE sys_sitemap ALTER COLUMN priority SET DEFAULT 0.5;
+  ALTER TABLE sys_sitemap ALTER COLUMN priority SET NOT NULL;
+
+  SELECT count(*) INTO v_bad
+  FROM sys_sitemap
+  WHERE hidden AND required_role_id IS NULL;
+  IF v_bad > 0 THEN
+    RAISE EXCEPTION 'sys_sitemap has % hidden row(s) without required_role_id; set required_role_id or hidden=false before adding check', v_bad;
+  END IF;
+  SELECT count(*) INTO v_bad
+  FROM sys_sitemap s
+  LEFT JOIN sys_role r ON r.id = s.required_role_id
+  WHERE s.required_role_id IS NOT NULL AND r.id IS NULL;
+  IF v_bad > 0 THEN
+    RAISE EXCEPTION 'sys_sitemap has % row(s) whose required_role_id does not exist in sys_role', v_bad;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint c
+    JOIN pg_class t ON t.oid = c.conrelid
+    JOIN pg_namespace n ON n.oid = t.relnamespace
+    WHERE n.nspname = current_schema() AND t.relname = 'sys_sitemap'
+      AND c.conname = 'fk_sys_sitemap_role'
+  ) THEN
+    ALTER TABLE sys_sitemap ADD CONSTRAINT fk_sys_sitemap_role
+      FOREIGN KEY (required_role_id) REFERENCES sys_role(id) ON DELETE SET NULL;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint c
+    JOIN pg_class t ON t.oid = c.conrelid
+    JOIN pg_namespace n ON n.oid = t.relnamespace
+    WHERE n.nspname = current_schema() AND t.relname = 'sys_sitemap'
+      AND c.conname = 'ck_sys_sitemap_hidden_role'
+  ) THEN
+    ALTER TABLE sys_sitemap ADD CONSTRAINT ck_sys_sitemap_hidden_role
+      CHECK (NOT hidden OR required_role_id IS NOT NULL);
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_index i ON i.indexrelid = c.oid
+    WHERE n.nspname = current_schema()
+      AND c.relname IN ('uk_sys_sitemap_tenant_loc', 'uq_sys_sitemap_tenant_loc')
+      AND i.indisunique
+  ) THEN
+    ALTER TABLE sys_sitemap ADD CONSTRAINT uk_sys_sitemap_tenant_loc UNIQUE (tenant_id, loc);
+  END IF;
+END $$;
 
 -- sys_filemap: bảng file path mapping per tenant (Postgres version)
 CREATE TABLE IF NOT EXISTS sys_filemap (
@@ -23,11 +105,147 @@ CREATE TABLE IF NOT EXISTS sys_filemap (
     updated_at       TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     src              VARCHAR(500) NOT NULL,
     dest             VARCHAR(500) NOT NULL,
-    required_role_id BIGINT DEFAULT NULL REFERENCES sys_role(id) ON DELETE SET NULL,
+    mode             VARCHAR(16)  NOT NULL DEFAULT 's3',
+    required_role_id BIGINT DEFAULT NULL,
 
     CONSTRAINT uk_sys_filemap_tenant_src UNIQUE (tenant_id, src),
-    CONSTRAINT ck_sys_filemap_src_prefix CHECK (src LIKE '/%' AND src LIKE '%/')
+    CONSTRAINT fk_sys_filemap_role
+      FOREIGN KEY (required_role_id) REFERENCES sys_role(id) ON DELETE SET NULL,
+    CONSTRAINT ck_sys_filemap_src CHECK (src LIKE '/%' AND src NOT LIKE '%..%'),
+    CONSTRAINT ck_sys_filemap_mode CHECK (mode IN ('s3','redirect')),
+    CONSTRAINT ck_sys_filemap_prefix_s3 CHECK (src NOT LIKE '%/' OR mode = 's3'),
+    CONSTRAINT ck_sys_filemap_redirect_url CHECK (mode <> 'redirect' OR dest ~ '^https?://')
 );
+
+-- Reconcile legacy sys_filemap: production used nullable tenant_id and missed
+-- mode/required_role_id + unique/check constraints.
+ALTER TABLE sys_filemap ADD COLUMN IF NOT EXISTS mode VARCHAR(16) NOT NULL DEFAULT 's3';
+ALTER TABLE sys_filemap ADD COLUMN IF NOT EXISTS required_role_id BIGINT;
+
+DO $$
+DECLARE
+  v_bad INT;
+  v_dups INT;
+BEGIN
+  UPDATE sys_filemap SET mode = 's3' WHERE mode IS NULL;
+  ALTER TABLE sys_filemap ALTER COLUMN mode SET DEFAULT 's3';
+  ALTER TABLE sys_filemap ALTER COLUMN mode SET NOT NULL;
+
+  SELECT count(*) INTO v_bad FROM sys_filemap WHERE tenant_id IS NULL;
+  IF v_bad > 0 THEN
+    RAISE EXCEPTION 'sys_filemap has % row(s) with NULL tenant_id; resolve them before SET NOT NULL', v_bad;
+  END IF;
+  SELECT count(*) INTO v_bad FROM sys_filemap WHERE src IS NULL OR dest IS NULL;
+  IF v_bad > 0 THEN
+    RAISE EXCEPTION 'sys_filemap has % row(s) with NULL src/dest; resolve them before SET NOT NULL', v_bad;
+  END IF;
+
+  ALTER TABLE sys_filemap ALTER COLUMN tenant_id SET NOT NULL;
+  ALTER TABLE sys_filemap ALTER COLUMN src SET NOT NULL;
+  ALTER TABLE sys_filemap ALTER COLUMN dest SET NOT NULL;
+
+  SELECT count(*) INTO v_bad
+  FROM sys_filemap
+  WHERE src NOT LIKE '/%' OR src LIKE '%..%';
+  IF v_bad > 0 THEN
+    RAISE EXCEPTION 'sys_filemap has % row(s) with src outside /... or containing ..; fix before adding check', v_bad;
+  END IF;
+  SELECT count(*) INTO v_bad
+  FROM sys_filemap
+  WHERE mode NOT IN ('s3','redirect');
+  IF v_bad > 0 THEN
+    RAISE EXCEPTION 'sys_filemap has % row(s) with invalid mode; expected s3 or redirect', v_bad;
+  END IF;
+  SELECT count(*) INTO v_bad
+  FROM sys_filemap
+  WHERE src LIKE '%/' AND mode <> 's3';
+  IF v_bad > 0 THEN
+    RAISE EXCEPTION 'sys_filemap has % prefix rule(s) with mode <> s3; prefix rules must be s3', v_bad;
+  END IF;
+  SELECT count(*) INTO v_bad
+  FROM sys_filemap
+  WHERE mode = 'redirect' AND dest !~ '^https?://';
+  IF v_bad > 0 THEN
+    RAISE EXCEPTION 'sys_filemap has % redirect row(s) with non-http(s) dest', v_bad;
+  END IF;
+  SELECT count(*) INTO v_bad
+  FROM sys_filemap f
+  LEFT JOIN sys_role r ON r.id = f.required_role_id
+  WHERE f.required_role_id IS NOT NULL AND r.id IS NULL;
+  IF v_bad > 0 THEN
+    RAISE EXCEPTION 'sys_filemap has % row(s) whose required_role_id does not exist in sys_role', v_bad;
+  END IF;
+
+  DELETE FROM sys_filemap a USING sys_filemap b
+    WHERE a.tenant_id = b.tenant_id AND a.src = b.src AND a.id < b.id;
+  GET DIAGNOSTICS v_dups = ROW_COUNT;
+  IF v_dups > 0 THEN
+    RAISE NOTICE 'sys_filemap: removed % duplicate row(s) on (tenant_id, src), kept highest id', v_dups;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_index i ON i.indexrelid = c.oid
+    WHERE n.nspname = current_schema()
+      AND c.relname = 'uk_sys_filemap_tenant_src'
+      AND i.indisunique
+  ) THEN
+    ALTER TABLE sys_filemap ADD CONSTRAINT uk_sys_filemap_tenant_src UNIQUE (tenant_id, src);
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint c
+    JOIN pg_class t ON t.oid = c.conrelid
+    JOIN pg_namespace n ON n.oid = t.relnamespace
+    WHERE n.nspname = current_schema() AND t.relname = 'sys_filemap'
+      AND c.conname = 'fk_sys_filemap_role'
+  ) THEN
+    ALTER TABLE sys_filemap ADD CONSTRAINT fk_sys_filemap_role
+      FOREIGN KEY (required_role_id) REFERENCES sys_role(id) ON DELETE SET NULL;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint c
+    JOIN pg_class t ON t.oid = c.conrelid
+    JOIN pg_namespace n ON n.oid = t.relnamespace
+    WHERE n.nspname = current_schema() AND t.relname = 'sys_filemap'
+      AND c.conname = 'ck_sys_filemap_src'
+  ) THEN
+    ALTER TABLE sys_filemap ADD CONSTRAINT ck_sys_filemap_src
+      CHECK (src LIKE '/%' AND src NOT LIKE '%..%');
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint c
+    JOIN pg_class t ON t.oid = c.conrelid
+    JOIN pg_namespace n ON n.oid = t.relnamespace
+    WHERE n.nspname = current_schema() AND t.relname = 'sys_filemap'
+      AND c.conname = 'ck_sys_filemap_mode'
+  ) THEN
+    ALTER TABLE sys_filemap ADD CONSTRAINT ck_sys_filemap_mode
+      CHECK (mode IN ('s3','redirect'));
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint c
+    JOIN pg_class t ON t.oid = c.conrelid
+    JOIN pg_namespace n ON n.oid = t.relnamespace
+    WHERE n.nspname = current_schema() AND t.relname = 'sys_filemap'
+      AND c.conname = 'ck_sys_filemap_prefix_s3'
+  ) THEN
+    ALTER TABLE sys_filemap ADD CONSTRAINT ck_sys_filemap_prefix_s3
+      CHECK (src NOT LIKE '%/' OR mode = 's3');
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint c
+    JOIN pg_class t ON t.oid = c.conrelid
+    JOIN pg_namespace n ON n.oid = t.relnamespace
+    WHERE n.nspname = current_schema() AND t.relname = 'sys_filemap'
+      AND c.conname = 'ck_sys_filemap_redirect_url'
+  ) THEN
+    ALTER TABLE sys_filemap ADD CONSTRAINT ck_sys_filemap_redirect_url
+      CHECK (mode <> 'redirect' OR dest ~ '^https?://');
+  END IF;
+END $$;
 
 -- Auto-update updated_at trigger cho sys_sitemap
 CREATE OR REPLACE TRIGGER trg_sys_sitemap_updated_at BEFORE UPDATE ON sys_sitemap

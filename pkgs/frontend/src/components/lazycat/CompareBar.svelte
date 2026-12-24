@@ -3,6 +3,7 @@
   import { openComparePicker } from '../../stores/compareUiStore';
   import { createApiClient, fetchCompare, type ApiClient, type CompareItem } from '../../lib/api';
   import { imageUrl } from '../../lib/images';
+  import CdnImage from '../shared/CdnImage.svelte';
   import CompareConflict from './CompareConflict.svelte';
   import ComparePicker from './ComparePicker.svelte';
 
@@ -38,7 +39,7 @@
   <div class="lc-compare-bar" role="region" aria-label="Sản phẩm đang chọn để so sánh">
     <div class="lc-compare-thumbs">
       {#each items as item}
-        <img src={imageUrl(item.image_url)} alt={item.name} class="lc-compare-thumb" loading="lazy" />
+        <CdnImage src={imageUrl(item.image_url)} alt={item.name} class="lc-compare-thumb" />
       {/each}
       {#if items.length === 0}
         <span class="lc-compare-count">{$compareStore.length} sản phẩm</span>

@@ -972,9 +972,7 @@ impl Investing {
         let mut map: HashMap<i32, Vec<(i64, f32, f32)>> = HashMap::new();
         for (symbol_id, created_at, buy, sell) in rows {
             let t = created_at.timestamp();
-            map.entry(symbol_id)
-                .or_default()
-                .push((t, buy, sell));
+            map.entry(symbol_id).or_default().push((t, buy, sell));
         }
         Ok(map)
     }
@@ -1241,7 +1239,8 @@ impl Investing {
                 .await?;
 
             let mut product_seen = std::collections::HashSet::new();
-            for (store_id, product_id, product_name, symbol, buy, sell, updated_at) in product_rows {
+            for (store_id, product_id, product_name, symbol, buy, sell, updated_at) in product_rows
+            {
                 let prod_key = (store_id, product_id);
                 if product_seen.contains(&prod_key) {
                     continue;

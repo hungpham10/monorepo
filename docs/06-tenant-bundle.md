@@ -215,22 +215,41 @@ Rules come from `sys_sitemap` rows with `hidden = TRUE` (prefix `loc`, roles fro
 
 ## 4. Filemap & images
 
-`files[]` maps a URL prefix to an S3 key prefix:
+`files[]` maps a URL path to an S3 key or an external redirect:
 
 | Field | Meaning |
 |---|---|
-| `src` | Absolute, trailing-slash URL prefix, e.g. `/products/`. |
-| `dest` | S3 key prefix, e.g. `petverse/catalog/`. |
+| `src` | Absolute URL path. With a trailing slash (`/products/`) it is a prefix rule; without (`/products/a.webp`) it is an exact file rule. |
+| `dest` | `mode=s3`: relative S3 key/prefix, e.g. `petverse/catalog/`. `mode=redirect`: absolute `http(s)://` URL. |
+| `mode` | `"s3"` (default) or `"redirect"`. Redirects are valid only for exact file rules. |
 | `required_roles` | Optional roles required to view files under this prefix. |
 
 Resolution of `GET /img/<src>`:
 
-1. Pick the longest `src` prefix matching the request path.
-2. Build `key = dest + <remainder>`.
-3. Verify `key` starts with `dest` **and** that `dest` belongs to this tenant. Never accept a destination from the request.
-4. Stream the S3 object, or return the deployment default image (`DEFAULT_IMAGE`, default `/img/default.webp`) when no mapping matches or the object is missing.
+1. **Exact match first:** an exact `src` (no trailing slash) that equals the request path wins over any prefix rule.
+2. Otherwise pick the **longest `src` prefix** matching the request path.
+3. For `s3`, build `key = dest + <remainder>` and verify `key` starts with `dest` and that `dest` belongs to this tenant. Never accept a destination from the request; `..` and empty segments are rejected.
+4. For `redirect`, return `302` with `Location: <dest>`, `Cache-Control: public, max-age=300` and `X-Content-Type-Options: nosniff`. The URL is re-validated at serve time (`bundle::validate_redirect_url`) so a hand-edited bundle cannot turn `/img/` into an open redirect; a rejected redirect falls back to the default image.
+5. Stream the S3 object with `Cache-Control: public, max-age=86400, immutable` and `X-Content-Type-Options: nosniff`, or return the deployment default image (`DEFAULT_IMAGE`, default `/img/default.webp`) with 200 when no mapping matches, the object is missing, or the redirect is unsafe.
+
+An exact rule with an invalid redirect does **not** fall through to a matching prefix: resolution stops and serves the default image.
+
+**Admin management (`/api/admin/v1/tenants/{id}/files`):**
+
+- `PUT /files` replaces the whole filemap; entries accept `mode` (default `s3`).
+- `PUT /files/{path}` with an allowlisted image `Content-Type` (`webp`/`jpeg`/`png`/`avif`/`gif`, ≤ 8 MB) uploads to S3 under the key derived from an existing `s3` prefix rule and upserts an exact `mode=s3` row.
+- `PUT /files/{path}` with JSON `{ "mode": "redirect", "url": "https://…" }` upserts an exact `mode=redirect` row. URLs must be `http(s)`, carry no userinfo, and not point at loopback/private/link-local hosts; `IMAGE_REDIRECT_HOSTS` optionally allowlists hosts.
+- `GET /files?prefix=…` lists rows including `mode`; `DELETE /files/{path}` removes the row (and the S3 object for `mode=s3`).
+- Writes require `file:write`, reads `file:read`, and every mutation triggers a bundle export. Responses contain `{ url, mode, dest, etag }`.
 
 The Sheet stores only the source path; `image_key` and `IMAGE_BASE_URL` no longer exist.
+
+**Frontend image proxy (wsrv.nl):**
+
+- `cdnImage(src, origin, { width, height, format, quality })` (`src/lib/images.ts`) turns an absolute same-origin image URL into a proxy URL (`https://wsrv.nl/?url=…&w=…&h=…&output=webp&q=80`). It bypasses the proxy for empty `src`, `data:` URIs, SVG unless a non-SVG format is requested, and paths under `PUBLIC_IMAGE_PROXY_BYPASS_PREFIXES`.
+- Env: `PUBLIC_IMAGE_PROXY=none` disables the proxy; `PUBLIC_IMAGE_PROXY_BASE` overrides the proxy base (default `https://wsrv.nl/`); `PUBLIC_IMAGE_PROXY_BYPASS_PREFIXES` is a comma-separated list of path prefixes served directly.
+- **Protected images must not go through the public proxy:** the CDN cannot present an edge session cookie/role. Put protected prefixes in `PUBLIC_IMAGE_PROXY_BYPASS_PREFIXES` (or pass the raw `/img/` URL) so they are fetched same-origin with credentials.
+- `CdnImage.astro` / `CdnImage.svelte` keep `imageUrl()` normalization first, then call `cdnImage()`; logos (SVG) stay plain `<img>`.
 
 ## 5. Sitemap
 
@@ -332,7 +351,9 @@ This is why a bundled, encrypted OIDC secret matters (X1.6): without it, a DB ou
 | Slug reserved or invalid | Reject the export. |
 | Zero or multiple slugs per host | Reject the export. |
 | Role cycle / depth > 8 | Reject the export. |
-| `files[].src` not `/…/` | Reject the export. |
+| `files[].src` not `/…` or containing `..` | Reject the export. |
+| `files[].mode` not `s3`/`redirect`, redirect on a prefix `src`, or redirect `dest` not a safe public `http(s)` URL | Reject the export. |
+| `files[].mode = s3` with empty/absolute/`..` `dest` | Reject the export. |
 | `rules` protected without roles | Reject the export. |
 | Secret decryption failure | Tenant OIDC unavailable; protected pages `503`/fail closed. |
 | `ui` section depth > 2, unknown component, bad props, binding to undeclared source, illegal style token | Reject the export (render-contract bug). See `docs/10-render-graphql.md §2`, `§6`. |

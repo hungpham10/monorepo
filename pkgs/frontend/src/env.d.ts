@@ -8,6 +8,9 @@ interface ImportMetaEnv {
   readonly BUNDLE_FILE?: string;            // đường dẫn bundle.json (backend sinh; registry.ts đọc bằng fs lúc chạy)
   readonly DEMO_SNAPSHOT?: string;          // đường dẫn demo/snapshot.json (chỉ dev/demo; demoSnapshot.server.ts đọc bằng fs)
   readonly DEFAULT_SITE?: string;           // chỉ bật trong dev, prod không set (fail-closed)
+  readonly PUBLIC_IMAGE_PROXY?: string;      // 'none' → tắt proxy CDN ảnh (trả URL gốc)
+  readonly PUBLIC_IMAGE_PROXY_BASE?: string; // mặc định https://wsrv.nl/
+  readonly PUBLIC_IMAGE_PROXY_BYPASS_PREFIXES?: string; // comma-separated, vd /img/staff/
 }
 
 interface ImportMeta {

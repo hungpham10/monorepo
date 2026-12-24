@@ -74,7 +74,7 @@ describe('sites/registry (Host → tenant qua bundle)', () => {
     expect(site!.theme.tokens['--lc-primary']).toBe('#F97316');
     expect(new Set(site!.hosts)).toEqual(new Set(['petverse.local', 'petverse.vn']));
     expect(site!.files).toEqual([
-      { src: '/products/', dest: 'petverse/catalog/', required_roles: [] },
+      { src: '/products/', dest: 'petverse/catalog/', mode: 's3', required_roles: [] },
     ]);
     expect(site!.rules[0]).toMatchObject({ prefix: '/blog', mode: 'protected' });
     expect(site!.rules[1]).toMatchObject({ prefix: '/blog/public', mode: 'public' });

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { homeChips, homeChipSearchQuery } from '../../lib/homeChips';
   import { imageUrl } from '../../lib/images';
+  import CdnImage from '../shared/CdnImage.svelte';
   import type { FilterOption } from '../../lib/mocks/filters';
 
   // Không truyền function qua Astro island được (props phải serialize):
@@ -34,7 +35,7 @@
         on:click={() => select(chip.value)}
       >
         {#if chip.image_url}
-          <img src={imageUrl(chip.image_url)} alt={chip.label} class="lc-chip-img" />
+          <CdnImage src={imageUrl(chip.image_url)} alt={chip.label} class="lc-chip-img" />
         {/if}
         <span class="lc-chip-label">{chip.label}</span>
       </button>

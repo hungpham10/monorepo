@@ -1,4 +1,34 @@
 -- Bảng ohcl_*: port từ algorithm/sql/mysql/02 (investing). Logic: crates/features/investing.
+-- Production's legacy `ohcl_bank_interest_rate` (id/tenant_id/1_month..12_month)
+-- is not migrated anymore: rename it to *_legacy and start with a canonical table.
+DROP PROCEDURE IF EXISTS lazycat_prepare_ohcl_legacy;
+DELIMITER //
+CREATE PROCEDURE lazycat_prepare_ohcl_legacy()
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.TABLES
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ohcl_bank_interest_rate'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ohcl_bank_interest_rate'
+      AND COLUMN_NAME = 'channel'
+  ) THEN
+    IF EXISTS (
+      SELECT 1 FROM information_schema.TABLES
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ohcl_bank_interest_rate_legacy'
+    ) THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'ohcl_bank_interest_rate_legacy already exists; cannot rename legacy table';
+    END IF;
+    SET @lazycat_ddl = 'RENAME TABLE `ohcl_bank_interest_rate` TO `ohcl_bank_interest_rate_legacy`';
+    PREPARE lazycat_stmt FROM @lazycat_ddl;
+    EXECUTE lazycat_stmt;
+    DEALLOCATE PREPARE lazycat_stmt;
+  END IF;
+END//
+DELIMITER ;
+CALL lazycat_prepare_ohcl_legacy();
+DROP PROCEDURE lazycat_prepare_ohcl_legacy;
+
 CREATE TABLE IF NOT EXISTS `ohcl_products` (
   `id` integer PRIMARY KEY AUTO_INCREMENT,
   `broker_id` integer,
@@ -6,6 +36,7 @@ CREATE TABLE IF NOT EXISTS `ohcl_products` (
   `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   `name` varchar(500) NOT NULL,
   `enabled` boolean DEFAULT FALSE,
+  `stored` boolean NOT NULL DEFAULT FALSE,
 
   UNIQUE KEY `unique_ohcl_products_name` (`broker_id`, `name`)
 );
@@ -17,7 +48,7 @@ CREATE TABLE IF NOT EXISTS `ohcl_brokers` (
   `name` varchar(100) NOT NULL,
   `alias` integer DEFAULT NULL,
 
-  UNIQUE KEY `unique_ohcl_products_name` (`broker_id`, `name`)
+  UNIQUE KEY `unique_ohcl_brokers_name` (`name`)
 );
 
 CREATE TABLE IF NOT EXISTS `ohcl_resolution` (
@@ -78,12 +109,12 @@ CREATE TABLE IF NOT EXISTS `ohcl_price_history` (
   `symbol_id` integer NOT NULL, -- Link directly to ohcl_mapping_product_in_store_to_symbol.id
   `buy` float NOT NULL DEFAULT '0',
   `sell` float NOT NULL DEFAULT '0',
-  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS `ohcl_mapping_product_in_store_to_symbol` (
-  `id` integer PRIMARY KEY NOT NULL,
+  `id` integer AUTO_INCREMENT PRIMARY KEY,
   `symbol` integer, -- Link directly to ohcl_symbols.id
   `store` integer NOT NULL, -- Link directly to ohcl_store_locations.id
   `product_name` varchar(500) NOT NULL,
@@ -107,18 +138,18 @@ CREATE TABLE IF NOT EXISTS `ohcl_product_anchors` (
 );
 
 CREATE TABLE IF NOT EXISTS `ohcl_stores` (
-  `id` integer PRIMARY KEY NOT NULL,
+  `id` integer AUTO_INCREMENT PRIMARY KEY,
   `name` varchar(500) NOT NULL,
   `website` varchar(200),
-  `phone` varchar(40),
+  `phone` varchar(80),
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
-  UNIQUE KEY `unique_ohcl_products_name` (`broker_id`, `name`)
+  UNIQUE KEY `unique_ohcl_stores_name` (`name`)
 );
 
 CREATE TABLE IF NOT EXISTS `ohcl_store_locations` (
-  `id` integer PRIMARY KEY NOT NULL,
+  `id` integer AUTO_INCREMENT PRIMARY KEY,
   `store` integer NOT NULL,
   `address_line` varchar(500),
   `district` varchar(100),
@@ -168,5 +199,60 @@ CREATE TABLE IF NOT EXISTS `ohcl_pine_builtin` (
   `namespace` VARCHAR(255) NOT NULL,
   `service` VARCHAR(255) NOT NULL,
   `structure` JSON NOT NULL,
-  UNIQUE KEY `unique_pine_builtin_namespace_service` (`namespace`, `service`)
+  UNIQUE KEY `unique_pine_builtin_namespace_service` (`namespace`, `service`),
+  CONSTRAINT `fk_ohcl_pine_builtin_tenant`
+    FOREIGN KEY (`tenant_id`) REFERENCES `sys_tenant`(`id`) ON DELETE CASCADE
 );
+
+-- Reconcile legacy production ohcl tables (idempotent via information_schema).
+DROP PROCEDURE IF EXISTS lazycat_reconcile_ohcl;
+DELIMITER //
+CREATE PROCEDURE lazycat_reconcile_ohcl()
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ohcl_products' AND COLUMN_NAME = 'stored'
+  ) THEN
+    ALTER TABLE `ohcl_products` ADD COLUMN `stored` boolean NOT NULL DEFAULT FALSE AFTER `enabled`;
+  END IF;
+  UPDATE `ohcl_products` SET `stored` = FALSE WHERE `stored` IS NULL;
+  ALTER TABLE `ohcl_products` MODIFY COLUMN `stored` boolean NOT NULL DEFAULT FALSE;
+
+  DELETE a FROM `ohcl_product_anchors` a
+    INNER JOIN `ohcl_product_anchors` b
+      ON a.`store` = b.`store` AND a.`symbol` = b.`symbol` AND a.`id` < b.`id`;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ohcl_product_anchors'
+      AND INDEX_NAME = 'unique_store_symbol'
+  ) THEN
+    ALTER TABLE `ohcl_product_anchors` ADD UNIQUE KEY `unique_store_symbol` (`store`, `symbol`);
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ohcl_store_locations'
+      AND INDEX_NAME = 'idx_store_locations_province_store'
+  ) THEN
+    ALTER TABLE `ohcl_store_locations` ADD INDEX `idx_store_locations_province_store` (`province`, `store`);
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ohcl_mapping_product_in_store_to_symbol'
+      AND INDEX_NAME = 'idx_mapping_loc_null_id_store'
+  ) THEN
+    ALTER TABLE `ohcl_mapping_product_in_store_to_symbol`
+      ADD INDEX `idx_mapping_loc_null_id_store` (`id`, `store`);
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ohcl_mapping_product_in_store_to_symbol'
+      AND INDEX_NAME = 'ohcl_mapping_product_in_store_to_symbol_unique'
+  ) THEN
+    ALTER TABLE `ohcl_mapping_product_in_store_to_symbol`
+      ADD UNIQUE KEY `ohcl_mapping_product_in_store_to_symbol_unique` (`store`, `symbol`, `product_name`);
+  END IF;
+END//
+DELIMITER ;
+CALL lazycat_reconcile_ohcl();
+DROP PROCEDURE lazycat_reconcile_ohcl;

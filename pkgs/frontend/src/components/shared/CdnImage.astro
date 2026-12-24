@@ -1,0 +1,23 @@
+---
+import { cdnImage, type CdnImageOptions } from '../../lib/images';
+
+interface Props extends CdnImageOptions {
+  src: string;
+  alt: string;
+  class?: string;
+}
+
+const { src, alt, class: className, width, height, format, quality } = Astro.props;
+const origin = Astro.url?.origin ?? '';
+const url = cdnImage(src, origin, { width, height, format, quality });
+---
+
+<img
+  src={url}
+  alt={alt}
+  loading="lazy"
+  decoding="async"
+  width={width ?? undefined}
+  height={height ?? undefined}
+  class={className}
+/>

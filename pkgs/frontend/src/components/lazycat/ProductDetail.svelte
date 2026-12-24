@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createApiClient, fetchProduct, fetchProducts, type ApiClient } from '../../lib/api';
   import { imageUrl } from '../../lib/images';
+  import CdnImage from '../shared/CdnImage.svelte';
   import { dmb } from '../../lib/demoSnapshot';
   import type { Product } from '../../lib/mocks/products';
 
@@ -117,7 +118,7 @@
     </nav>
 
     {#if product.image_url}
-      <img src={imageUrl(product.image_url)} alt={product.name} class="lc-detail-img" />
+      <CdnImage src={imageUrl(product.image_url)} alt={product.name} class="lc-detail-img" />
     {/if}
 
     <div class="lc-detail-head">
@@ -214,7 +215,7 @@
           {#each related as p}
             <a class="lc-related-card" href={`/product/${p.id}`}>
               {#if p.image_url}
-                <img src={imageUrl(p.image_url)} alt={p.name} class="lc-related-img" loading="lazy" />
+                <CdnImage src={imageUrl(p.image_url)} alt={p.name} class="lc-related-img" />
               {/if}
               <p class="lc-related-brand">{p.brand}</p>
               <p class="lc-related-name">{p.name}</p>
