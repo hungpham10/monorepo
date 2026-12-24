@@ -104,10 +104,9 @@ secrets, pages, or prices:
   invalidates the ciphertext unless tokens are decrypted/re-encrypted with the new AAD
   (and `MASTER_KEY`). The production snapshot has `findaily.vn` and
   `lighttrading.pp.ua` both at `id=1`; `03` fails with
-  `sys_tenant.id has 1 duplicate value(s)`. `02-split-duplicate-tenant-id.sql` handles
-  the confirmed case where **all** `tenant_id=1` rows belong to findaily.vn: it moves
-  only the duplicate lighttrading tenant row to id 6, leaves findaily at id 1, and
-  leaves every `tenant_id=1` row/token untouched.
+  `sys_tenant.id has 1 duplicate value(s)`. `02-remove-old-uat-tenant.sql` handles the
+  confirmed old-UAT case: it deletes only the `lighttrading.pp.ua` tenant row, keeps
+  `findaily.vn` at id 1, and leaves every `tenant_id=1` row/token untouched.
 - **Platform tenant id conflict.** Current code/auth expects platform tenant `id=1`,
   host `platform.internal`. If `id=1` is occupied by a real tenant (for example
   findaily.vn), `49-init-platform-tenant.sql` fails fast with an explicit error instead
@@ -142,7 +141,7 @@ secrets, pages, or prices:
 Postgres release flow (`scripts/release.sh`):
 
 1. Top-level schema files, sorted: `00-create-update-trigger-function.sql`,
-   `02-split-duplicate-tenant-id.sql`, `03-create-tables-of-sys.sql`,
+   `02-remove-old-uat-tenant.sql`, `03-create-tables-of-sys.sql`,
    `04-create-sys-sitemap-filemap.sql`,
    `05-create-sys-api-table-database-article.sql`, `06-create-search-storage.sql`,
    `07-create-ui.sql`, `08-create-ohcl-tables.sql`,
@@ -155,10 +154,9 @@ and admin OIDC for **all** environments. `50-init-tenant.sql` through
 `53-seed-findaily-sample.sql` are **dev-only** bootstrap seeds.
 `scripts/release.sh` skips `50–53` when `APP_ENV != dev` and runs `49` for every
 environment; `50` also has a production-host guard for manual top-level runs.
-`02-split-duplicate-tenant-id.sql` is the one-off/idempotent fix for the known
-duplicate `id=1` rows (findaily.vn/lighttrading.pp.ua); run it before `03` on the
-affected production database. It is a no-op on fresh/dev databases or when already
-resolved. `03` must run before `08` because `08` creates `ohcl_pine_builtin` with an FK to
+`02-remove-old-uat-tenant.sql` is the one-off/idempotent removal of the known old
+UAT `lighttrading.pp.ua` tenant row; run it before `03` on the affected production
+database. It is a no-op on fresh/dev databases or when the tenant is already gone. `03` must run before `08` because `08` creates `ohcl_pine_builtin` with an FK to
 `sys_tenant(id)`; `sys_tenant.id` must therefore already be unique by then.
 
 MySQL has no top-level `50–53` seeds; it runs its schema files (`03`–`08`, `54`) and then
@@ -316,9 +314,9 @@ Recommended rollout:
 - Updated `scripts/release.sh` to skip top-level `50–53` when `APP_ENV != dev` while
   still running `49` and the `prod/`/`uat/` env seed.
 - Mirrored the dev-only `50` in `sql/postgres/dev/50-init-tenant.sql`.
-- Added `02-split-duplicate-tenant-id.sql`: moves the confirmed duplicate
-  lighttrading tenant row `id=1 -> 6`, keeps findaily at id 1, and leaves every
-  `tenant_id=1` row/token untouched (token AAD stays valid). Idempotent/no-op.
+- Added `02-remove-old-uat-tenant.sql`: deletes the old UAT `lighttrading.pp.ua`
+  tenant row, keeps findaily at id 1, and leaves every `tenant_id=1` row/token
+  untouched (token AAD stays valid). Idempotent/no-op.
 - `03` backfills missing `sys_host_slug` rows (Postgres DO block, MySQL procedure)
   from the host's first DNS label, preserving custom slugs; prod/uat/dev env seeds
   add slugs for tenants they create.
@@ -328,7 +326,7 @@ Recommended rollout:
 | Scenario | Result |
 |---|---|
 | Exact production snapshot | Fails fast at `03` on duplicate `sys_tenant.id`. |
-| Exact snapshot + `02-split-duplicate-tenant-id.sql` | `02` moves lighttrading id `1 -> 6`, keeps findaily id 1 and all `tenant_id=1` rows/tokens unchanged; `03–08`/`54`/`99` pass; `49` still fails fast because platform `id=1` is occupied by findaily. |
+| Exact snapshot + `02-remove-old-uat-tenant.sql` | `02` removes `lighttrading.pp.ua`, keeps findaily id 1 and all `tenant_id=1` rows/tokens unchanged; `03–08`/`54`/`99` pass; `49` still fails fast because platform `id=1` is occupied by findaily. |
 | Duplicate-only manual fix (lighttrading id 3, findaily still id 1, no `02`) | Passes `03–08`, then fails fast at `49` because platform `id=1` is occupied. |
 | Fully renumbered clone + release-style run (schema `00–08/49/54/99`, skip `50–53`, `prod/` seed) | Passes twice; platform tenant/roles/admin OIDC seeded; no dev token/marker/fixtures; production row count 537,606 and 24 OHCL partitions/triggers preserved; missing host slugs backfilled (`findaily`, `lazycatpetshop`, `lighttrading`, `opsense`, `platform`). |
 | Fully renumbered clone + all top-level scripts twice | Passes twice; `50` detects production hosts and skips dev fixtures; `51–53` no-op; no dev data. |
