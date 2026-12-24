@@ -2,6 +2,13 @@
 -- Chạy sau 50-init-tenant.sql (cần sys_tenant/sys_host_slug/sys_sitemap/sys_api_map).
 -- Theme tokens theo ../algorithm/DESIGN.md (--lc-primary = findaily.vn/Allports #0069A8).
 
+-- Dev fixtures only: 50 writes this placeholder when it seeds petverse.local.
+SELECT EXISTS (
+  SELECT 1 FROM sys_key_version
+  WHERE id = 1 AND key_hash = 'dev-master-key-hash-placeholder'
+)::text AS seed_dev \gset
+\if :seed_dev
+
 INSERT INTO sys_tenant (host, id, brand, theme, active)
 VALUES ('findaily.local', 4, 'Findaily', '{"--lc-primary": "#0069A8", "--lc-accent": "#155DFC"}'::jsonb, TRUE)
 ON CONFLICT DO NOTHING;
@@ -231,3 +238,4 @@ ON CONFLICT DO NOTHING;
 INSERT INTO sys_ui_meta (tenant_id, ui_version)
 VALUES (4, 1)
 ON CONFLICT (tenant_id) DO UPDATE SET ui_version = EXCLUDED.ui_version;
+\endif

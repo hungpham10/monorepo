@@ -4,6 +4,14 @@
 --
 -- Idempotent: if the tenant already has an active version, this file does nothing.
 -- Otherwise it creates one active version and replaces its documents/meta.
+
+-- Dev fixtures only: 50 writes this placeholder when it seeds petverse.local.
+SELECT EXISTS (
+  SELECT 1 FROM sys_key_version
+  WHERE id = 1 AND key_hash = 'dev-master-key-hash-placeholder'
+)::text AS seed_dev \gset
+\if :seed_dev
+
 BEGIN;
 
 DO $$
@@ -51,3 +59,4 @@ BEGIN
 END $$;
 
 COMMIT;
+\endif

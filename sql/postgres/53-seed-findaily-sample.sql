@@ -2,6 +2,12 @@
 -- giá + lãi suất bịa ở mức vừa đủ hiển thị). Idempotent, chạy sau 52-seed-findaily.sql.
 -- KHÔNG dùng cho production: giá/lãi suất mẫu, không phải dữ liệu thị trường thật.
 
+-- Dev fixtures only: 50 writes this placeholder when it seeds petverse.local.
+SELECT EXISTS (
+  SELECT 1 FROM sys_key_version
+  WHERE id = 1 AND key_hash = 'dev-master-key-hash-placeholder'
+)::text AS seed_dev \gset
+\if :seed_dev
 
 INSERT INTO ohcl_stores (id, name, website, phone) VALUES
 (1, 'AJC - CÔNG TY CỔ PHẦN VÀNG BẠC ĐÁ QUÝ ASEAN', 'ajc.com.vn', '0888 865 899'),
@@ -429,3 +435,4 @@ INSERT INTO ohcl_price_history (symbol_id, buy, sell) VALUES
 -- ===== Ngăn chặn các giá trị NULL created_at hỏng khi query lọc created_at >= since
 UPDATE ohcl_price_history SET created_at = NOW(), updated_at = NOW()
 WHERE created_at IS NULL OR updated_at IS NULL;
+\endif

@@ -31,6 +31,8 @@ BEGIN
   IF v_count > 0 THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'sys_filemap has rows with NULL tenant_id/src/dest';
   END IF;
+  -- Legacy production rows stored relative src paths ("a/b" instead of "/a/b").
+  UPDATE `sys_filemap` SET `src` = CONCAT('/', `src`) WHERE `src` NOT LIKE '/%';
   SELECT COUNT(*) INTO v_count FROM `sys_filemap` WHERE `src` NOT LIKE '/%' OR `src` LIKE '%..%';
   IF v_count > 0 THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'sys_filemap has invalid src path (must start with / and not contain ..)';

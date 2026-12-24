@@ -26,6 +26,13 @@ BEGIN
   ALTER TABLE sys_filemap ALTER COLUMN src SET NOT NULL;
   ALTER TABLE sys_filemap ALTER COLUMN dest SET NOT NULL;
 
+  -- Production legacy rows stored relative src paths ("a/b" instead of "/a/b").
+  UPDATE sys_filemap SET src = '/' || src WHERE src NOT LIKE '/%';
+  GET DIAGNOSTICS v_bad = ROW_COUNT;
+  IF v_bad > 0 THEN
+    RAISE NOTICE 'sys_filemap: normalized % legacy src value(s) with leading /', v_bad;
+  END IF;
+
   SELECT count(*) INTO v_bad
   FROM sys_filemap
   WHERE src NOT LIKE '/%' OR src LIKE '%..%';

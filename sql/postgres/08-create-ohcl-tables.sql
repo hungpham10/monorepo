@@ -4,8 +4,9 @@ CREATE OR REPLACE FUNCTION auto_create_ohcl_history_partition()
 RETURNS TRIGGER AS $$
 DECLARE
     partition_name TEXT;
-    start_of_month TEXT;
-    end_of_month TEXT;
+    legacy_partition_name TEXT;
+    start_of_month TIMESTAMPTZ;
+    end_of_month TIMESTAMPTZ;
 BEGIN
     -- Row triggers on a partitioned table are cloned to each partition. Only
     -- the parent manages partitions; leaf clones must just let the row through.
@@ -13,9 +14,17 @@ BEGIN
         RETURN NEW;
     END IF;
     partition_name := TG_TABLE_NAME || '_p' || to_char(NEW.created_at, 'YYYYMM');
-    start_of_month := to_char(NEW.created_at, 'YYYY-MM-01 00:00:00');
-    end_of_month := to_char((NEW.created_at + INTERVAL '1 month'), 'YYYY-MM-01 00:00:00');
-    IF NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = partition_name) THEN
+    -- Production legacy partitions use _yYYYYmMM (e.g. _y2026m12).
+    legacy_partition_name := TG_TABLE_NAME || '_y' || to_char(NEW.created_at, 'YYYY')
+        || 'm' || to_char(NEW.created_at, 'MM');
+    start_of_month := date_trunc('month', NEW.created_at);
+    end_of_month := start_of_month + INTERVAL '1 month';
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = TG_TABLE_SCHEMA
+          AND c.relname IN (partition_name, legacy_partition_name)
+    ) THEN
         EXECUTE format('CREATE TABLE IF NOT EXISTS %I PARTITION OF %I FOR VALUES FROM (%L) TO (%L);',
             partition_name, TG_TABLE_NAME, start_of_month, end_of_month);
         EXECUTE format('CREATE TRIGGER trg_%I_updated_at BEFORE UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();',
@@ -138,13 +147,16 @@ CREATE TABLE IF NOT EXISTS ohcl_price_history (
   PRIMARY KEY (id, created_at) -- Bắt buộc trong Postgres để thực hiện phân vùng theo time-range
 ) PARTITION BY RANGE (created_at);
 
--- Ensure the current month has a partition on fresh installs / monthly boots;
--- PostgreSQL routes INSERT before a parent BEFORE ROW trigger can create one.
+-- Ensure the current and next 12 months have partitions on fresh installs /
+-- monthly boots. PostgreSQL routes INSERT before a parent BEFORE ROW trigger
+-- can create one, so future months must already exist (or inserts will fail
+-- with "no partition ... found"). Legacy _yYYYYmMM partitions are recognized.
 DO $$
 DECLARE
-  v_partition TEXT := 'ohcl_price_history_p' || to_char(CURRENT_TIMESTAMP, 'YYYYMM');
-  v_start TIMESTAMPTZ := date_trunc('month', CURRENT_TIMESTAMP);
-  v_end TIMESTAMPTZ := date_trunc('month', CURRENT_TIMESTAMP) + INTERVAL '1 month';
+  v_cursor TIMESTAMPTZ := date_trunc('month', CURRENT_TIMESTAMP);
+  v_partition TEXT;
+  v_legacy_partition TEXT;
+  v_months INT := 0;
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_class c
@@ -153,16 +165,23 @@ BEGIN
   ) THEN
     RETURN;
   END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_class c
-    JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = current_schema() AND c.relname = v_partition
-  ) THEN
-    EXECUTE format(
-      'CREATE TABLE IF NOT EXISTS %I PARTITION OF ohcl_price_history FOR VALUES FROM (%L) TO (%L)',
-      v_partition, v_start, v_end
-    );
-  END IF;
+  WHILE v_months < 13 LOOP
+    v_partition := 'ohcl_price_history_p' || to_char(v_cursor, 'YYYYMM');
+    v_legacy_partition := 'ohcl_price_history_y' || to_char(v_cursor, 'YYYY')
+      || 'm' || to_char(v_cursor, 'MM');
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = current_schema() AND c.relname IN (v_partition, v_legacy_partition)
+    ) THEN
+      EXECUTE format(
+        'CREATE TABLE IF NOT EXISTS %I PARTITION OF ohcl_price_history FOR VALUES FROM (%L) TO (%L)',
+        v_partition, v_cursor, v_cursor + INTERVAL '1 month'
+      );
+    END IF;
+    v_cursor := v_cursor + INTERVAL '1 month';
+    v_months := v_months + 1;
+  END LOOP;
 END $$;
 
 CREATE TABLE IF NOT EXISTS ohcl_product_anchors (
@@ -422,6 +441,26 @@ BEGIN
   END IF;
   FOR i IN 1..COALESCE(array_length(v_old_names, 1), 0) LOOP
     EXECUTE format('ALTER TABLE %I RENAME TO %I', v_new_names[i], v_old_names[i]);
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_trigger t
+      WHERE t.tgrelid = format('%I.%I', current_schema(), v_old_names[i])::regclass
+        AND t.tgname = 'trg_ohcl_price_history_partition'
+    ) THEN
+      EXECUTE format(
+        'CREATE TRIGGER trg_ohcl_price_history_partition BEFORE INSERT ON %I FOR EACH ROW EXECUTE FUNCTION auto_create_ohcl_history_partition();',
+        v_old_names[i]
+      );
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_trigger t
+      WHERE t.tgrelid = format('%I.%I', current_schema(), v_old_names[i])::regclass
+        AND t.tgname = 'trg_' || v_old_names[i] || '_updated_at'
+    ) THEN
+      EXECUTE format(
+        'CREATE TRIGGER trg_%I_updated_at BEFORE UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();',
+        v_old_names[i], v_old_names[i]
+      );
+    END IF;
   END LOOP;
   RAISE NOTICE 'Rebuilt partitioned ohcl_price_history with TIMESTAMPTZ columns (% partition(s))',
     COALESCE(array_length(v_old_names, 1), 0);
@@ -490,3 +529,38 @@ CREATE OR REPLACE TRIGGER trg_ohcl_bank_interest_rate_events_updated_at BEFORE U
 
 -- Gắn trigger tự động kiểm tra và sinh phân vùng khi insert dữ liệu lịch sử giá mới
 CREATE OR REPLACE TRIGGER trg_ohcl_price_history_partition BEFORE INSERT ON ohcl_price_history FOR EACH ROW EXECUTE FUNCTION auto_create_ohcl_history_partition();
+
+-- Rebuild/legacy partitions can predate the row-level triggers. Ensure every
+-- child has the partition and updated_at triggers before finishing 08.
+DO $$
+DECLARE
+  r RECORD;
+BEGIN
+  FOR r IN
+    SELECT c.relname AS part_name
+    FROM pg_inherits i
+    JOIN pg_class c ON c.oid = i.inhrelid
+    WHERE i.inhparent = 'ohcl_price_history'::regclass
+  LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_trigger t
+      WHERE t.tgrelid = format('%I.%I', current_schema(), r.part_name)::regclass
+        AND t.tgname = 'trg_ohcl_price_history_partition'
+    ) THEN
+      EXECUTE format(
+        'CREATE TRIGGER trg_ohcl_price_history_partition BEFORE INSERT ON %I FOR EACH ROW EXECUTE FUNCTION auto_create_ohcl_history_partition();',
+        r.part_name
+      );
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_trigger t
+      WHERE t.tgrelid = format('%I.%I', current_schema(), r.part_name)::regclass
+        AND t.tgname = 'trg_' || r.part_name || '_updated_at'
+    ) THEN
+      EXECUTE format(
+        'CREATE TRIGGER trg_%I_updated_at BEFORE UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();',
+        r.part_name, r.part_name
+      );
+    END IF;
+  END LOOP;
+END $$;
