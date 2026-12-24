@@ -11,9 +11,12 @@
 //!   store của algorithm; `BROKER` env cho v2 như bản gốc.
 
 use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
-use actix_web::{HttpResponse, web};
+use actix_web::{FromRequest, HttpRequest, HttpResponse, web};
+use actix_web::dev::Payload;
 use serde::Deserialize;
 
 use dynapi::ApiType;
@@ -73,7 +76,8 @@ pub struct CandlesQuery {
     pub limit: Option<usize>,
 }
 
-struct Ctx {
+#[derive(Clone)]
+pub struct Ctx {
     tenant_id: i64,
     svc: Arc<InvestingService>,
 }
@@ -84,10 +88,58 @@ impl Ctx {
     }
 }
 
+// Per-request context: the tenant is resolved from the request slug and the
+// global slug→tenant map, not from a shared `web::Data<Ctx>`. A single shared
+// Ctx would make every tenant's routes resolve to the last-mounted tenant.
+impl FromRequest for Ctx {
+    type Error = actix_web::Error;
+    type Future = Pin<Box<dyn Future<Output = Result<Self, Self::Error>> + Send>>;
+
+    fn from_request(req: &HttpRequest, _payload: &mut Payload) -> Self::Future {
+        // Extract synchronously so the boxed future is Send (the `&HttpRequest`
+        // borrow is not).
+        let slug = req
+            .path()
+            .strip_prefix("/api/")
+            .and_then(|rest| rest.split('/').next())
+            .map(|slug| slug.to_string());
+        let tenants: Option<HashMap<String, i64>> = req
+            .app_data::<web::Data<HashMap<String, i64>>>()
+            .map(|data| data.get_ref().clone());
+        let svc: Option<Arc<InvestingService>> = req
+            .app_data::<web::Data<Arc<InvestingService>>>()
+            .map(|data| data.get_ref().clone());
+        Box::pin(async move {
+            let Some(slug) = slug else {
+                return Err(actix_web::error::ErrorInternalServerError(
+                    "missing tenant slug",
+                ));
+            };
+            let Some(tenants) = tenants else {
+                return Err(actix_web::error::ErrorInternalServerError(
+                    "missing tenant map",
+                ));
+            };
+            let Some(svc) = svc else {
+                return Err(actix_web::error::ErrorInternalServerError(
+                    "missing investing service",
+                ));
+            };
+            let tenant_id = tenants
+                .get(&slug)
+                .copied()
+                .ok_or_else(|| {
+                    actix_web::error::ErrorInternalServerError("unknown tenant slug")
+                })?;
+            Ok(Ctx { tenant_id, svc })
+        })
+    }
+}
+
 // ─── v1: ohcl ────────────────────────────────────────────────────────────────
 
 async fn get_candles(
-    ctx: web::Data<Ctx>,
+    ctx: Ctx,
     path: web::Path<(String, String)>,
     q: web::Query<CandlesQuery>,
 ) -> Resp {
@@ -161,7 +213,7 @@ async fn get_resolutions(ctx: web::Data<Ctx>) -> Resp {
     }
 }
 
-async fn get_brokers(ctx: web::Data<Ctx>, q: web::Query<Paging>) -> Resp {
+async fn get_brokers(ctx: Ctx, q: web::Query<Paging>) -> Resp {
     let after = q.after.unwrap_or(0) as i32;
     let limit = q.limit.unwrap_or(100);
     match ctx
@@ -174,7 +226,7 @@ async fn get_brokers(ctx: web::Data<Ctx>, q: web::Query<Paging>) -> Resp {
     }
 }
 
-async fn get_products(ctx: web::Data<Ctx>, path: web::Path<String>) -> Resp {
+async fn get_products(ctx: Ctx, path: web::Path<String>) -> Resp {
     let broker = path.into_inner().to_lowercase();
     if let Err(e) = ctx
         .inv()
@@ -190,7 +242,7 @@ async fn get_products(ctx: web::Data<Ctx>, path: web::Path<String>) -> Resp {
 }
 
 async fn get_symbols_all(
-    ctx: web::Data<Ctx>,
+    ctx: Ctx,
     path: web::Path<String>,
     q: web::Query<Paging>,
 ) -> Resp {
@@ -278,7 +330,7 @@ async fn get_symbols_all(
     }
 }
 
-async fn get_symbols_by_product(ctx: web::Data<Ctx>, path: web::Path<(String, String)>) -> Resp {
+async fn get_symbols_by_product(ctx: Ctx, path: web::Path<(String, String)>) -> Resp {
     let (broker, product) = path.into_inner();
     let broker_id = match ctx.inv().get_broker_id(ctx.tenant_id, &broker).await {
         Ok(id) => id,
@@ -298,7 +350,7 @@ async fn get_symbols_by_product(ctx: web::Data<Ctx>, path: web::Path<(String, St
     }
 }
 
-async fn upsert_symbol(ctx: web::Data<Ctx>, path: web::Path<(String, String, String)>) -> Resp {
+async fn upsert_symbol(ctx: Ctx, path: web::Path<(String, String, String)>) -> Resp {
     let (broker, product, symbol_code) = path.into_inner();
     let broker_id = match ctx.inv().get_broker_id(ctx.tenant_id, &broker).await {
         Ok(id) => id,
@@ -387,7 +439,7 @@ async fn latest_price(ctx: &Ctx, broker: &str, symbol: &str, product: &str) -> O
     })
 }
 
-async fn get_symbol_price(ctx: web::Data<Ctx>, path: web::Path<(String, String, String)>) -> Resp {
+async fn get_symbol_price(ctx: Ctx, path: web::Path<(String, String, String)>) -> Resp {
     let (broker, product, symbol) = path.into_inner();
     match latest_price(&ctx, &broker, &symbol, &product).await {
         Some(price) => ok(vec![("price", serde_json::json!(price))]),
@@ -404,7 +456,7 @@ fn broker_env() -> String {
     std::env::var("BROKER").unwrap_or_else(|_| "gold".to_string())
 }
 
-async fn list_symbols_v2(ctx: web::Data<Ctx>, q: web::Query<Paging>) -> Resp {
+async fn list_symbols_v2(ctx: Ctx, q: web::Query<Paging>) -> Resp {
     let after = q.after.unwrap_or(0) as i32;
     let limit = q.limit.unwrap_or(10);
     let detail = q.detail.unwrap_or(false);
@@ -428,7 +480,7 @@ async fn list_symbols_v2(ctx: web::Data<Ctx>, q: web::Query<Paging>) -> Resp {
     }
 }
 
-async fn list_stores(ctx: web::Data<Ctx>, q: web::Query<Paging>) -> Resp {
+async fn list_stores(ctx: Ctx, q: web::Query<Paging>) -> Resp {
     match ctx
         .inv()
         .list_paginated_stores(
@@ -454,7 +506,7 @@ async fn list_stores(ctx: web::Data<Ctx>, q: web::Query<Paging>) -> Resp {
     }
 }
 
-async fn create_stores(ctx: web::Data<Ctx>, body: web::Json<Vec<crate::service::Store>>) -> Resp {
+async fn create_stores(ctx: Ctx, body: web::Json<Vec<crate::service::Store>>) -> Resp {
     match ctx
         .inv()
         .create_stores(ctx.tenant_id, body.into_inner())
@@ -465,7 +517,7 @@ async fn create_stores(ctx: web::Data<Ctx>, body: web::Json<Vec<crate::service::
     }
 }
 
-async fn list_price_of_store(ctx: web::Data<Ctx>, path: web::Path<String>) -> Resp {
+async fn list_price_of_store(ctx: Ctx, path: web::Path<String>) -> Resp {
     let store = path.into_inner();
     let store_id = match ctx
         .inv()
@@ -502,7 +554,7 @@ pub struct PricePaging {
 }
 
 async fn prices_by_province(
-    ctx: web::Data<Ctx>,
+    ctx: Ctx,
     path: web::Path<String>,
     q: web::Query<PricePaging>,
 ) -> Resp {
@@ -529,7 +581,7 @@ async fn prices_by_province(
 }
 
 async fn prices_by_product_id(
-    ctx: web::Data<Ctx>,
+    ctx: Ctx,
     path: web::Path<String>,
     q: web::Query<PricePaging>,
 ) -> Resp {
@@ -559,7 +611,7 @@ async fn prices_by_product_id(
 }
 
 async fn list_store_products(
-    ctx: web::Data<Ctx>,
+    ctx: Ctx,
     path: web::Path<String>,
     q: web::Query<Paging>,
 ) -> Resp {
@@ -581,7 +633,7 @@ async fn list_store_products(
 }
 
 async fn create_store_products(
-    ctx: web::Data<Ctx>,
+    ctx: Ctx,
     path: web::Path<String>,
     body: web::Json<Vec<crate::service::Product>>,
 ) -> Resp {
@@ -600,7 +652,7 @@ async fn create_store_products(
     }
 }
 
-async fn price_of_store_product(ctx: web::Data<Ctx>, path: web::Path<(String, String)>) -> Resp {
+async fn price_of_store_product(ctx: Ctx, path: web::Path<(String, String)>) -> Resp {
     let (store, product) = path.into_inner();
     let product_id = match ctx
         .inv()
@@ -621,7 +673,7 @@ async fn price_of_store_product(ctx: web::Data<Ctx>, path: web::Path<(String, St
 }
 
 async fn ingest_price(
-    ctx: web::Data<Ctx>,
+    ctx: Ctx,
     path: web::Path<(String, String)>,
     body: web::Json<Price>,
 ) -> Resp {
@@ -640,7 +692,7 @@ async fn ingest_price(
     }
 }
 
-async fn symbol_of_store_product(ctx: web::Data<Ctx>, path: web::Path<(String, String)>) -> Resp {
+async fn symbol_of_store_product(ctx: Ctx, path: web::Path<(String, String)>) -> Resp {
     let (store, product) = path.into_inner();
     match ctx
         .inv()
@@ -659,7 +711,7 @@ async fn symbol_of_store_product(ctx: web::Data<Ctx>, path: web::Path<(String, S
 /// algorithm's schema-query proxy: the row owns URL/parser/ttl, so this route
 /// carries no API-specific code.
 async fn perform_api_map(
-    ctx: web::Data<Ctx>,
+    ctx: Ctx,
     path: web::Path<String>,
     q: web::Query<HashMap<String, String>>,
 ) -> Resp {
@@ -691,18 +743,12 @@ async fn perform_api_map(
 /// Mount `/api/<slug>/v1/investing` (OHCL candles) and
 /// `/api/<slug>/v2/investing` (stores/prices/symbols, sys_api_map reads),
 /// matching the original `api/investing/{v1,v2}.rs` split.
-pub fn configure(
-    slug: &str,
-    tenant_id: i64,
-    svc: Arc<InvestingService>,
-) -> impl Fn(&mut web::ServiceConfig) + Send + Sync + 'static {
+pub fn configure(slug: &str) -> impl Fn(&mut web::ServiceConfig) + Send + Sync + 'static {
     let v1 = format!("/api/{slug}/v1/investing");
     let v2 = format!("/api/{slug}/v2/investing");
-    let ctx = web::Data::new(Ctx { tenant_id, svc });
     move |cfg: &mut web::ServiceConfig| {
-        cfg.app_data(ctx.clone())
-            .service(
-                web::scope(&v1)
+        cfg.service(
+            web::scope(&v1)
                     .route(
                         "/ohcl/candles/{broker}/{symbol}",
                         web::get().to(get_candles),

@@ -214,12 +214,8 @@ pub async fn run(
                     ));
                 }
 
-                if let Some(svc) = &investing_svc {
-                    configures.push(std::sync::Arc::new(investing::configure(
-                        &slug,
-                        runtime.tenant_id,
-                        svc.clone(),
-                    )) as Configure);
+                if investing_svc.is_some() {
+                    configures.push(std::sync::Arc::new(investing::configure(&slug)) as Configure);
                 }
 
                 if let Some(store) = &store {
@@ -241,6 +237,24 @@ pub async fn run(
                     )
                     .configure(),
                 );
+            }
+
+            // Global app data for the investing handlers: the shared service plus a
+            // slug→tenant map. The per-request Ctx extractor reads both, so
+            // routes for different tenants no longer share one Ctx instance.
+            let slug_tenants: std::collections::HashMap<String, i64> = runtimes_by_slug
+                .iter()
+                .map(|(slug, runtime)| (slug.clone(), runtime.tenant_id))
+                .collect();
+            if let Some(svc) = &investing_svc {
+                let svc = svc.clone();
+                let map = slug_tenants;
+                configures.push(std::sync::Arc::new(
+                    move |cfg: &mut actix_web::web::ServiceConfig| {
+                        cfg.app_data(actix_web::web::Data::new(map.clone()))
+                            .app_data(actix_web::web::Data::new(svc.clone()));
+                    },
+                ) as Configure);
             }
 
             // One host-aware `/img/<src>` route for every tenant: Host selects
