@@ -41,12 +41,16 @@ The main reasons the old data cannot simply be used as-is:
   interest table had a different grain/columns from the canonical table.
 - Seed files assume clean development ids and must not be allowed to rewrite production
   tenants/OIDC rows.
+- Older databases have no per-tenant HTML cache TTL; current nginx/Astro caching reads
+  `sys_tenant.static_cache_ttl_secs` through the bundle (seconds, `0` = `no-store`,
+  default `60`, max `604800`) and the current deployment policy is lazycat/petverse
+  `86400`s (1 day) and findaily `1800`s (30 minutes).
 
 ## 2. Legacy shape vs current target
 
 | Area | Legacy shape | Why current code needs the target | Migration behavior |
 |---|---|---|---|
-| `sys_tenant` | Often only `host`, `id`, inline JWT/OIDC columns; no `brand`/`theme`/`active`; no `UNIQUE(id)` | Every child table and the vault uses `tenant_id`; platform tenant must be `id=1`; one host = one id | Add `brand`, `theme JSONB`, `active`; backfill defaults; add `uq_sys_tenant_id`; **duplicate ids fail fast** |
+| `sys_tenant` | Often only `host`, `id`, inline JWT/OIDC columns; no `brand`/`theme`/`active`/`static_cache_ttl_secs`; no `UNIQUE(id)` | Every child table and the vault uses `tenant_id`; platform tenant must be `id=1`; one host = one id; per-tenant HTML cache TTL is exported via bundle | Add `brand`, `theme JSONB`, `active`, `static_cache_ttl_secs INTEGER NOT NULL DEFAULT 60`; backfill defaults (`static_cache_ttl_secs=60`); add `uq_sys_tenant_id`; **duplicate ids fail fast** |
 | `sys_host_slug` | Migration creates the table but may have no rows for existing tenants | Exporter requires exactly one slug per host; MVP slug is the first DNS label | Backfill missing rows from `sys_tenant.host` first label (`findaily.vn` → `findaily`), preserve existing slugs; fail on invalid/reserved labels |
 | `sys_oidc` | No reliable identity/unique key; possible NULL/duplicate ids; missing tenant FK | Exporter/admin look up `(tenant_id, name)`; secret columns reference `sys_token_map` | Add identity if missing, set sequence, dedupe `(tenant_id, name)` keep highest id, add unique + FK; NULL ids/orphans fail fast |
 | `sys_token_map` | Nullable `tenant_id` in some schemas | Vault AAD and unique `(tenant_id, service)` require a tenant | Backfill impossible by policy: **NULL tenant_id fails fast**; then `NOT NULL` + unique |
@@ -69,7 +73,7 @@ or remove exact duplicates with a deterministic winner:
 
 - Add missing columns, constraints, unique indexes, and triggers when absent.
 - Backfill documented defaults before setting `NOT NULL`:
-  - `brand=''`, `theme='{}'`, `active=true`
+  - `brand=''`, `theme='{}'`, `active=true`, `static_cache_ttl_secs=60`
   - `hidden=false`, `freq='weekly'`, `priority=0.5`
   - `mode='s3'`, `parser=[]`, `backend=0`, `schema={"columns":[]}`
   - `name/title/language=''`, `stored=false`
@@ -133,6 +137,10 @@ secrets, pages, or prices:
 - **Rebuild preconditions**: `ohcl_price_history__mig` already exists, or the legacy
   bank table has already been renamed to `_legacy` while the canonical table is still
   missing. These indicate a partial/parallel migration; stop and inspect.
+- **Out-of-range cache TTL** (`static_cache_ttl_secs < 0` or `> 604800`): `03` only
+  applies the safe default `60` and `NOT NULL`; it does not silently clamp existing
+  non-null values. The admin PUT API validates `0..=604800` and bundle validation
+  rejects larger values, so fix offending rows manually before deploying/exporting.
 
 ## 4. Order, idempotency, and deployment
 
@@ -191,6 +199,22 @@ does not insert the admin OIDC. If a multi-tenant/platform
 tenant is required later, enable `PLATFORM_TENANT_ENABLED=1` and resolve the
 id1/platform/token question first.
 
+**Per-tenant HTML cache TTL after migration:** `03` adds
+`sys_tenant.static_cache_ttl_secs INTEGER NOT NULL DEFAULT 60` (MySQL `INT`) and
+backfills any `NULL` to `60`, so existing production tenants (`findaily.vn` id 1 and
+`lazycatpetshop.pp.ua` id 2) start at `60`s until configured. Apply the desired policy
+after `03` (Admin API `PUT /api/admin/v1/tenants/{id}`, or SQL), then regenerate the
+bundle and clear stale nginx cache:
+
+```sql
+UPDATE sys_tenant SET static_cache_ttl_secs = 1800 WHERE id = 1;  -- findaily.vn
+UPDATE sys_tenant SET static_cache_ttl_secs = 86400 WHERE id = 2; -- lazycatpetshop.pp.ua
+```
+
+Use `backend bundle generate` (the Admin API triggers export automatically) and purge
+old HTML cache / recreate the web container so the new TTL takes effect. `/search`,
+`/api/*`, GraphQL, and protected routes remain `no-store`/bypass regardless of TTL.
+
 ## 5. Seeds and environments
 
 - `49-init-platform-tenant.sql`: creates the platform tenant/id 1, slug, RBAC
@@ -206,13 +230,15 @@ id1/platform/token question first.
   refuses to run if id 1 is neither `findaily.vn` nor `platform.internal`.
 - `50-init-tenant.sql`: **dev-only** seed for `petverse.local` (id 2) and
   `petverse.vn` (id 3), dev site/filemap/OIDC, dev tokens, and the dev marker. It
+  seeds `static_cache_ttl_secs = 86400` for both petverse hosts. It
   skips everything when production hosts are present or the dev ids are occupied, and
   does not seed the platform tenant (use `49`). It syncs sequences, uses natural keys
   for OIDC/token links so it never points an OIDC at another tenant's token, and does
   not insert the dev marker when the dev tenant is not seeded.
 - `51-seed-catalog.sql`: dev catalog for tenant 2 (`petverse.local`); skips if tenant 2
   already has an active catalog version.
-- `52-seed-findaily.sql`: dev `findaily.local` id 4, sitemap/API/UI seed for investing.
+- `52-seed-findaily.sql`: dev `findaily.local` id 4, seeded with
+  `static_cache_ttl_secs = 1800`, sitemap/API/UI seed for investing.
 - `53-seed-findaily-sample.sql`: sample stores/locations/symbols/prices/bank rates,
   including `DELETE` + re-insert for sample symbol ids `99001–99006`; explicitly not
   for production. Its marker gate prevents it from running when `50` did not seed the
@@ -303,6 +329,17 @@ WHERE i.inhparent = 'ohcl_price_history'::regclass
 -- Bank table split
 SELECT to_regclass('ohcl_bank_interest_rate_legacy') IS NOT NULL AS legacy_exists,
        (SELECT count(*) FROM ohcl_bank_interest_rate) AS canonical_rows;
+
+-- Per-tenant HTML cache TTL column/default/backfill and values
+SELECT column_name, data_type, column_default, is_nullable
+FROM information_schema.columns
+WHERE table_name = 'sys_tenant' AND column_name = 'static_cache_ttl_secs';
+SELECT count(*) AS invalid_ttl_rows
+FROM sys_tenant
+WHERE static_cache_ttl_secs IS NULL
+   OR static_cache_ttl_secs < 0 OR static_cache_ttl_secs > 604800;
+SELECT id, host, active, static_cache_ttl_secs
+FROM sys_tenant ORDER BY id;
 ```
 
 Recommended rollout:
@@ -311,10 +348,15 @@ Recommended rollout:
 2. Run the schema files once, then a second time; inspect `NOTICE`/`ERROR` and confirm
    the second pass makes no unintended changes.
 3. Run the `uat` env seed twice if used (production has no tenant seed).
-4. Verify counts, constraints, indexes, triggers, partition bounds, and that dev fixtures
+4. Verify counts, constraints, indexes, triggers, partition bounds,
+   `sys_tenant.static_cache_ttl_secs` column/default/values, and that dev fixtures
    are absent on production.
 5. Deploy the application/backend that expects the new invariants.
-6. Keep the backup until the new schema/app has been stable. DDL is not fully
+6. Configure per-tenant cache TTL (new Admin API or SQL, see §4 production
+   deployment note) if existing rows should not stay at the default `60`s; regenerate
+   the bundle with `backend bundle generate` (Admin API PUT triggers export) and clear
+   old HTML cache/recreate the web container so the new TTL takes effect.
+7. Keep the backup until the new schema/app has been stable. DDL is not fully
    reversible file-by-file; restore from backup for a true rollback.
 
 ### Implementation status
@@ -335,6 +377,17 @@ Recommended rollout:
 - Added `02-remove-old-uat-tenant.sql`: deletes the old UAT `lighttrading.pp.ua`
   tenant row, keeps findaily at id 1, and leaves every `tenant_id=1` row/token
   untouched (token AAD stays valid). Idempotent/no-op.
+- Added `sys_tenant.static_cache_ttl_secs` reconciliation in
+  `sql/postgres/03-create-tables-of-sys.sql` and `sql/mysql/03-create-tables-of-sys.sql`
+  (`NOT NULL DEFAULT 60`, NULL backfill to `60`); dev seeds in `50` / `dev/50`
+  (`86400` for petverse hosts) and `52` (`1800` for `findaily.local`) set the policy
+  values. Bundle export/validation and admin tenant list/get/put expose and validate
+  `0..=604800`; Astro middleware emits per-tenant `Cache-Control`/`X-Accel-Expires`
+  and nginx uses tenant-host-isolated HTML cache with bypass for `/search`, `/api/*`,
+  GraphQL, and protected routes. Live lazycat-test verification: petverse
+  `max-age=86400` and findaily `max-age=1800`, both `MISS → HIT`; `/search`
+  `no-store`/`BYPASS`. Production was not modified by that test; its existing rows
+  will default to `60` after `03` and must be configured separately.
 - `03` backfills missing `sys_host_slug` rows (Postgres DO block, MySQL procedure)
   from the host's first DNS label, preserving custom slugs; prod/uat/dev env seeds
   add slugs for tenants they create.
@@ -361,6 +414,7 @@ Recommended rollout:
 | Fresh Postgres dev DB + all top-level twice + `dev/` env twice | Passes; platform/petverse.local/petverse.vn/findaily.local seeded; OIDC/token links correct; marker present; 42 sample price rows (idempotent); every tenant has exactly one slug. |
 | MySQL fresh DB + env seeds twice; legacy `sys_filemap` fixture + `04`/`54` twice | Passes; `VARCHAR(2048)` width preserved; relative `src` normalized; duplicate keep-highest-id; constraints/indexes re-added; `03` backfills missing host slugs and preserves a custom slug. |
 | Simulated naive `ohcl_price_history` rebuild | Preserves 537,606 rows/24 partitions and triggers; second `08` run idempotent. |
+| Dev/lazycat-test cache TTL (DB + bundle) | `petverse.local`/`petverse.vn` `86400`s and `findaily.local` `1800`s; live headers show matching `max-age`, home `MISS → HIT`, `/search` `no-store`/`BYPASS`; production left at default `60` until configured. |
 
 These are the results from the local PostgreSQL 17 production-snapshot rehearsal,
 MySQL fixtures, and the live production rollout recorded above; they are not a
@@ -378,7 +432,8 @@ substitute for a future backup/rollout check.
 ## 9. Related docs
 
 - `docs/05-database.md` — target schema, invariants, migration checklist.
-- `docs/06-tenant-bundle.md` — what the exporter reads from these tables.
+- `docs/06-tenant-bundle.md` — what the exporter reads from these tables, including
+  `tenant.static_cache_ttl_secs` and the cache TTL policy note.
 - `docs/09-search-architecture.md` — catalog/search tables created by `06`.
 - `scripts/release.sh` — top-level schema + env seed execution; skips `50–53` for
   non-dev environments and skips `49` on `APP_ENV=prod` unless
