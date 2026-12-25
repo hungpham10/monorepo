@@ -129,7 +129,7 @@ async fn render_surface_resolves_home_and_search() {
     assert_eq!(sections[0]["component"], "SearchHero");
     assert_eq!(sections[0]["screenId"], "home");
     assert_eq!(sections[0]["id"], "home/search");
-    // Chips render inside SearchBox (submit_to), not as a standalone section.
+    // Chips render inside SearchBox (showChips), not as a standalone section.
     assert_eq!(sections[0]["props"]["content"]["showChips"], true);
     assert!(sections.iter().all(|s| s["component"] != "FilterChips"));
     // Token merge: tenant theme reaches section style.
