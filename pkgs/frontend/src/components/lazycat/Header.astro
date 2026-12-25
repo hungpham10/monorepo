@@ -1,13 +1,27 @@
 ---
 import { graphqlFetch } from '../../lib/graphql';
+import SearchBox from './SearchBox.svelte';
 import type { SiteConfig } from '../../env.d.ts';
 
 // Site lấy từ Astro.locals.site (middleware theo Host) — slug quyết định tenant
 // GraphQL nào được gọi. Không hard-code tenant trong component.
 interface Props {
   site?: SiteConfig | null;
+  /** Home: dán khối tìm kiếm + dải chips vào header (dưới logo). */
+  homeSearch?: boolean;
+  apiBase?: string;
+  placeholder?: string;
+  submitTo?: string;
+  showChips?: boolean;
 }
-const { site = null } = Astro.props;
+const {
+  site = null,
+  homeSearch = false,
+  apiBase = '',
+  placeholder = 'Nhập tên hạt, pate...',
+  submitTo = '/search',
+  showChips = true,
+} = Astro.props;
 
 // SSR sau reverse-proxy có thể không lộ Host header → fallback host tenant
 // đã khai báo trong bundle để nginx resolve đúng tenant.
@@ -89,4 +103,13 @@ try {
       </svg>
     </button>
   </div>
+  {homeSearch && (
+    <SearchBox
+      client:load
+      apiBase={apiBase}
+      submitTo={submitTo}
+      showChips={showChips}
+      placeholder={placeholder}
+    />
+  )}
 </header>

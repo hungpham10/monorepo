@@ -4,7 +4,6 @@ import '../../styles/themes/petverse.css';
 import Header from '../../components/lazycat/Header.astro';
 import ThemeVars from '../../components/shared/ThemeVars.astro';
 import Footer from '../../components/lazycat/Footer.astro';
-import SearchBox from '../../components/lazycat/SearchBox.svelte';
 import FeedbackForm from '../../components/lazycat/FeedbackForm.svelte';
 import ScreenRenderer from '../../sites/render/ScreenRenderer.astro';
 import { fetchScreen } from '../../sites/render/fetchScreen';
@@ -24,6 +23,19 @@ const apiBase = tenantApiBase(site.slug);
 // KHÔNG có lưới sản phẩm / thanh so sánh ở home.
 const ssrHost = Astro.request.headers.host ?? site.hosts[0];
 const screen = await fetchScreen({ slug: site.slug, host: ssrHost }, 'home', {});
+
+// Search + chips chuyển vào header (xem Header homeSearch). Main chỉ còn
+// phần còn lại của screen; bỏ SearchHero/FilterChips để không trùng.
+const searchSection = screen?.sections.find((s) => s.component === 'SearchHero');
+const searchContent = searchSection?.props.content ?? {};
+const mainScreen = screen
+  ? {
+      ...screen,
+      sections: screen.sections.filter(
+        (s) => s.component !== 'SearchHero' && s.component !== 'FilterChips',
+      ),
+    }
+  : null;
 ---
 
 <html lang="vi">
@@ -35,18 +47,20 @@ const screen = await fetchScreen({ slug: site.slug, host: ssrHost }, 'home', {})
     <meta name="lc-api-base" content={apiBase} />
   </head>
   <body class="bg-background text-text">
-    <Header site={site} />
+    <Header
+      site={site}
+      homeSearch
+      apiBase={apiBase}
+      placeholder={searchContent.placeholder}
+      submitTo={searchContent.submit_to ?? '/search'}
+      showChips={searchContent.showChips ?? true}
+    />
     <main>
-      {
-        screen ? (
-          <ScreenRenderer screen={screen} site={site} apiBase={apiBase} />
-        ) : (
-          <>
-            <SearchBox client:load apiBase={apiBase} submitTo="/search" showChips />
-            <FeedbackForm client:load apiBase={apiBase} />
-          </>
-        )
-      }
+      {mainScreen && mainScreen.sections.length > 0 ? (
+        <ScreenRenderer screen={mainScreen} site={site} apiBase={apiBase} />
+      ) : (
+        <FeedbackForm client:load apiBase={apiBase} />
+      )}
     </main>
     <Footer site={site} />
   </body>
