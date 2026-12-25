@@ -35,5 +35,34 @@ if ! /usr/local/bin/node -e 'JSON.parse(require("fs").readFileSync(process.argv[
     exit 1
 fi
 
+# SSR gọi API/GraphQL nội bộ qua nginx bằng public hostname của tenant (để
+# nginx resolve Host → tenant). Trong container, hostname tenant không có
+# trong DNS → mỗi fetch chờ resolve (1.5–10s) rồi timeout/fallback. Trỏ các
+# host trong bundle về loopback để fetch đi thẳng 127.0.0.1:80, vẫn giữ Host
+# header của tenant. Chạy lại khi thêm host mới (restart container).
+if [ -w /etc/hosts ]; then
+    if ! /usr/local/bin/node -e '
+      const fs = require("fs");
+      const bundle = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+      const hosts = Object.keys(bundle.hosts || {}).filter((h) => /^[a-z0-9.-]+$/i.test(h));
+      const hostsPath = "/etc/hosts";
+      const current = fs.readFileSync(hostsPath, "utf8");
+      const known = new Set(
+        current.split(/\r?\n/).flatMap((line) => {
+          const parts = line.trim().split(/\s+/);
+          return parts.length > 1 ? parts.slice(1) : [];
+        }),
+      );
+      const missing = hosts.filter((h) => !known.has(h));
+      if (missing.length > 0) {
+        const nl = current.endsWith("\n") ? "" : "\n";
+        fs.appendFileSync(hostsPath, `${nl}${missing.map((h) => `127.0.0.1 ${h}`).join("\n")}\n`);
+        console.log(`[astro] mapped bundle hosts to loopback: ${missing.join(", ")}`);
+      }
+    ' "$BUNDLE" 2>/dev/null; then
+        echo "[astro] WARN: could not map bundle hosts to /etc/hosts" >&2
+    fi
+fi
+
 echo "[astro] starting SSR on ${HOST:-127.0.0.1}:${PORT:-4321}"
 exec node /app/astro/dist/server/entry.mjs
