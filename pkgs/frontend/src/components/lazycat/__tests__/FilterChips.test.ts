@@ -4,8 +4,11 @@ import FilterChips from '../FilterChips.svelte';
 
 describe('FilterChips', () => {
   it('hiển thị 6 chip với hình ảnh và label', () => {
-    const { getByText, getAllByAltText } = render(FilterChips);
+    const { getByText, getAllByAltText, container } = render(FilterChips);
     expect(getByText('Hôm nay Boss nhà bạn cần gì?')).toBeInTheDocument();
+    // Nền chips (.lc-chips-bg) thuộc header, không nằm trong main/.lc-chips-wrap.
+    expect(container.querySelector('.lc-chips-bg')).toBeNull();
+    expect(container.querySelector('.lc-chips-wrap > .lc-chips-grid')).toBeInTheDocument();
     expect(getByText('Trị kén ăn')).toBeInTheDocument();
     expect(getByText('Bụng nhạy cảm')).toBeInTheDocument();
     expect(getByText('Pate, Súp thưởng')).toBeInTheDocument();

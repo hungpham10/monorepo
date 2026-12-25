@@ -48,9 +48,12 @@ describe('SearchBox', () => {
 
   it('submitTo: điều hướng sang /search thay vì tìm tại chỗ (home)', async () => {
     const { assign, restore } = stubLocation();
-    const { getByPlaceholderText, getByRole } = render(SearchBox, {
+    const { getByPlaceholderText, getByRole, queryByText, container } = render(SearchBox, {
       props: { submitTo: '/search' },
     });
+    // Chips "Hôm nay Boss..." render ở main (FilterChips), không nằm trong SearchBox/header.
+    expect(queryByText('Hôm nay Boss nhà bạn cần gì?')).toBeNull();
+    expect(container.querySelector('.lc-chips-bg')).toBeNull();
 
     const input = getByPlaceholderText('Nhập tên hạt, pate...');
     await fireEvent.input(input, { target: { value: 'hạt' } });

@@ -7,12 +7,11 @@ import type { SiteConfig } from '../../env.d.ts';
 // GraphQL nào được gọi. Không hard-code tenant trong component.
 interface Props {
   site?: SiteConfig | null;
-  /** Home: dán khối tìm kiếm + dải chips vào header (dưới logo). */
+  /** Home: dán khối tìm kiếm + nền chips vào header (dưới logo). */
   homeSearch?: boolean;
   apiBase?: string;
   placeholder?: string;
   submitTo?: string;
-  showChips?: boolean;
 }
 const {
   site = null,
@@ -20,7 +19,6 @@ const {
   apiBase = '',
   placeholder = 'Nhập tên hạt, pate...',
   submitTo = '/search',
-  showChips = true,
 } = Astro.props;
 
 // SSR sau reverse-proxy có thể không lộ Host header → fallback host tenant
@@ -108,8 +106,8 @@ try {
       client:load
       apiBase={apiBase}
       submitTo={submitTo}
-      showChips={showChips}
       placeholder={placeholder}
     />
   )}
+  {homeSearch && <div class="lc-chips-bg" aria-hidden="true"></div>}
 </header>

@@ -125,13 +125,13 @@ async fn render_surface_resolves_home_and_search() {
     )
     .await;
     let sections = data["screen"]["sections"].as_array().expect("sections");
-    assert_eq!(sections.len(), 2);
+    assert_eq!(sections.len(), 3);
     assert_eq!(sections[0]["component"], "SearchHero");
     assert_eq!(sections[0]["screenId"], "home");
     assert_eq!(sections[0]["id"], "home/search");
-    // Chips render inside SearchBox (showChips), not as a standalone section.
-    assert_eq!(sections[0]["props"]["content"]["showChips"], true);
-    assert!(sections.iter().all(|s| s["component"] != "FilterChips"));
+    assert_eq!(sections[1]["component"], "FilterChips");
+    assert_eq!(sections[1]["id"], "home/chips");
+    assert_eq!(sections[2]["component"], "FeedbackForm");
     // Token merge: tenant theme reaches section style.
     assert_eq!(
         sections[0]["props"]["style"]["tokens"]["--lc-primary"],

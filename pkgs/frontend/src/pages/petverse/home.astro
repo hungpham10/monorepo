@@ -4,6 +4,7 @@ import '../../styles/themes/petverse.css';
 import Header from '../../components/lazycat/Header.astro';
 import ThemeVars from '../../components/shared/ThemeVars.astro';
 import Footer from '../../components/lazycat/Footer.astro';
+import FilterChips from '../../components/lazycat/FilterChips.svelte';
 import FeedbackForm from '../../components/lazycat/FeedbackForm.svelte';
 import ScreenRenderer from '../../sites/render/ScreenRenderer.astro';
 import { fetchScreen } from '../../sites/render/fetchScreen';
@@ -24,18 +25,14 @@ const apiBase = tenantApiBase(site.slug);
 const ssrHost = Astro.request.headers.host ?? site.hosts[0];
 const screen = await fetchScreen({ slug: site.slug, host: ssrHost }, 'home', {});
 
-// Search + chips chuyển vào header (xem Header homeSearch). Main chỉ còn
-// phần còn lại của screen; bỏ SearchHero/FilterChips để không trùng.
+// Search nằm trong header (xem Header homeSearch); FilterChips vẫn ở main,
+// chỉ bỏ SearchHero khỏi main để không trùng.
 const searchSection = screen?.sections.find((s) => s.component === 'SearchHero');
 const searchContent = searchSection?.props.content ?? {};
-const mainScreen = screen
-  ? {
-      ...screen,
-      sections: screen.sections.filter(
-        (s) => s.component !== 'SearchHero' && s.component !== 'FilterChips',
-      ),
-    }
-  : null;
+const mainSections = screen?.sections.filter((s) => s.component !== 'SearchHero') ?? [];
+const hasChips = mainSections.some((s) => s.component === 'FilterChips');
+const hasFeedback = mainSections.some((s) => s.component === 'FeedbackForm');
+const mainScreen = screen ? { ...screen, sections: mainSections } : null;
 ---
 
 <html lang="vi">
@@ -53,14 +50,13 @@ const mainScreen = screen
       apiBase={apiBase}
       placeholder={searchContent.placeholder}
       submitTo={searchContent.submit_to ?? '/search'}
-      showChips={searchContent.showChips ?? true}
     />
-    <main>
-      {mainScreen && mainScreen.sections.length > 0 ? (
+    <main class="lc-home-main">
+      {!hasChips && <FilterChips client:load />}
+      {mainScreen && mainScreen.sections.length > 0 && (
         <ScreenRenderer screen={mainScreen} site={site} apiBase={apiBase} />
-      ) : (
-        <FeedbackForm client:load apiBase={apiBase} />
       )}
+      {!hasFeedback && <FeedbackForm client:load apiBase={apiBase} />}
     </main>
     <Footer site={site} />
   </body>

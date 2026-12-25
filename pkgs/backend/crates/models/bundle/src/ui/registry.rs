@@ -119,8 +119,6 @@ struct SearchHeroContent {
     suggestions: Vec<String>,
     #[serde(default)]
     show_filter: bool,
-    #[serde(default, rename = "showChips")]
-    show_chips: bool,
 }
 
 #[allow(dead_code)]

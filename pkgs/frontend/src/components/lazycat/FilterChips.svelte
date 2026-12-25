@@ -28,32 +28,33 @@
 
 <div class="lc-chips-wrap">
   <p class="lc-section-title mb-2">Hôm nay Boss nhà bạn cần gì?</p>
-  <div class="lc-chips-bg">
-    <div class="lc-chips-grid">
-      {#each chips as chip}
-      <button
-        class={active === chip.value ? 'lc-chip-active' : 'lc-chip'}
-        on:click={() => select(chip.value)}
-      >
-        {#if chip.image_url}
-          <CdnImage
-            src={imageUrl(chip.image_url)}
-            alt={chip.label}
-            width={120}
-            height={120}
-            class="lc-chip-img"
-          />
-        {/if}
-        <span class="lc-chip-label">{chip.label}</span>
-      </button>
-    {/each}
-    </div>
+  <div class="lc-chips-grid">
+    {#each chips as chip}
+    <button
+      class={active === chip.value ? 'lc-chip-active' : 'lc-chip'}
+      on:click={() => select(chip.value)}
+    >
+      {#if chip.image_url}
+        <CdnImage
+          src={imageUrl(chip.image_url)}
+          alt={chip.label}
+          width={120}
+          height={120}
+          class="lc-chip-img"
+        />
+      {/if}
+      <span class="lc-chip-label">{chip.label}</span>
+    </button>
+  {/each}
   </div>
 </div>
 
 <style>
   .lc-chips-grid {
     @apply grid grid-cols-2 gap-3;
+    /* Padding thay cho margin để không collapse với mb-2 của tiêu đề;
+       khớp đúng khung nền .lc-chips-bg (393×608) đặt trong header. */
+    padding: 16px 0;
   }
 
   .lc-chip {
