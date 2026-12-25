@@ -396,10 +396,10 @@ async fn put_tenant(
     if let Err(e) = tenant::validate_slug(&slug) {
         return bad_request(e.to_string());
     }
-    if let Some(ttl) = body.static_cache_ttl_secs {
-        if !(0..=604_800).contains(&ttl) {
-            return bad_request("static_cache_ttl_secs must be between 0 and 604800");
-        }
+    if let Some(ttl) = body.static_cache_ttl_secs
+        && !(0..=604_800).contains(&ttl)
+    {
+        return bad_request("static_cache_ttl_secs must be between 0 and 604800");
     }
     let theme = body.theme.unwrap_or_else(|| serde_json::json!({}));
     let theme_text = match serde_json::to_string(&theme) {
