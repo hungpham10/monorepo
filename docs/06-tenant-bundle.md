@@ -128,6 +128,8 @@ Postgres (sys_*) ──exporter (X1.3)──▶ bundle.json (DATA_DIR)
 | `sitemap.entries` | no | Explicit sitemap overrides; merged with Astro and Snapshot URLs (§5). |
 | `ui` | no | Render document (screens → sections → props). Absent means render GraphQL returns `null` and Astro uses static pages. Shape and rules: `docs/10-render-graphql.md §2`. |
 
+Chính sách vận hành hiện tại: tenant lazycat/petverse giữ HTML cache `86400`s (một ngày; phần động do CSR/local user xử lý), findaily giữ `1800`s (30 phút, backend đẩy dữ liệu mỗi 60 phút). `/search`, `/api/*`, GraphQL và protected routes luôn `no-store`/bypass.
+
 ### 2.3 `oidc` object
 
 | Field | Meaning |

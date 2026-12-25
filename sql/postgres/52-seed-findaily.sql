@@ -9,8 +9,8 @@ SELECT EXISTS (
 )::text AS seed_dev \gset
 \if :seed_dev
 
-INSERT INTO sys_tenant (host, id, brand, theme, active)
-VALUES ('findaily.local', 4, 'Findaily', '{"--lc-primary": "#0069A8", "--lc-accent": "#155DFC"}'::jsonb, TRUE)
+INSERT INTO sys_tenant (host, id, brand, theme, active, static_cache_ttl_secs)
+VALUES ('findaily.local', 4, 'Findaily', '{"--lc-primary": "#0069A8", "--lc-accent": "#155DFC"}'::jsonb, TRUE, 1800)
 ON CONFLICT DO NOTHING;
 
 INSERT INTO sys_host_slug (host, slug)

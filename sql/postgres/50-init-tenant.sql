@@ -58,8 +58,8 @@ BEGIN
   -- Seed the dev petverse tenant if its id/host slot is free. petverse.vn is
   -- only created after this tenant exists.
   IF NOT v_petverse THEN
-    INSERT INTO sys_tenant (host, id, brand, theme, active)
-    VALUES ('petverse.local', 2, 'Lazy Cat Petverse', '{"--lc-primary": "#F97316"}'::jsonb, TRUE)
+    INSERT INTO sys_tenant (host, id, brand, theme, active, static_cache_ttl_secs)
+    VALUES ('petverse.local', 2, 'Lazy Cat Petverse', '{"--lc-primary": "#F97316"}'::jsonb, TRUE, 86400)
     ON CONFLICT DO NOTHING;
   END IF;
 
@@ -67,8 +67,8 @@ BEGIN
     INTO v_petverse;
 
   IF v_petverse THEN
-    INSERT INTO sys_tenant (host, id, brand, theme, active)
-    VALUES ('petverse.vn', 3, 'Lazy Cat Petverse', '{"--lc-primary": "#F97316"}'::jsonb, FALSE)
+    INSERT INTO sys_tenant (host, id, brand, theme, active, static_cache_ttl_secs)
+    VALUES ('petverse.vn', 3, 'Lazy Cat Petverse', '{"--lc-primary": "#F97316"}'::jsonb, FALSE, 86400)
     ON CONFLICT DO NOTHING;
   END IF;
 
