@@ -103,6 +103,7 @@ services:
       aws --endpoint-url http://rustfs:9000 s3 cp --recursive /seed s3://lazycat-images/petverse/catalog;
       cp '/seed-src/Logo petverse-Outline.svg' /tmp/logo-petverse-outline.svg &&
       aws --endpoint-url http://rustfs:9000 s3 cp /tmp/logo-petverse-outline.svg s3://lazycat-images/petverse/catalog/logo-petverse-outline.svg;
+      aws --endpoint-url http://rustfs:9000 s3 cp /seed-home/41413422_8902308-1.svg s3://lazycat-images/petverse/catalog/41413422_8902308-1.svg;
       aws --endpoint-url http://rustfs:9000 s3 cp /seed-chips/chip-appetite.svg s3://lazycat-images/petverse/catalog/chip-appetite.svg;
       aws --endpoint-url http://rustfs:9000 s3 cp /seed-chips/chip-sensitive.svg s3://lazycat-images/petverse/catalog/chip-sensitive.svg;
       aws --endpoint-url http://rustfs:9000 s3 cp /seed-chips/chip-wet.svg s3://lazycat-images/petverse/catalog/chip-wet.svg;
@@ -118,6 +119,8 @@ services:
       - ./sources:/seed-src:ro
       # Chip petverse: bản tối ưu dùng để seed S3 (không phải asset frontend).
       - ./seeds/chips:/seed-chips:ro
+      # Nền home: SVG từ sources, seed S3 cho /img/products/.
+      - ./seeds/home:/seed-home:ro
     healthcheck:
       test: ["CMD-SHELL", "test -f /tmp/bucket-ready"]
       interval: 2s

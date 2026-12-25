@@ -171,6 +171,12 @@ body {
 /* Chips - Figma: Chip 224×24, các chip con 80×24 / 136×24 */
 .lc-chips-wrap {
   @apply w-full max-w-[393px] mx-auto px-4 mt-4;
+  /* Nền SVG 393×318 (sources/41413422_8902308 1.svg), serve qua S3 /img/products */
+  background-color: #fcf6e3;
+  background-image: url('/img/products/41413422_8902308-1.svg');
+  background-position: center center;
+  background-repeat: no-repeat;
+  background-size: cover;
 }
 
 .lc-chip {
