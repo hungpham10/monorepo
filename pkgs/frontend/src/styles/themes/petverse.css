@@ -171,12 +171,19 @@ body {
 /* Chips - Figma: Chip 224×24, các chip con 80×24 / 136×24 */
 .lc-chips-wrap {
   @apply w-full max-w-[393px] mx-auto px-4 mt-4;
-  /* Nền SVG 393×318 (sources/41413422_8902308 1.svg), serve qua S3 /img/products */
+}
+
+/* Nền chỉ nằm dưới tiêu đề "Hôm nay Boss...", phía sau các chip.
+   Negative margin + padding để nền phủ rộng đủ khung section mà không
+   làm giảm kích thước grid (361px). */
+.lc-chips-bg {
   background-color: #fcf6e3;
   background-image: url('/img/products/41413422_8902308-1.svg');
   background-position: center center;
   background-repeat: no-repeat;
   background-size: cover;
+  margin: 0 -16px;
+  padding: 16px;
 }
 
 .lc-chip {

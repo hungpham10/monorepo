@@ -28,8 +28,9 @@
 
 <div class="lc-chips-wrap">
   <p class="lc-section-title mb-2">Hôm nay Boss nhà bạn cần gì?</p>
-  <div class="lc-chips-grid">
-    {#each chips as chip}
+  <div class="lc-chips-bg">
+    <div class="lc-chips-grid">
+      {#each chips as chip}
       <button
         class={active === chip.value ? 'lc-chip-active' : 'lc-chip'}
         on:click={() => select(chip.value)}
@@ -46,6 +47,7 @@
         <span class="lc-chip-label">{chip.label}</span>
       </button>
     {/each}
+    </div>
   </div>
 </div>
 
