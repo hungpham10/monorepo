@@ -1,6 +1,8 @@
 import { products, filters } from './mocks';
 import { graphqlUrl } from './api';
 
+import { isDemoMode } from './demoSnapshot';
+
 // GraphQL chỉ phục vụ Astro SSR → gọi thẳng backend trong cùng image (bỏ qua nginx).
 // BASE_URL là base-only (không chứa slug); slug suy ra từ Astro.locals.site lúc SSR.
 // Đọc `process.env` (env runtime của tiến trình Node), KHÔNG dùng `import.meta.env`
@@ -10,9 +12,10 @@ const runtimeEnv = (
 ).process?.env;
 export const GRAPHQL_BASE =
   runtimeEnv?.INTERNAL_GRAPHQL_URL ?? 'http://127.0.0.1:80';
-// PUBLIC_USE_MOCK là env public → Vite/substitution tại build; image build với
-// PUBLIC_USE_MOCK=false nên nhánh mock bị loại khỏi bundle (dead-code elimination).
-const USE_MOCK = import.meta.env.PUBLIC_USE_MOCK !== 'false';
+// PUBLIC_USE_MOCK='true' bật nhánh mock (test/offline); mặc định live.
+// Image production build với 'false' (và dev mặc định live) → nhánh mock bị
+// loại hoặc không chạy; UI gọi API/GraphQL trực tiếp.
+const USE_MOCK = isDemoMode();
 
 export interface GraphQLContext {
   slug: string;

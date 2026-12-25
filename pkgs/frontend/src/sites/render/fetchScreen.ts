@@ -1,9 +1,10 @@
 //! Server-side screen fetch (docs/10 §8 fallback chain, §13 bundle-only).
-//! Mock mode resolves from the bundle + demo snapshot (no backend); live
-//! mode calls GraphQL with a 1.5 s timeout, then falls back to the bundle,
-//! then `null` (page renders its static markup).
+//! Mock/offline tường minh (`PUBLIC_USE_MOCK='true'`) resolve từ bundle +
+//! demo snapshot (no backend); mặc định live gọi GraphQL, fallback bundle,
+//! rồi `null` (page render static fallback).
 
 import { getBundle } from '../registry';
+import { isDemoMode } from '../../lib/demoSnapshot';
 import { graphqlUrl } from '../../lib/api';
 import { screenFromBundleStored } from './mergeProps';
 import type { ResolvedScreen, ScreenParams } from './types';
@@ -14,7 +15,7 @@ const runtimeEnv = (
 export const GRAPHQL_BASE =
   runtimeEnv?.INTERNAL_GRAPHQL_URL ?? 'http://127.0.0.1:80';
 
-const USE_MOCK = import.meta.env.PUBLIC_USE_MOCK !== 'false';
+const USE_MOCK = isDemoMode();
 
 export interface FetchScreenCtx {
   slug: string;

@@ -1,12 +1,9 @@
 //! Demo snapshot loader (client-safe): shape = backend `snapshot.json`
-//! (`docs/08 §4.4`). The demo file is `demo/snapshot.json` — SSR pages read
-//! it with `demoSnapshot.server.ts` and embed it as
-//! `<script id="demo-snapshot">`; islands read it from the DOM here.
-//! When Dot-3 backend lands, point `DEMO_SNAPSHOT` at the real snapshot
-//! and flip `PUBLIC_USE_MOCK=false` — UI code does not change.
-//!
-//! Mock mode comes from `PUBLIC_USE_MOCK`: anything but `'false'` means
-//! mock (the production image build sets it to `'false'`, see Earthfile).
+//! (`docs/08 §4.4`). Mock/offline tường minh (`PUBLIC_USE_MOCK='true'`) đọc
+//! `demo/snapshot.json`; app mặc định live và gọi API trực tiếp. `<DemoData>`
+//! không còn embed snapshot; island live fetch qua REST/GraphQL.
+//! Mock mode chỉ bật khi `PUBLIC_USE_MOCK='true'` (test/offline), production
+//! và dev mặc định là live.
 
 import type { Product, NutritionProfile } from './mocks/products';
 import type { FilterCategory } from './mocks/filters';
@@ -31,9 +28,9 @@ export interface DemoSnapshot {
   site_info: DemoSiteInfo;
 }
 
-/** Demo mode on unless the build opted into the live API. */
+/** Mock mode chỉ bật tường minh (PUBLIC_USE_MOCK='true'); mặc định live/API. */
 export function isDemoMode(): boolean {
-  return import.meta.env.PUBLIC_USE_MOCK !== 'false';
+  return import.meta.env.PUBLIC_USE_MOCK === 'true';
 }
 
 /** Dry-matter basis: `x / (100 - moisture) * 100` (`docs/08 §3.6`). */
@@ -70,7 +67,7 @@ function similarFor(p: Product, all: Product[]): Product[] {
 
 let cached: DemoSnapshot | null = null;
 
-/** Browser: parse the JSON embedded by `<DemoData>` (SSR). Null off-browser. */
+/** Browser: parse JSON snapshot fixture/mock nếu có; null off-browser. */
 export function clientSnapshot(): DemoSnapshot | null {
   if (cached) return cached;
   if (typeof document === 'undefined') return null;

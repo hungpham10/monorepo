@@ -1,8 +1,11 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, fireEvent, screen } from '@testing-library/svelte';
 import SearchBox from '../SearchBox.svelte';
 import { filterStore } from '../../../stores/filterStore';
 import { resetFilterCatalog } from '../../../stores/filterCatalogStore';
+
+// Fixture/mock cho unit test; app mặc định live/API.
+vi.stubEnv('PUBLIC_USE_MOCK', 'true');
 
 describe('Sidebar bộ lọc (trang /search)', () => {
   beforeEach(() => {

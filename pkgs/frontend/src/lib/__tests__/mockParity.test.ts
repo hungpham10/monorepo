@@ -1,11 +1,14 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { fetchProducts, fetchCompare, fetchFilters } from '../api';
 import { products } from '../mocks/products';
 import { compareProducts } from '../mocks/compare';
 import { filters } from '../mocks/filters';
 
 // Mock parity (F3.2): mock layer trả cùng shape mà REST client kỳ vọng.
-// PUBLIC_USE_MOCK không set trong test env → api.ts đi nhánh mock.
+// Bật mock tường minh vì app mặc định đã live/API.
+vi.stubEnv('PUBLIC_USE_MOCK', 'true');
+
+// Mock parity (F3.2): mock layer trả cùng shape mà REST client kỳ vọng.
 describe('mock parity (mock shape == REST client shape)', () => {
   it('product list items expose the fields the UI reads', async () => {
     const res: any = await fetchProducts({ limit: 2 });

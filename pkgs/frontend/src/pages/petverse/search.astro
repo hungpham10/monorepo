@@ -6,14 +6,9 @@ import ThemeVars from '../../components/shared/ThemeVars.astro';
 import Footer from '../../components/lazycat/Footer.astro';
 import SearchBox from '../../components/lazycat/SearchBox.svelte';
 import ProductGrid from '../../components/lazycat/ProductGrid.svelte';
-import DemoData from '../../components/lazycat/DemoData.astro';
 import CompareBar from '../../components/lazycat/CompareBar.svelte';
-import ScreenRenderer from '../../sites/render/ScreenRenderer.astro';
-import { fetchScreen } from '../../sites/render/fetchScreen';
-import { isDemoMode } from '../../lib/demoSnapshot';
-import { serverSnapshot } from '../../lib/demoSnapshot.server';
-import { tenantApiBase } from '../../lib/api';
-import { filterDemoProducts } from '../../lib/api';
+import { createApiClient, fetchSearch, tenantApiBase } from '../../lib/api';
+import type { Product } from '../../lib/mocks/products';
 import { priceRangeFor } from '../../lib/filterLogic';
 import type { ScreenParams } from '../../sites/render/types';
 import type { SiteConfig } from '../../env.d.ts';
@@ -38,40 +33,28 @@ const params: ScreenParams = {
   brand: list('brand'),
   price_min: priceRange?.min,
   price_max: priceRange?.max,
+  limit: 50,
 };
 // SSR gọi API nội bộ qua nginx :80; nginx resolve tenant từ Host. Khi
 // chạy sau reverse-proxy, `Astro.request.headers.host` có thể rỗng (adapter
 // không lộ header) → fallback host đã khai báo của tenant (bundle) để vẫn
 // resolve đúng tenant và render grid thật thay vì rơi về bundle rỗng.
 const ssrHost = Astro.request.headers.host ?? site?.hosts?.[0] ?? 'localhost';
-const screen = site
-  ? await fetchScreen({ slug: site.slug, host: ssrHost }, 'search', params)
-  : null;
-
-// Static fallback (screen null): demo SSR lọc snapshot theo mọi param.
-const q = (sp.get('q') ?? '').trim();
-const demo = isDemoMode() ? serverSnapshot() : null;
-const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
-const hasAnyParam =
-  Boolean(q) ||
-  ['type', 'life_stage', 'health_need', 'species', 'brand', 'price'].some((k) => sp.has(k));
-const initialProducts = demo
-  ? hasAnyParam
-    ? filterDemoProducts(
-        demo.products,
-        {
-          type: sp.get('type') ?? undefined,
-          life_stage: sp.get('life_stage') ?? undefined,
-          health_need: sp.get('health_need') ?? undefined,
-          species: sp.get('species') ?? undefined,
-          brand: sp.get('brand') ?? undefined,
-          price_min: priceRange?.min,
-          price_max: priceRange?.max,
-        },
-        tokens,
-      )
-    : demo.products
-  : [];
+// Luôn gọi API search để SSR grid; GraphQL screen có thể null/chưa hỗ trợ
+// ở backend, không nên render màn hình rỗng.
+let initialProducts: Product[] = [];
+let initialTotal = 0;
+if (site) {
+  try {
+    const apiBaseAbs = new URL(tenantApiBase(site.slug), `http://${ssrHost}`).href;
+    const client = createApiClient(apiBaseAbs);
+    const res = await fetchSearch(params, client);
+    initialProducts = res.items ?? [];
+    initialTotal = res.total ?? initialProducts.length;
+  } catch (e) {
+    console.warn('[search] fetch failed', e);
+  }
+}
 ---
 
 <html lang="vi">
@@ -85,24 +68,15 @@ const initialProducts = demo
   <body class="bg-background text-text">
     <Header site={site} />
     <main>
-      {
-        screen ? (
-          <ScreenRenderer screen={screen} site={site} apiBase={apiBase} />
-        ) : (
-          <>
-            <SearchBox client:load showFilter apiBase={apiBase} />
-            <ProductGrid
-              client:load
-              apiBase={apiBase}
-              initialProducts={initialProducts}
-              initialTotal={initialProducts.length}
-            />
-          </>
-        )
-      }
+      <SearchBox client:load showFilter apiBase={apiBase} />
+      <ProductGrid
+        client:load
+        apiBase={apiBase}
+        initialProducts={initialProducts}
+        initialTotal={initialTotal}
+      />
     </main>
-    <DemoData />
-    {screen ? null : <CompareBar client:load apiBase={apiBase} />}
+    <CompareBar client:load apiBase={apiBase} />
     <Footer site={site} />
   </body>
 </html>

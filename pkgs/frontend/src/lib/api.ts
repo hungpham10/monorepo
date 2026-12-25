@@ -1,12 +1,12 @@
 import { products, filters as filterMocks, compareProducts } from './mocks';
 import type { FilterCategory } from './mocks/filters';
-import { clientSnapshot } from './demoSnapshot';
+import { clientSnapshot, isDemoMode } from './demoSnapshot';
 import type { Product } from './mocks/products';
 import { matchesPrice } from './filterLogic';
 
-// Demo snapshot (`demo/snapshot.json`, embedded by <DemoData>) is the
-// source of truth for the mock layer; TS mocks stay as the fallback when
-// no snapshot is embedded (tests, SSR without the tag).
+// Demo snapshot (`demo/snapshot.json`) là fixture/mock cho test và mock
+// tường minh; app mặc định live gọi REST/GraphQL trực tiếp. TS mocks fallback
+// khi không có snapshot (unit/offline).
 function demoProducts(): Product[] {
   return clientSnapshot()?.products ?? products;
 }
@@ -164,8 +164,9 @@ export async function fetchSearch(
   client?: ApiClient,
 ) {
   const c = clientOf(client);
-  if (import.meta.env.PUBLIC_USE_MOCK !== 'false') {
-    const tokens = params.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const q = (params.q ?? '').trim();
+  if (isDemoMode()) {
+    const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
     const matched = filterDemoProducts(demoProducts(), params, tokens).map((p) => ({
       ...p,
       score: 0.9,
@@ -179,7 +180,9 @@ export async function fetchSearch(
   }
 
   const query = new URLSearchParams();
-  query.set('q', params.q);
+  // Backend /search yêu cầu q không rỗng; khi không có query dùng /products
+  // để liệt kê toàn bộ (vẫn áp filter/price/limit).
+  if (q) query.set('q', q);
   const types = asList(params.type);
   if (types.length) query.set('type', types.join(','));
   const stages = asList(params.life_stage);
@@ -195,7 +198,7 @@ export async function fetchSearch(
   if (params.limit) query.set('limit', String(params.limit));
   if (params.offset) query.set('offset', String(params.offset));
 
-  const res = await fetch(restUrl(c, `/search?${query.toString()}`));
+  const res = await fetch(restUrl(c, `${q ? '/search' : '/products'}?${query.toString()}`));
   await ensureOk(res);
   return res.json();
 }
@@ -206,7 +209,7 @@ export async function fetchSearch(
  */
 export async function fetchFilters(client?: ApiClient): Promise<FilterCategory[]> {
   const c = clientOf(client);
-  if (import.meta.env.PUBLIC_USE_MOCK !== 'false') {
+  if (isDemoMode()) {
     // clone để component không mutate dữ liệu demo/mock
     return demoFilters().map((c) => ({ ...c, options: c.options.map((o) => ({ ...o })) }));
   }
@@ -223,7 +226,7 @@ export async function fetchProducts(
   client?: ApiClient,
 ) {
   const c = clientOf(client);
-  if (import.meta.env.PUBLIC_USE_MOCK !== 'false') {
+  if (isDemoMode()) {
     const matched = filterDemoProducts(demoProducts(), params ?? {});
     return {
       items: pageOf(matched, params?.limit, params?.offset),
@@ -256,7 +259,7 @@ export async function fetchProducts(
 
 export async function fetchProduct(id: string, client?: ApiClient) {
   const c = clientOf(client);
-  if (import.meta.env.PUBLIC_USE_MOCK !== 'false') {
+  if (isDemoMode()) {
     const all = demoProducts();
     const product = all.find((p) => p.id === id);
     // CSR detail phân biệt "không tồn tại" với dữ liệu thật — không fallback bừa.
@@ -276,7 +279,7 @@ export async function fetchProduct(id: string, client?: ApiClient) {
 
 export async function submitFeedback(body: FeedbackBody, client?: ApiClient) {
   const c = clientOf(client);
-  if (import.meta.env.PUBLIC_USE_MOCK !== 'false') {
+  if (isDemoMode()) {
     return {
       id: `fb_${Date.now()}`,
       message: body.message,
@@ -318,7 +321,7 @@ export interface CompareItem {
 
 export async function fetchCompare(ids: string[], client?: ApiClient): Promise<CompareItem[]> {
   const c = clientOf(client);
-  if (import.meta.env.PUBLIC_USE_MOCK !== 'false') {
+  if (isDemoMode()) {
     const snap = clientSnapshot();
     if (snap) {
       return ids.flatMap((id) => {

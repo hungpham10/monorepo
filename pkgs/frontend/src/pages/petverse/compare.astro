@@ -5,7 +5,6 @@ import Header from '../../components/lazycat/Header.astro';
 import ThemeVars from '../../components/shared/ThemeVars.astro';
 import Footer from '../../components/lazycat/Footer.astro';
 import ComparePage from '../../components/lazycat/ComparePage.svelte';
-import DemoData from '../../components/lazycat/DemoData.astro';
 import { tenantApiBase } from '../../lib/api';
 import type { SiteConfig } from '../../env.d.ts';
 
@@ -27,7 +26,6 @@ const apiBase = site ? tenantApiBase(site.slug) : '';
     <main>
       <ComparePage client:load apiBase={apiBase} />
     </main>
-    <DemoData />
     <Footer site={site} />
   </body>
 </html>

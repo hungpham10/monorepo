@@ -7,7 +7,6 @@ import Footer from '../../components/lazycat/Footer.astro';
 import SearchBox from '../../components/lazycat/SearchBox.svelte';
 import FilterChips from '../../components/lazycat/FilterChips.svelte';
 import FeedbackForm from '../../components/lazycat/FeedbackForm.svelte';
-import DemoData from '../../components/lazycat/DemoData.astro';
 import ScreenRenderer from '../../sites/render/ScreenRenderer.astro';
 import { fetchScreen } from '../../sites/render/fetchScreen';
 import { tenantApiBase } from '../../lib/api';
@@ -51,7 +50,6 @@ const screen = await fetchScreen({ slug: site.slug, host: ssrHost }, 'home', {})
         )
       }
     </main>
-    <DemoData />
     <Footer site={site} />
   </body>
 </html>

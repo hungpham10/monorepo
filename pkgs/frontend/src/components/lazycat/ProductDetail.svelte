@@ -68,7 +68,8 @@
     }
   }
 
-  if (browser && (!initialProduct || import.meta.env.PUBLIC_USE_MOCK === 'false')) load();
+  // Có initial từ SSR (API) thì không fetch lại; thiếu thì load client-side.
+  if (browser && !initialProduct) load();
 
   function fmt(v: number | undefined): string {
     return v == null ? '—' : `${v}%`;

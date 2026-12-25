@@ -5,27 +5,28 @@ import Header from '../../../components/lazycat/Header.astro';
 import ThemeVars from '../../../components/shared/ThemeVars.astro';
 import Footer from '../../../components/lazycat/Footer.astro';
 import ProductDetail from '../../../components/lazycat/ProductDetail.svelte';
-import DemoData from '../../../components/lazycat/DemoData.astro';
-import { tenantApiBase } from '../../../lib/api';
-import { serverSnapshot } from '../../../lib/demoSnapshot.server';
-import { enrichSnapshot } from '../../../lib/demoSnapshot';
+import { createApiClient, fetchProduct, tenantApiBase } from '../../../lib/api';
+import type { Product } from '../../../lib/mocks/products';
 import type { SiteConfig } from '../../../env.d.ts';
 
 // Site theo Host (middleware); slug quyết định tenant cho API.
 const site = Astro.locals.site as SiteConfig | null;
 
-// Dynamic route (output: 'server'). Detail lấy dữ liệu ở server:
-// mock mode đọc demo/snapshot.json, live mode gọi API thật qua island.
-// Việc này giúp nội dung Figma (breadcrumb, tab, sản phẩm khác) có trong
-// HTML và vẫn hiển thị đúng khi JS tắt.
+// Dynamic route (output: 'server'). Detail lấy dữ liệu ở server qua API
+// thật; SSR có sản phẩm trong HTML, island chỉ fetch lại nếu thiếu initial.
 const { id } = Astro.params;
 
-const snap = serverSnapshot();
-// enrichSnapshot gắn similar_products (snapshot không có trường này) →
-// "Sản phẩm khác từ" có trong HTML, khớp live API.
-const initialProduct = snap
-  ? enrichSnapshot(snap).products.find((p) => p.id === id) ?? null
-  : null;
+const ssrHost = Astro.request.headers.host ?? site?.hosts?.[0] ?? 'localhost';
+const apiBaseAbs = site ? new URL(tenantApiBase(site.slug), `http://${ssrHost}`).href : '';
+const apiClient = site ? createApiClient(apiBaseAbs) : undefined;
+let initialProduct: Product | null = null;
+if (apiClient) {
+  try {
+    initialProduct = await fetchProduct(id, apiClient);
+  } catch (e) {
+    console.warn(`[product] fetch ${id} failed`, e);
+  }
+}
 ---
 
 <html lang="vi">
@@ -45,7 +46,6 @@ const initialProduct = snap
         apiBase={site ? tenantApiBase(site.slug) : ''}
         initialProduct={initialProduct}
       />
-      <DemoData />
     </main>
     <Footer site={site} />
   </body>

@@ -1,6 +1,9 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { get } from 'svelte/store';
 import { filterCatalog, loadFilters, resetFilterCatalog } from '../filterCatalogStore';
+
+// Fixture/mock cho unit test; app mặc định live/API.
+vi.stubEnv('PUBLIC_USE_MOCK', 'true');
 
 describe('filterCatalogStore (dữ liệu filter từ API)', () => {
   beforeEach(() => {

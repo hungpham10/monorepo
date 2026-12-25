@@ -1,7 +1,10 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, fireEvent } from '@testing-library/svelte';
 import FeedbackForm from '../FeedbackForm.svelte';
 import { mockFetch } from '../../../test/mockApi';
+
+// Fixture/mock cho unit test; app mặc định live/API.
+vi.stubEnv('PUBLIC_USE_MOCK', 'true');
 
 describe('FeedbackForm', () => {
   it('chỉ có 1 ô nhập (Figma: không tách ô tên sản phẩm)', async () => {

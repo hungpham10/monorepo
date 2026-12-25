@@ -5,12 +5,10 @@ import Header from '../../../components/lazycat/Header.astro';
 import ThemeVars from '../../../components/shared/ThemeVars.astro';
 import Footer from '../../../components/lazycat/Footer.astro';
 import ProductGrid from '../../../components/lazycat/ProductGrid.svelte';
-import DemoData from '../../../components/lazycat/DemoData.astro';
 import CompareBar from '../../../components/lazycat/CompareBar.svelte';
-import { isDemoMode } from '../../../lib/demoSnapshot';
-import { serverSnapshot } from '../../../lib/demoSnapshot.server';
 import { categoryLabels } from '../../../sites/petverse/config';
-import { tenantApiBase } from '../../../lib/api';
+import { createApiClient, fetchProducts, tenantApiBase } from '../../../lib/api';
+import type { Product } from '../../../lib/mocks/products';
 import type { SiteConfig } from '../../../env.d.ts';
 
 // Slug danh mục từ URL (VD /category/meo, /category/cho)
@@ -25,13 +23,24 @@ const apiBase = site ? tenantApiBase(site.slug) : '';
 // Nhãn danh mục
 const categoryLabel = categoryLabels[slug] ?? slug;
 
-// Demo: lọc theo species (meo → cat, cho → dog) ngay trên SSR.
+// SSR: gọi API thật theo species (meo → cat, cho → dog) và truyền cho grid.
+// Tránh phụ thuộc demo snapshot; không có snapshot thì vẫn render data thật.
 const speciesBySlug: Record<string, string> = { meo: 'cat', cho: 'dog' };
 const species = speciesBySlug[slug ?? ''];
-const demo = isDemoMode() ? serverSnapshot() : null;
-const initialProducts = demo && species
-  ? demo.products.filter((p) => p.species === species || p.species === 'all')
-  : demo ? demo.products : [];
+const ssrHost = Astro.request.headers.host ?? site?.hosts?.[0] ?? 'localhost';
+const apiBaseAbs = site ? new URL(tenantApiBase(site.slug), `http://${ssrHost}`).href : '';
+const apiClient = site ? createApiClient(apiBaseAbs) : undefined;
+let initialProducts: Product[] = [];
+let initialTotal = 0;
+if (apiClient) {
+  try {
+    const res = await fetchProducts({ species, limit: 50 }, apiClient);
+    initialProducts = res.items ?? [];
+    initialTotal = res.total ?? initialProducts.length;
+  } catch (e) {
+    console.warn('[category] fetch products failed', e);
+  }
+}
 
 // Nếu không có site (host lạ), middleware đã trả 404 trước khi đến đây.
 ---
@@ -54,10 +63,9 @@ const initialProducts = demo && species
         apiBase={apiBase}
         category={categoryLabel}
         initialProducts={initialProducts}
-        initialTotal={initialProducts.length}
+        initialTotal={initialTotal}
       />
     </main>
-    <DemoData />
     <CompareBar client:load apiBase={apiBase} />
     <Footer site={site} />
   </body>

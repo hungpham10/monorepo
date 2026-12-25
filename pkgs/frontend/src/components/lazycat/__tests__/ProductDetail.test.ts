@@ -1,6 +1,9 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, fireEvent, screen } from '@testing-library/svelte';
 import ProductDetail from '../ProductDetail.svelte';
+
+// Fixture/mock cho unit test; app mặc định live/API.
+vi.stubEnv('PUBLIC_USE_MOCK', 'true');
 
 describe('ProductDetail (CSR)', () => {
   it('hiển thị breadcrumb, tên, giá và chip loại sau khi tải', async () => {

@@ -9,6 +9,7 @@ import { products } from '../../../lib/mocks/products';
 
 describe('SearchBox', () => {
   beforeEach(() => {
+    vi.stubEnv('PUBLIC_USE_MOCK', 'true');
     vi.clearAllMocks();
     searchStore.set({ results: [], searched: false, total: 0 });
   });
