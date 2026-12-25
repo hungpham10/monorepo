@@ -19,7 +19,7 @@ services:
     # Image release mới nhất từ GHCR (GitHub Actions release.yml).
     # Nếu login GHCR cần thiết: echo <PAT> | docker login ghcr.io -u <user> --password-stdin
     # Build local: đổi thành image: lazycat-monoserver:local + pull_policy: never
-    image: ghcr.io/hungpham10/monorepo:v1.0.18
+    image: ghcr.io/hungpham10/monorepo:v1.0.19
     pull_policy: always
     ports:
       - "80:80"
