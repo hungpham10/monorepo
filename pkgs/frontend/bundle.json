@@ -55,19 +55,9 @@
                   "content": {
                     "placeholder": "Nhập tên hạt, pate...",
                     "submit_to": "/search",
-                    "suggestions": []
+                    "suggestions": [],
+                    "showChips": true
                   },
-                  "style": { "variant": "default", "tokens": {} },
-                  "layout": {}
-                },
-                "bindings": {}
-              },
-              {
-                "id": "chips",
-                "component": "FilterChips",
-                "hydration": "load",
-                "props": {
-                  "content": { "items": [], "selected": [] },
                   "style": { "variant": "default", "tokens": {} },
                   "layout": {}
                 },

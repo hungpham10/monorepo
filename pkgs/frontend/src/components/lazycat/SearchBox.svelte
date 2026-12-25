@@ -13,9 +13,12 @@
   import { filterCatalog, loadFilters } from '../../stores/filterCatalogStore';
   import { labelFor, priceRangeFor, searchPageUrl, selectedByCategory, mergeUrlFilters, activeSelectionForDisplay } from '../../lib/filterLogic';
   import FilterPanel from './FilterPanel.svelte';
+  import FilterChips from './FilterChips.svelte';
 
   /** Chỉ trang /search mới hiện nút Lọc + panel lọc */
   export let showFilter = false;
+  /** Home: hiện dải chips "Hôm nay Boss..." bên trong khối search. */
+  export let showChips = false;
   /** Base API theo tenant (`/api/<slug>/v1`); rỗng → đọc meta lc-api-base của trang */
   export let apiBase = '';
   /**
@@ -23,8 +26,12 @@
    * đó kèm query/filter thay vì tìm tại chỗ (home theo Figma).
    */
   export let submitTo = '';
+  /** Screen/bundle có thể gửi `submit_to` (snake_case) thay vì `submitTo`. */
+  export let submit_to = '';
   /** Placeholder ô tìm kiếm (render GraphQL `content.placeholder`; mặc định Figma). */
   export let placeholder = 'Nhập tên hạt, pate...';
+
+  $: chipsEnabled = showChips || submitTo || submit_to !== '';
 
   let query = '';
   let loading = false;
@@ -269,6 +276,10 @@
         <p class="lc-text-subtle mb-2">Kết quả tìm kiếm</p>
       {/if}
     </div>
+  {/if}
+
+  {#if chipsEnabled}
+    <FilterChips />
   {/if}
 </div>
 

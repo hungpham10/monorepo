@@ -59,9 +59,10 @@ describe('bundle resolver (no backend)', () => {
     expect(screen?.id).toBe('home');
     expect(screen?.sections.map((s) => s.component)).toEqual([
       'SearchHero',
-      'FilterChips',
       'FeedbackForm',
     ]);
+    expect(screen?.sections[0].props.content.showChips).toBe(true);
+    expect(screen?.sections.some((s) => s.component === 'FilterChips')).toBe(false);
     expect(screen?.sections[0].id).toBe('home/search');
     expect(screen?.sections[0].screenId).toBe('home');
     expect(screen?.sections[0].props.style.tokens['--lc-primary']).toBe('#F97316');

@@ -5,7 +5,6 @@ import Header from '../../components/lazycat/Header.astro';
 import ThemeVars from '../../components/shared/ThemeVars.astro';
 import Footer from '../../components/lazycat/Footer.astro';
 import SearchBox from '../../components/lazycat/SearchBox.svelte';
-import FilterChips from '../../components/lazycat/FilterChips.svelte';
 import FeedbackForm from '../../components/lazycat/FeedbackForm.svelte';
 import ScreenRenderer from '../../sites/render/ScreenRenderer.astro';
 import { fetchScreen } from '../../sites/render/fetchScreen';
@@ -43,8 +42,7 @@ const screen = await fetchScreen({ slug: site.slug, host: ssrHost }, 'home', {})
           <ScreenRenderer screen={screen} site={site} apiBase={apiBase} />
         ) : (
           <>
-            <SearchBox client:load apiBase={apiBase} submitTo="/search" />
-            <FilterChips client:load />
+            <SearchBox client:load apiBase={apiBase} submitTo="/search" showChips />
             <FeedbackForm client:load apiBase={apiBase} />
           </>
         )
