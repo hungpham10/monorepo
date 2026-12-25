@@ -35,7 +35,13 @@
         on:click={() => select(chip.value)}
       >
         {#if chip.image_url}
-          <CdnImage src={imageUrl(chip.image_url)} alt={chip.label} class="lc-chip-img" />
+          <CdnImage
+            src={imageUrl(chip.image_url)}
+            alt={chip.label}
+            width={120}
+            height={120}
+            class="lc-chip-img"
+          />
         {/if}
         <span class="lc-chip-label">{chip.label}</span>
       </button>
@@ -49,19 +55,14 @@
   }
 
   .lc-chip {
-    @apply flex flex-col items-center gap-[8px] border border-gray-200 rounded-md text-text h-[144px] min-w-[164px];
+    @apply flex flex-col items-center justify-center gap-[8px] border border-gray-200 rounded-md text-text min-h-[184px] min-w-[164px];
     padding: 16px 0 16px 0;
     background: var(--lc-cream, #fcf0dd);
   }
 
   .lc-chip-active {
-    @apply flex flex-col items-center gap-[8px] border border-primary bg-primary/5 text-text border-primary rounded-md;
+    @apply flex flex-col items-center justify-center gap-[8px] border border-primary bg-primary/5 text-text border-primary rounded-md;
     padding: 16px 0 16px 0;
-  }
-
-  .lc-chip-img {
-    @apply w-[80px] h-[80px] rounded object-cover;
-    margin: 0 auto;
   }
 
   /* Figma: label Lato 600 16px / lh 24px */

@@ -186,7 +186,10 @@ body {
 }
 
 .lc-chip-img {
-  @apply w-6 h-6 rounded object-cover;
+  /* Dùng cho <img> bên trong CdnImage (component con) nên phải khai báo
+     global, không chỉ trong <style> của FilterChips. */
+  @apply w-[120px] h-[120px] rounded object-cover;
+  margin: 0 auto;
 }
 
 .lc-chip-label {
