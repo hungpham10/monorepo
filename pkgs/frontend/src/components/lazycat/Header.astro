@@ -74,40 +74,41 @@ try {
 ---
 
 <header class="lc-header">
-  <div class="grid grid-cols-[1fr_auto_1fr] items-center w-full px-4">
-    <span aria-hidden="true"></span>
-    <!-- Logo: petverse dùng SVG vector chính thức 54×62; tenant khác fallback text -->
-    <a href="/" class="lc-logo justify-self-center" aria-label={site?.brand ?? 'Lazy Cat Petverse'}>
-      {isPetverse ? (
-        <img
-          src="/img/products/logo-petverse-outline.svg"
-          alt="Lazy Cat Petverse"
-          width="54"
-          height="62"
-          class="block h-[62px] w-[54px]"
-          decoding="async"
-        />
-      ) : (
-        <div class="lc-logo-badge">
-          <span class="lc-logo-text-lazy">{logoLine1}</span>
-          <span class="lc-logo-text-petverse">{logoLine2}</span>
-        </div>
-      )}
-    </a>
-    <!-- Icon align-right ở bên phải -->
-    <button class="lc-header-icon justify-self-end">
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M3 12h18M3 12l4-4M3 12l4 4" stroke="#111827" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-      </svg>
-    </button>
+  <div class={homeSearch ? 'lc-chips-bg' : undefined}>
+    <div class="grid grid-cols-[1fr_auto_1fr] items-center w-full px-4">
+      <span aria-hidden="true"></span>
+      <!-- Logo: petverse dùng SVG vector chính thức 54×62; tenant khác fallback text -->
+      <a href="/" class="lc-logo justify-self-center" aria-label={site?.brand ?? 'Lazy Cat Petverse'}>
+        {isPetverse ? (
+          <img
+            src="/img/products/logo-petverse-outline.svg"
+            alt="Lazy Cat Petverse"
+            width="54"
+            height="62"
+            class="block h-[62px] w-[54px]"
+            decoding="async"
+          />
+        ) : (
+          <div class="lc-logo-badge">
+            <span class="lc-logo-text-lazy">{logoLine1}</span>
+            <span class="lc-logo-text-petverse">{logoLine2}</span>
+          </div>
+        )}
+      </a>
+      <!-- Icon align-right ở bên phải -->
+      <button class="lc-header-icon justify-self-end">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M3 12h18M3 12l4-4M3 12l4 4" stroke="#111827" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+    </div>
+    {homeSearch && (
+      <SearchBox
+        client:load
+        apiBase={apiBase}
+        submitTo={submitTo}
+        placeholder={placeholder}
+      />
+    )}
   </div>
-  {homeSearch && (
-    <SearchBox
-      client:load
-      apiBase={apiBase}
-      submitTo={submitTo}
-      placeholder={placeholder}
-    />
-  )}
-  {homeSearch && <div class="lc-chips-bg" aria-hidden="true"></div>}
 </header>

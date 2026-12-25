@@ -52,17 +52,17 @@ body {
 
 /* Header - Figma: Logo and icon 393×78, Logo petverse-Outline 54×62 at center x=169 */
 .lc-header {
-  @apply relative w-full max-w-[393px] mx-auto border-b border-gray-100 min-h-[78px];
+  @apply w-full max-w-[393px] mx-auto border-b border-gray-100 min-h-[78px];
 }
 
-.lc-header > div:not(.lc-chips-bg) {
-  @apply w-full px-4;
-}
-
-/* Main nằm trên nền chips (div.lc-chips-bg trong header) để chip không bị che. */
-.lc-home-main {
-  position: relative;
-  z-index: 1;
+/* Wrapper toàn bộ nội dung home header (logo + search) khi homeSearch. */
+.lc-chips-bg {
+  width: 100%;
+  background-color: #fcf6e3;
+  background-image: url('/img/products/41413422_8902308-1.svg');
+  background-position: center center;
+  background-repeat: no-repeat;
+  background-size: cover;
 }
 
 .lc-logo {
@@ -177,24 +177,6 @@ body {
 /* Chips - Figma: Chip 224×24, các chip con 80×24 / 136×24 */
 .lc-chips-wrap {
   @apply w-full max-w-[393px] mx-auto px-4 mt-4;
-}
-
-/* Nền nằm trong header (div.lc-chips-bg rỗng), phía sau tiêu đề + grid chips
-   ở main (cách header 50px, cao 608px = 3 hàng chip 184px + gap + padding).
-   Tuyệt đối để không chiếm chỗ trong flow của header. */
-.lc-chips-bg {
-  position: absolute;
-  top: calc(100% + 50px);
-  left: 0;
-  right: 0;
-  height: 610px;
-  z-index: 0;
-  pointer-events: none;
-  background-color: #fcf6e3;
-  background-image: url('/img/products/41413422_8902308-1.svg');
-  background-position: center center;
-  background-repeat: no-repeat;
-  background-size: cover;
 }
 
 .lc-chip {

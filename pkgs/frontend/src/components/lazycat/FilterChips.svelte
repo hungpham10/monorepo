@@ -52,8 +52,7 @@
 <style>
   .lc-chips-grid {
     @apply grid grid-cols-2 gap-3;
-    /* Padding thay cho margin để không collapse với mb-2 của tiêu đề;
-       khớp đúng khung nền .lc-chips-bg (393×608) đặt trong header. */
+    /* Padding thay cho margin để không collapse với mb-2 của tiêu đề. */
     padding: 16px 0;
   }
 

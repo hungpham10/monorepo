@@ -51,7 +51,7 @@ const mainScreen = screen ? { ...screen, sections: mainSections } : null;
       placeholder={searchContent.placeholder}
       submitTo={searchContent.submit_to ?? '/search'}
     />
-    <main class="lc-home-main">
+    <main>
       {!hasChips && <FilterChips client:load />}
       {mainScreen && mainScreen.sections.length > 0 && (
         <ScreenRenderer screen={mainScreen} site={site} apiBase={apiBase} />
