@@ -31,6 +31,7 @@ function toSiteConfig(slug: string, tenant: Tenant, hosts: string[]): SiteConfig
     tenantId: tenant.tenant_id,
     hosts,
     brand: tenant.brand,
+    staticCacheTtlSecs: tenant.static_cache_ttl_secs ?? 60,
     theme: { tokens: tenant.theme?.tokens ?? {} },
     rules: tenant.rules ?? [],
     files: tenant.files ?? [],

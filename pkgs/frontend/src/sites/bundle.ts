@@ -113,6 +113,8 @@ export interface UiDoc {
 export interface Tenant {
   tenant_id: number;
   brand: string;
+  /** TTL HTML cache phía nginx/Astro (giây); thiếu = 60 (bundle cũ), 0 = no-store. */
+  static_cache_ttl_secs?: number;
   theme?: Theme;
   oidc?: Oidc;
   rules?: Rule[];

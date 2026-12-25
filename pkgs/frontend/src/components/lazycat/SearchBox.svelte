@@ -9,9 +9,20 @@
     setFilterOpen,
     parseFilterQuery,
     selectedFromQuery,
+    serializeFilterQuery,
+    type FilterQueryParams,
   } from '../../stores/filterStore';
   import { filterCatalog, loadFilters } from '../../stores/filterCatalogStore';
-  import { labelFor, priceRangeFor, searchPageUrl, selectedByCategory, mergeUrlFilters, activeSelectionForDisplay } from '../../lib/filterLogic';
+  import type { FilterCategory } from '../../lib/mocks/filters';
+  import {
+    labelFor,
+    priceRangeFor,
+    searchPageUrl,
+    selectedByCategory,
+    mergeUrlFilters,
+    activeSelectionForDisplay,
+    paramsFromSelection,
+  } from '../../lib/filterLogic';
   import FilterPanel from './FilterPanel.svelte';
 
   /** Chỉ trang /search mới hiện nút Lọc + panel lọc */
@@ -35,6 +46,78 @@
   const browser = typeof window !== 'undefined';
   const client = apiBase ? createApiClient(apiBase) : undefined;
 
+  const FILTER_KEYS = ['type', 'life_stage', 'health_need', 'species', 'brand', 'price'] as const;
+  const URL_KEY_TO_CAT: Record<string, string> = {
+    type: 'product_type',
+    life_stage: 'life_stage',
+    health_need: 'health_need',
+    species: 'species',
+    brand: 'brand',
+    price: 'price',
+  };
+
+  /** Param lọc từ URL (bỏ `q`) — nguồn giữ giá trị lạ/composite như sensitive. */
+  function urlFilterParams(): FilterQueryParams {
+    const params = parseFilterQuery(window.location.search);
+    const out: FilterQueryParams = {};
+    for (const key of FILTER_KEYS) {
+      if (params[key]) out[key] = params[key];
+    }
+    return out;
+  }
+
+  /** Chỉ giữ URL param có chứa value catalog chưa biết (vd health_need=sensitive). */
+  function paramsToExtras(params: FilterQueryParams, known: Set<string>): FilterQueryParams {
+    const extras: FilterQueryParams = {};
+    for (const key of FILTER_KEYS) {
+      const raw = params[key];
+      if (!raw) continue;
+      const vals = raw.split(',').map((v) => v.trim()).filter(Boolean);
+      if (vals.some((v) => !known.has(v))) extras[key] = vals.join(',');
+    }
+    return extras;
+  }
+
+  // URL extras: giữ param lọc không có trong catalog (hoặc tổ hợp có value lạ)
+  // để chip active, URL sync và request API không bị mất sau khi catalog load.
+  let urlExtras: FilterQueryParams = browser ? urlFilterParams() : {};
+
+  function categoryForValue(value: string, cats: FilterCategory[]): string | undefined {
+    for (const cat of cats ?? []) {
+      if (cat.options.some((o) => o.value === value)) return cat.category;
+    }
+    if (priceRangeFor(value)) return 'price';
+    return undefined;
+  }
+
+  function clearExtrasForChangedSelection(
+    prev: string[],
+    next: string[],
+    cats: FilterCategory[],
+  ) {
+    const changed = [
+      ...prev.filter((v) => !next.includes(v)),
+      ...next.filter((v) => !prev.includes(v)),
+    ];
+    if (!changed.length) return;
+    const catsToClear = new Set(
+      changed.map((v) => categoryForValue(v, cats)).filter((c): c is string => Boolean(c)),
+    );
+    if (!catsToClear.size) return;
+    const nextExtras: FilterQueryParams = {};
+    let dirty = false;
+    for (const key of FILTER_KEYS) {
+      const val = urlExtras[key];
+      if (!val) continue;
+      if (catsToClear.has(URL_KEY_TO_CAT[key])) {
+        dirty = true;
+        continue;
+      }
+      nextExtras[key] = val;
+    }
+    if (dirty) urlExtras = nextExtras;
+  }
+
   // --- Tự áp filter trên /search -----------------------------------------
   // Sau khi hydrate URL + chạy search đầu, mọi thay đổi `selected` (tick
   // checkbox, bỏ chip, Xoá lọc) tự chạy lại search (debounce). Không còn
@@ -42,6 +125,7 @@
   let autoApply = false;
   let applyTimer: ReturnType<typeof setTimeout> | undefined;
   let lastSelectedKey = '';
+  let lastSelected: string[] = [];
   // Chống race: chỉ response mới nhất được ghi vào store.
   let requestId = 0;
 
@@ -51,7 +135,8 @@
   // SSR không có window → dùng '' (chip render sau hydrate, client-side).
   $: activeChips = activeSelectionForDisplay(
     $filterStore.selected,
-    browser ? parseFilterQuery(window.location.search) : {},
+    urlExtras,
+    $filterCatalog.categories ?? [],
   );
 
   let unsubFilter: (() => void) | undefined;
@@ -60,6 +145,12 @@
       if (!autoApply) return;
       const key = s.selected.join(',');
       if (key === lastSelectedKey) return;
+      clearExtrasForChangedSelection(
+        lastSelected,
+        s.selected,
+        $filterCatalog.categories ?? [],
+      );
+      lastSelected = [...s.selected];
       lastSelectedKey = key;
       clearTimeout(applyTimer);
       applyTimer = setTimeout(() => void runSearch(), 250);
@@ -79,10 +170,13 @@
       // Đọc filter từ URL sau khi catalog có vocabulary để map sang selected.
       const params = parseFilterQuery(window.location.search);
       const known = ($filterCatalog.categories ?? []).flatMap((c) => c.options.map((o) => o.value));
+      const knownSet = new Set(known);
       const picked = selectedFromQuery(params, known);
       if (picked.length > 0) {
         filterStore.update((s) => ({ ...s, selected: [...new Set([...s.selected, ...picked])] }));
       }
+      urlExtras = paramsToExtras(params, knownSet);
+      lastSelected = [...$filterStore.selected];
       lastSelectedKey = $filterStore.selected.join(',');
       // /search luôn tự chạy lần đầu: có q/filter → kết quả lọc; trống →
       // tất cả sản phẩm (đúng Figma "N Sản phẩm"). Xong mới bật autoApply
@@ -99,11 +193,34 @@
     if (!browser) return;
     clearTimeout(urlTimer);
     urlTimer = setTimeout(() => {
+      const cats = $filterCatalog.categories ?? [];
+      const params = paramsFromSelection(query, $filterStore.selected, cats) as FilterQueryParams;
+      const byCat = selectedByCategory($filterStore.selected, cats);
+      const nextExtras: FilterQueryParams = {};
+      for (const key of FILTER_KEYS) {
+        const extra = urlExtras[key];
+        if (!extra) continue;
+        const catKey = URL_KEY_TO_CAT[key];
+        const chosen = byCat[catKey] ?? [];
+        const extraVals = extra.split(',').map((v) => v.trim()).filter(Boolean);
+        if (!chosen.length) {
+          params[key] = extra;
+          nextExtras[key] = extra;
+        } else if (extraVals.some((v) => chosen.includes(v))) {
+          // Composite URL (type=wet,treat): giữ value lạ khi vẫn cùng nhóm.
+          const baseVals = params[key] ? params[key]!.split(',') : chosen;
+          params[key] = [...new Set([...baseVals, ...extraVals])].join(',');
+          nextExtras[key] = extra;
+        }
+      }
       window.history.replaceState(
         null,
         '',
-        searchPageUrl(window.location.pathname, query, $filterStore.selected, $filterCatalog.categories ?? []),
+        `${window.location.pathname}${serializeFilterQuery(params)}`,
       );
+      if (JSON.stringify(nextExtras) !== JSON.stringify(urlExtras)) {
+        urlExtras = nextExtras;
+      }
     }, 250);
   }
 
@@ -115,7 +232,7 @@
     // URL có tham số lọc mà catalog không có trong từ vựng (vd health_need=
     // giá trị chưa seed) thì vẫn phải gửi lên server để lọc đúng, thay vì
     // rơi về danh sách không lọc.
-    mergeUrlFilters(byCat, parseFilterQuery(window.location.search));
+    mergeUrlFilters(byCat, urlExtras);
     const bucket = byCat['price']?.[0];
     const range = bucket ? priceRangeFor(bucket) : undefined;
     const common = {
@@ -177,17 +294,41 @@
     setFilterOpen(!$filterStore.open);
   }
 
+  function removeActiveFilter(value: string) {
+    let extrasChanged = false;
+    const nextExtras: FilterQueryParams = {};
+    for (const key of FILTER_KEYS) {
+      const raw = urlExtras[key];
+      if (!raw) continue;
+      const vals = raw.split(',').map((v) => v.trim()).filter(Boolean);
+      const remaining = vals.filter((v) => v !== value);
+      if (remaining.length !== vals.length) extrasChanged = true;
+      if (remaining.length) nextExtras[key] = remaining.join(',');
+    }
+    if (extrasChanged) urlExtras = nextExtras;
+    if ($filterStore.selected.includes(value)) {
+      toggleFilter(value);
+    } else {
+      lastSelectedKey = $filterStore.selected.join(',');
+      void runSearch();
+    }
+  }
+
   function clearAll() {
+    const hadSelected = $filterStore.selected.length > 0;
     clearAllFilters();
+    urlExtras = {};
+    lastSelected = [];
     if (browser) {
       // Xoá lọc phải xoá cả param trong URL, nếu không activeChips (đọc URL)
       // vẫn còn value lạ và chip không mất.
       const url = new URL(window.location.href);
-      for (const key of ['type', 'life_stage', 'health_need', 'species', 'brand', 'price']) {
+      for (const key of FILTER_KEYS) {
         url.searchParams.delete(key);
       }
       window.history.replaceState(null, '', url.toString());
       lastSelectedKey = '';
+      if (!hadSelected) void runSearch();
     }
   }
 </script>
@@ -241,7 +382,7 @@
       {#each activeChips as value}
         <span class="lc-chip-active">
           {labelFor(value, $filterCatalog.categories)}
-          <button class="lc-chip-remove" on:click={() => toggleFilter(value)} aria-label="Bỏ lọc">×</button>
+          <button class="lc-chip-remove" on:click={() => removeActiveFilter(value)} aria-label="Bỏ lọc">×</button>
         </span>
       {/each}
       <span class="lc-chip-clear" on:click={clearAll}>Xoá lọc</span>
@@ -259,7 +400,9 @@
     </button>
   </div>
 
-  {#if browser && $searchStore.searched}
+  <!-- Trang /search: ProductGrid đã hiển thị tổng + empty state duy nhất;
+       không lặp thêm khối empty state ở đây. -->
+  {#if browser && $searchStore.searched && !showFilter}
     <div class="mt-4">
       {#if $searchStore.results.length === 0}
         {#if query.trim() || activeChips.length > 0}

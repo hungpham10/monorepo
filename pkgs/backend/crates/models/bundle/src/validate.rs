@@ -263,6 +263,17 @@ pub fn validate(bundle: &Bundle) -> Result<(), Vec<BundleError>> {
             ));
         }
 
+        if tenant.static_cache_ttl_secs > crate::bundle::MAX_STATIC_CACHE_TTL_SECS {
+            errors.push(err(
+                "static_cache_ttl_secs",
+                format!(
+                    "tenant \"{slug}\" static_cache_ttl_secs {} exceeds {}",
+                    tenant.static_cache_ttl_secs,
+                    crate::bundle::MAX_STATIC_CACHE_TTL_SECS
+                ),
+            ));
+        }
+
         for file in &tenant.files {
             validate_file_rule(slug, file, &mut errors);
         }

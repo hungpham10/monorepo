@@ -51,6 +51,12 @@ describe('mergeUrlFilters', () => {
     expect(out.product_type).toEqual(['dry']);
   });
 
+  it('mergeUrlFilters giữ value lạ cùng nhóm URL composite (wet,treat)', () => {
+    const byCat = selectedByCategory(['wet'], filters);
+    const out = mergeUrlFilters(byCat, { type: 'wet,treat' });
+    expect(out.product_type).toEqual(['wet', 'treat']);
+  });
+
   it('mergeUrlFilters bỏ qua param lọc rỗng', () => {
     const byCat = selectedByCategory([], filters);
     const out = mergeUrlFilters(byCat, { health_need: '' });
@@ -71,9 +77,19 @@ describe('activeSelectionForDisplay', () => {
     expect(out).toEqual(['dry', 'kidney']);
   });
 
-  it('bỏ qua param rỗng', () => {
-    const out = activeSelectionForDisplay([], { health_need: '', type: '' });
+  it('bỏ qua param rỗng và q', () => {
+    const out = activeSelectionForDisplay([], { health_need: '', type: '', q: 'mèo' });
     expect(out).toEqual([]);
+  });
+
+  it('không hiện URL value xung đột với category đã chọn', () => {
+    const out = activeSelectionForDisplay(['kidney'], { health_need: 'sensitive' }, filters);
+    expect(out).toEqual(['kidney']);
+  });
+
+  it('labelFor fallback nhãn chip Home cho value chưa có trong catalog', () => {
+    expect(labelFor('sensitive', filters)).toBe('Bụng nhạy cảm');
+    expect(labelFor('appetite', filters)).toBe('Trị kén ăn');
   });
 });
 

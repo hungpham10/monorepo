@@ -30,6 +30,7 @@ Postgres (sys_*) ──exporter (X1.3)──▶ bundle.json (DATA_DIR)
     "petverse": {
       "tenant_id": 2,
       "brand": "Lazy Cat Petverse",
+      "static_cache_ttl_secs": 60,
       "theme": {
         "tokens": {
           "--lc-primary": "#F97316",
@@ -117,6 +118,7 @@ Postgres (sys_*) ──exporter (X1.3)──▶ bundle.json (DATA_DIR)
 |---|---|---|
 | `tenant_id` | yes | Numeric id from `sys_tenant.id`; matches the vault AAD and admin APIs. |
 | `brand` | yes | Display name used by layouts and `<title>`. |
+| `static_cache_ttl_secs` | no (default `60`) | TTL HTML/static cache phía nginx/Astro (giây, `0` = `no-store`; tối đa `604800`). Chỉnh qua admin tenant API (`PUT /api/admin/v1/tenants/{id}`), exporter sinh lại bundle. |
 | `theme.tokens` | yes (may be `{}`) | CSS custom property name → value, rendered by `ThemeVars.astro`. |
 | `oidc` | no | Present when the tenant has an IdP. Absent means protected pages fail closed. |
 | `rules` | yes (may be `[]`) | Protected/public path rules (§3). |

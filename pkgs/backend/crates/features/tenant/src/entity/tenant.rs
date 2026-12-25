@@ -9,6 +9,7 @@ pub struct Model {
     pub brand: String,
     pub theme: serde_json::Value,
     pub active: bool,
+    pub static_cache_ttl_secs: i32,
     pub jwt_mode: Option<String>,
     pub jwt_secret: Option<i64>,
     pub oidc_jwks_url: Option<String>,

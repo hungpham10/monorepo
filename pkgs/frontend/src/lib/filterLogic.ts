@@ -1,4 +1,5 @@
 import type { FilterCategory } from './mocks/filters';
+import { homeChipLabels } from './homeChips';
 
 /** Gom các giá trị filter đã chọn theo từng category (vd: product_type → ['dry']). */
 export function selectedByCategory(
@@ -19,7 +20,7 @@ export function labelFor(value: string, cats: FilterCategory[] = []): string {
     const found = cat.options.find((o) => o.value === value);
     if (found) return found.label;
   }
-  return value;
+  return homeChipLabels[value] ?? value;
 }
 
 /**
@@ -119,7 +120,15 @@ export function mergeUrlFilters(
     if (!value) continue;
     const catKey = URL_TO_CAT[urlKey];
     if (!catKey) continue;
-    if (!byCat[catKey]?.length) byCat[catKey] = value.split(',');
+    const urlValues = value.split(',').map((v) => v.trim()).filter(Boolean);
+    if (!urlValues.length) continue;
+    if (!byCat[catKey]?.length) {
+      byCat[catKey] = urlValues;
+    } else if (urlValues.some((v) => byCat[catKey].includes(v))) {
+      // Cùng một URL tổ hợp (vd type=wet,treat): selected chỉ chứa value
+      // catalog biết (wet); bổ sung value còn lại thay vì bỏ mất treat.
+      byCat[catKey] = [...new Set([...byCat[catKey], ...urlValues])];
+    }
   }
   return byCat;
 }
@@ -135,16 +144,24 @@ export function mergeUrlFilters(
 export function activeSelectionForDisplay(
   selected: string[],
   urlParams: UrlFilterParams,
+  cats: FilterCategory[] = [],
 ): string[] {
   const out: string[] = [...selected];
   const seen = new Set(out);
-  // Gom value từ URL (nhiều giá trị nối ","), thêm vào nếu chưa có trong
-  // selected — kể cả value chưa có trong từ vựng catalog (vd appetite).
-  for (const value of Object.values(urlParams)) {
+  const byCat = selectedByCategory(selected, cats);
+  // Chỉ lấy các param lọc (bỏ `q`), giữ key → category để biết URL value
+  // có xung đột với lựa chọn từ catalog không.
+  for (const [urlKey, value] of Object.entries(urlParams)) {
     if (!value) continue;
-    for (const raw of value.split(',')) {
-      const t = raw.trim();
-      if (t && !seen.has(t)) {
+    const catKey = URL_TO_CAT[urlKey];
+    if (!catKey) continue;
+    const urlValues = value.split(',').map((v) => v.trim()).filter(Boolean);
+    const chosen = byCat[catKey] ?? [];
+    const compatible =
+      chosen.length === 0 || urlValues.some((v) => chosen.includes(v));
+    if (!compatible) continue;
+    for (const t of urlValues) {
+      if (!seen.has(t)) {
         out.push(t);
         seen.add(t);
       }

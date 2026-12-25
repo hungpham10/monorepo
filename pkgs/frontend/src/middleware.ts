@@ -10,6 +10,15 @@ import type { SiteConfig } from './env.d.ts';
 
 const tenantSlugs = (): string[] => Object.keys(getBundle()?.tenants ?? {});
 
+function isProtectedPath(path: string, site: SiteConfig): boolean {
+  return (site.rules ?? []).some((rule) => {
+    if (rule.mode !== 'protected') return false;
+    const prefix = rule.prefix;
+    if (path === prefix) return true;
+    return path.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`);
+  });
+}
+
 export const onRequest = defineMiddleware(async (ctx, next) => {
   const site = siteByHost(ctx.url.hostname);
   if (!site) return new Response('Not found', { status: 404 });
@@ -27,20 +36,31 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
     : tenantInternalPath(path, site.slug, ctx.url.search);
   const res = await next(rewrite);
 
-  // M2.1 cache policy (HTML): public pages cache 60 s + SWR (nginx WEBSITE
-  // cache honors X-Accel-Expires); /search bypasses (high cardinality).
+  // Cache policy (HTML): public pages dùng TTL tĩnh theo tenant từ bundle
+  // (`static_cache_ttl_secs`, mặc định 60s, 0 = no-store). nginx WEBSITE cache
+  // đọc X-Accel-Expires; /search luôn bypass (high cardinality).
   // Assets (_astro) keep Astro's own immutable headers.
   const isAsset = path.startsWith('/_astro/');
   const isHtml = (res.headers.get('content-type') ?? '').includes('text/html');
   if (!isAsset && isHtml && ctx.request.method === 'GET') {
-    if (path === '/search' || path.startsWith('/search/')) {
+    const ttlRaw = site.staticCacheTtlSecs ?? 60;
+    const ttl = Number.isFinite(ttlRaw)
+      ? Math.min(604_800, Math.max(0, Math.floor(ttlRaw)))
+      : 60;
+    if (
+      path === '/search' ||
+      path.startsWith('/search/') ||
+      isProtectedPath(path, site) ||
+      ttl <= 0
+    ) {
       res.headers.set('Cache-Control', 'no-store');
+      res.headers.set('X-Accel-Expires', '0');
     } else {
       res.headers.set(
         'Cache-Control',
-        'public, max-age=60, stale-while-revalidate=300',
+        `public, max-age=${ttl}, stale-while-revalidate=300`,
       );
-      res.headers.set('X-Accel-Expires', '60');
+      res.headers.set('X-Accel-Expires', String(ttl));
     }
   }
   return res;

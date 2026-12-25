@@ -71,6 +71,7 @@ describe('sites/registry (Host → tenant qua bundle)', () => {
     const site = siteByHost('petverse.vn');
     expect(site).not.toBeNull();
     expect(site!.tenantId).toBe(2);
+    expect(site!.staticCacheTtlSecs).toBe(60);
     expect(site!.theme.tokens['--lc-primary']).toBe('#F97316');
     expect(new Set(site!.hosts)).toEqual(new Set(['petverse.local', 'petverse.vn']));
     expect(site!.files).toEqual([

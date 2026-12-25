@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS sys_tenant (
   brand       VARCHAR(200) NOT NULL DEFAULT '',
   theme       JSONB NOT NULL DEFAULT '{}'::jsonb,
   active      BOOLEAN NOT NULL DEFAULT TRUE,
+  static_cache_ttl_secs INTEGER NOT NULL DEFAULT 60,
   jwt_mode    VARCHAR(20)  DEFAULT NULL,
   jwt_secret  BIGINT       DEFAULT NULL,
   oidc_jwks_url       VARCHAR(500) DEFAULT NULL,
@@ -31,14 +32,17 @@ BEGIN
   ALTER TABLE sys_tenant ADD COLUMN IF NOT EXISTS brand VARCHAR(200) NOT NULL DEFAULT '';
   ALTER TABLE sys_tenant ADD COLUMN IF NOT EXISTS theme JSONB NOT NULL DEFAULT '{}'::jsonb;
   ALTER TABLE sys_tenant ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
+  ALTER TABLE sys_tenant ADD COLUMN IF NOT EXISTS static_cache_ttl_secs INTEGER NOT NULL DEFAULT 60;
 
   UPDATE sys_tenant SET brand = '' WHERE brand IS NULL;
   UPDATE sys_tenant SET theme = '{}'::jsonb WHERE theme IS NULL;
   UPDATE sys_tenant SET active = TRUE WHERE active IS NULL;
+  UPDATE sys_tenant SET static_cache_ttl_secs = 60 WHERE static_cache_ttl_secs IS NULL;
 
   ALTER TABLE sys_tenant ALTER COLUMN brand SET NOT NULL;
   ALTER TABLE sys_tenant ALTER COLUMN theme SET NOT NULL;
   ALTER TABLE sys_tenant ALTER COLUMN active SET NOT NULL;
+  ALTER TABLE sys_tenant ALTER COLUMN static_cache_ttl_secs SET NOT NULL;
 
   SELECT count(*) INTO v_dups FROM (
     SELECT id FROM sys_tenant GROUP BY id HAVING count(*) > 1

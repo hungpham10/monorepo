@@ -28,6 +28,8 @@ export interface SiteConfig {
   tenantId: number;
   hosts: string[];
   brand: string;
+  /** TTL HTML cache (giây) theo tenant từ bundle (0 = no-store). */
+  staticCacheTtlSecs: number;
   theme: {
     tokens: Record<string, string>;
   };

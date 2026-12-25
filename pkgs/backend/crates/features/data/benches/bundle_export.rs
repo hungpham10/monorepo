@@ -31,6 +31,7 @@ fn tenant(id: i64, host: &str, slug: &str, with_oidc: bool) -> LoadedTenant {
         host: host.into(),
         slug: slug.into(),
         brand: "Brand".into(),
+        static_cache_ttl_secs: 60,
         theme: serde_json::json!({"tokens": {"--lc-primary": "#F97316", "--lc-bg": "#ffffff"}}),
         roles: vec![
             role(1, "viewer", None, &["page:read"]),

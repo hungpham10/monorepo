@@ -19,11 +19,21 @@ pub struct Bundle {
     pub tenants: BTreeMap<String, Tenant>,
 }
 
+pub const DEFAULT_STATIC_CACHE_TTL_SECS: u64 = 60;
+pub const MAX_STATIC_CACHE_TTL_SECS: u64 = 604_800;
+
+fn default_static_cache_ttl_secs() -> u64 {
+    DEFAULT_STATIC_CACHE_TTL_SECS
+}
+
 /// One tenant's runtime payload, keyed by slug in [`Bundle::tenants`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Tenant {
     pub tenant_id: i64,
     pub brand: String,
+    /// TTL (giây) cho HTML/static data cache phía nginx/Astro. 0 = no-store.
+    #[serde(default = "default_static_cache_ttl_secs")]
+    pub static_cache_ttl_secs: u64,
     #[serde(default)]
     pub theme: Theme,
     #[serde(default, skip_serializing_if = "Option::is_none")]

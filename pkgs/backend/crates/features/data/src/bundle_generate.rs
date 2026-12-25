@@ -165,6 +165,7 @@ pub struct LoadedTenant {
     pub host: String,
     pub slug: String,
     pub brand: String,
+    pub static_cache_ttl_secs: u64,
     pub theme: serde_json::Value,
     pub roles: Vec<LoadedRole>,
     pub role_maps: Vec<LoadedRoleMap>,
@@ -314,6 +315,7 @@ struct TenantRow {
     host: String,
     tenant_id: i64,
     brand: String,
+    static_cache_ttl_secs: u64,
     theme: serde_json::Value,
     jwt_mode: Option<String>,
     oidc_jwks_url: Option<String>,
@@ -484,7 +486,7 @@ async fn load_source_in<C: ConnectionTrait>(
 
     let tenant_rows = query_rows(
         conn,
-        "SELECT host, id, brand, theme::text AS theme, jwt_mode, \
+        "SELECT host, id, brand, static_cache_ttl_secs, theme::text AS theme, jwt_mode, \
                 oidc_jwks_url, oidc_issuer, oidc_client_id, oidc_client_secret, \
                 oidc_expected_alg, session_secret \
          FROM sys_tenant WHERE active = TRUE ORDER BY id, host",
@@ -503,6 +505,14 @@ async fn load_source_in<C: ConnectionTrait>(
         let brand: String = row
             .try_get("", "brand")
             .map_err(|e| GenerateError::Load(e.to_string()))?;
+        let ttl_raw: i32 = row
+            .try_get("", "static_cache_ttl_secs")
+            .map_err(|e| GenerateError::Load(e.to_string()))?;
+        let static_cache_ttl_secs = u64::try_from(ttl_raw).map_err(|_| {
+            GenerateError::Invalid(format!(
+                "tenant {tenant_id} static_cache_ttl_secs {ttl_raw} must be >= 0"
+            ))
+        })?;
         let theme_text: String = row
             .try_get("", "theme")
             .map_err(|e| GenerateError::Load(e.to_string()))?;
@@ -522,6 +532,7 @@ async fn load_source_in<C: ConnectionTrait>(
             host,
             tenant_id,
             brand,
+            static_cache_ttl_secs,
             theme,
             jwt_mode: row
                 .try_get("", "jwt_mode")
@@ -747,6 +758,7 @@ async fn load_source_in<C: ConnectionTrait>(
             host: tenant.host,
             slug,
             brand: tenant.brand,
+            static_cache_ttl_secs: tenant.static_cache_ttl_secs,
             theme: tenant.theme,
             roles,
             role_maps,
@@ -1076,6 +1088,7 @@ fn assemble_with(
         let tenant = Tenant {
             tenant_id: loaded.tenant_id,
             brand: loaded.brand.clone(),
+            static_cache_ttl_secs: loaded.static_cache_ttl_secs,
             theme: Theme {
                 tokens: parse_theme(&loaded.theme),
             },
@@ -1535,6 +1548,7 @@ mod tests {
             host: host.into(),
             slug: slug.into(),
             brand: "Brand".into(),
+            static_cache_ttl_secs: 60,
             theme: serde_json::json!({"tokens": {"--lc-primary": "#F97316"}}),
             roles: vec![
                 role(1, "viewer", None, &["page:read"]),
@@ -1583,6 +1597,7 @@ mod tests {
         assert_eq!(t.role_closure["staff"], vec!["staff", "viewer"]);
         assert_eq!(t.role_closure["admin"], vec!["admin", "staff", "viewer"]);
         assert_eq!(t.theme.tokens["--lc-primary"], "#F97316");
+        assert_eq!(t.static_cache_ttl_secs, 60);
         assert_eq!(t.rules.len(), 1);
         assert_eq!(t.rules[0].prefix, "/blog");
         assert_eq!(t.rules[0].required_roles, vec!["viewer"]);

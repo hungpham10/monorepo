@@ -32,6 +32,11 @@ export const homeChips: HomeChip[] = [
   { label: 'Hạt khô giòn rụm', value: 'dry', image_url: '/img/products/chip-dry.svg', color: homeChipColors.dry },
 ];
 
+/** Nhãn dự phòng cho value chip Home khi catalog chưa có vocabulary. */
+export const homeChipLabels: Record<string, string> = Object.fromEntries(
+  homeChips.map((chip) => [chip.value, chip.label]),
+);
+
 /** Chip home → query trang /search. `wet_treat` là tổ hợp UI → `type=wet,treat`. */
 export function homeChipSearchQuery(value: string): string {
   if (value === 'wet_treat') return '?type=wet,treat';

@@ -274,7 +274,8 @@ async fn list_tenants(rt: web::Data<AdminRuntime>, user: AdminUser) -> HttpRespo
     };
     let rows = match pg_all(
         &state.services.db,
-        "SELECT t.host, t.id, t.brand, t.theme::text AS theme, t.active, \
+        "SELECT t.host, t.id, t.brand, t.static_cache_ttl_secs::bigint AS static_cache_ttl_secs, \
+                t.theme::text AS theme, t.active, \
                 COALESCE((SELECT s.slug FROM sys_host_slug s WHERE s.host = t.host ORDER BY s.slug LIMIT 1), '') AS slug \
          FROM sys_tenant t ORDER BY t.id",
         vec![],
@@ -295,6 +296,7 @@ async fn list_tenants(rt: web::Data<AdminRuntime>, user: AdminUser) -> HttpRespo
             "host": get_str(&row, "host").unwrap_or_default(),
             "slug": get_str(&row, "slug").unwrap_or_default(),
             "brand": get_str(&row, "brand").unwrap_or_default(),
+            "static_cache_ttl_secs": get_i64(&row, "static_cache_ttl_secs").unwrap_or(60),
             "theme": theme,
             "active": get_bool(&row, "active").unwrap_or(false),
         }));
@@ -317,7 +319,8 @@ async fn get_tenant(
     let tenant_id = path.into_inner();
     let row = match pg_one(
         &state.services.db,
-        "SELECT t.host, t.id, t.brand, t.theme::text AS theme, t.active, \
+        "SELECT t.host, t.id, t.brand, t.static_cache_ttl_secs::bigint AS static_cache_ttl_secs, \
+                t.theme::text AS theme, t.active, \
                 COALESCE((SELECT s.slug FROM sys_host_slug s WHERE s.host = t.host ORDER BY s.slug LIMIT 1), '') AS slug \
          FROM sys_tenant t WHERE t.id = $1",
         vec![v_i64(tenant_id)],
@@ -335,6 +338,7 @@ async fn get_tenant(
         "host": get_str(&row, "host").unwrap_or_default(),
         "slug": get_str(&row, "slug").unwrap_or_default(),
         "brand": get_str(&row, "brand").unwrap_or_default(),
+        "static_cache_ttl_secs": get_i64(&row, "static_cache_ttl_secs").unwrap_or(60),
         "theme": theme,
         "active": get_bool(&row, "active").unwrap_or(false),
     }))
@@ -350,6 +354,9 @@ struct TenantBody {
     theme: Option<serde_json::Value>,
     #[serde(default = "default_true")]
     active: bool,
+    /// TTL HTML/static cache (giây) theo tenant; bỏ trống khi update = giữ nguyên.
+    #[serde(default)]
+    static_cache_ttl_secs: Option<i64>,
 }
 
 fn default_true() -> bool {
@@ -388,6 +395,11 @@ async fn put_tenant(
     }
     if let Err(e) = tenant::validate_slug(&slug) {
         return bad_request(e.to_string());
+    }
+    if let Some(ttl) = body.static_cache_ttl_secs {
+        if !(0..=604_800).contains(&ttl) {
+            return bad_request("static_cache_ttl_secs must be between 0 and 604800");
+        }
     }
     let theme = body.theme.unwrap_or_else(|| serde_json::json!({}));
     let theme_text = match serde_json::to_string(&theme) {
@@ -447,13 +459,15 @@ async fn put_tenant(
             }
             if let Err(e) = pg_exec(
                 &txn,
-                "UPDATE sys_tenant SET host = $1, brand = $2, theme = $3::jsonb, active = $4 WHERE id = $5",
+                "UPDATE sys_tenant SET host = $1, brand = $2, theme = $3::jsonb, active = $4, \
+                 static_cache_ttl_secs = COALESCE($6::int, static_cache_ttl_secs) WHERE id = $5",
                 vec![
                     v_str(body.host.clone()),
                     v_str(body.brand.clone()),
                     v_str(theme_text.clone()),
                     v_bool(body.active),
                     v_i64(tenant_id),
+                    v_opt_i64(body.static_cache_ttl_secs),
                 ],
             )
             .await
@@ -462,11 +476,13 @@ async fn put_tenant(
             }
         } else if let Err(e) = pg_exec(
             &txn,
-            "UPDATE sys_tenant SET brand = $1, theme = $2::jsonb, active = $3 WHERE id = $4",
+            "UPDATE sys_tenant SET brand = $1, theme = $2::jsonb, active = $3, \
+             static_cache_ttl_secs = COALESCE($4::int, static_cache_ttl_secs) WHERE id = $5",
             vec![
                 v_str(body.brand.clone()),
                 v_str(theme_text.clone()),
                 v_bool(body.active),
+                v_opt_i64(body.static_cache_ttl_secs),
                 v_i64(tenant_id),
             ],
         )
@@ -485,13 +501,15 @@ async fn put_tenant(
         }
     } else if let Err(e) = pg_exec(
         &txn,
-        "INSERT INTO sys_tenant (host, id, brand, theme, active) VALUES ($1, $2, $3, $4::jsonb, $5)",
+        "INSERT INTO sys_tenant (host, id, brand, theme, active, static_cache_ttl_secs) \
+         VALUES ($1, $2, $3, $4::jsonb, $5, $6)",
         vec![
             v_str(body.host.clone()),
             v_i64(tenant_id),
             v_str(body.brand.clone()),
             v_str(theme_text),
             v_bool(body.active),
+            v_i64(body.static_cache_ttl_secs.unwrap_or(60)),
         ],
     )
     .await
@@ -511,11 +529,22 @@ async fn put_tenant(
         return db_err(e);
     }
     state.trigger.notify();
+    let static_cache_ttl_secs = pg_one(
+        &state.services.db,
+        "SELECT static_cache_ttl_secs::bigint AS static_cache_ttl_secs FROM sys_tenant WHERE id = $1",
+        vec![v_i64(tenant_id)],
+    )
+    .await
+    .ok()
+    .flatten()
+    .and_then(|row| get_i64(&row, "static_cache_ttl_secs").ok())
+    .unwrap_or_else(|| body.static_cache_ttl_secs.unwrap_or(60));
     HttpResponse::Ok().json(serde_json::json!({
         "id": tenant_id,
         "host": body.host,
         "brand": body.brand,
         "active": body.active,
+        "static_cache_ttl_secs": static_cache_ttl_secs,
     }))
 }
 

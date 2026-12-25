@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS `sys_tenant` (
   `brand` VARCHAR(200) NOT NULL DEFAULT '',
   `theme` JSON NOT NULL DEFAULT ('{}'),
   `active` BOOLEAN NOT NULL DEFAULT TRUE,
+  `static_cache_ttl_secs` INT NOT NULL DEFAULT 60 COMMENT 'TTL HTML cache frontend/nginx (giây, 0 = no-store)',
   `jwt_mode` VARCHAR(20) DEFAULT NULL,
   `jwt_secret` BIGINT DEFAULT NULL COMMENT 'Trỏ tới sys_token_map.id',
   `oidc_jwks_url` VARCHAR(500) DEFAULT NULL,
@@ -46,14 +47,22 @@ BEGIN
   ) THEN
     ALTER TABLE `sys_tenant` ADD COLUMN `active` BOOLEAN NOT NULL DEFAULT TRUE AFTER `theme`;
   END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sys_tenant' AND COLUMN_NAME = 'static_cache_ttl_secs'
+  ) THEN
+    ALTER TABLE `sys_tenant` ADD COLUMN `static_cache_ttl_secs` INT NOT NULL DEFAULT 60 AFTER `active`;
+  END IF;
 
   UPDATE `sys_tenant` SET `brand` = '' WHERE `brand` IS NULL;
   UPDATE `sys_tenant` SET `theme` = '{}' WHERE `theme` IS NULL;
   UPDATE `sys_tenant` SET `active` = TRUE WHERE `active` IS NULL;
+  UPDATE `sys_tenant` SET `static_cache_ttl_secs` = 60 WHERE `static_cache_ttl_secs` IS NULL;
   ALTER TABLE `sys_tenant`
     MODIFY COLUMN `brand` VARCHAR(200) NOT NULL DEFAULT '',
     MODIFY COLUMN `theme` JSON NOT NULL DEFAULT ('{}'),
-    MODIFY COLUMN `active` BOOLEAN NOT NULL DEFAULT TRUE;
+    MODIFY COLUMN `active` BOOLEAN NOT NULL DEFAULT TRUE,
+    MODIFY COLUMN `static_cache_ttl_secs` INT NOT NULL DEFAULT 60;
 
   SELECT COUNT(*) INTO v_count FROM `sys_tenant` WHERE `id` IS NULL;
   IF v_count > 0 THEN
