@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">
-<rect width="400" height="300" fill="#f3e8ff"/>
-<circle cx="200" cy="128" r="52" fill="#ffffff" fill-opacity="0.55"/>
-<text x="200" y="150" font-family="sans-serif" font-size="44" font-weight="bold" fill="#444" text-anchor="middle">N</text>
-<text x="200" y="222" font-family="sans-serif" font-size="17" font-weight="bold" fill="#333" text-anchor="middle">Ngừa sỏi thận</text>
-<text x="200" y="248" font-family="sans-serif" font-size="14" fill="#666" text-anchor="middle">Lazy Cat</text>
-</svg>

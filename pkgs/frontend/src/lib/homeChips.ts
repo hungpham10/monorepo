@@ -6,13 +6,14 @@ export interface HomeChip {
   image_url?: string;
 }
 
+// Ảnh chip nằm trong S3 (petverse/catalog/chip-*.svg), mở qua /img/products/.
 export const homeChips: HomeChip[] = [
-  { label: 'Trị kén ăn', value: 'appetite', image_url: '/images/chip-appetite.svg' },
-  { label: 'Bụng nhạy cảm', value: 'sensitive', image_url: '/images/chip-sensitive.svg' },
-  { label: 'Pate, Súp thưởng', value: 'wet_treat', image_url: '/images/chip-wet.svg' },
-  { label: 'Ngừa sỏi thận', value: 'kidney', image_url: '/images/chip-kidney.svg' },
-  { label: 'Mèo thừa cân', value: 'weight', image_url: '/images/chip-weight.svg' },
-  { label: 'Hạt khô giòn rụm', value: 'dry', image_url: '/images/chip-dry.svg' },
+  { label: 'Trị kén ăn', value: 'appetite', image_url: '/img/products/chip-appetite.svg' },
+  { label: 'Bụng nhạy cảm', value: 'sensitive', image_url: '/img/products/chip-sensitive.svg' },
+  { label: 'Pate, Súp thưởng', value: 'wet_treat', image_url: '/img/products/chip-wet.svg' },
+  { label: 'Ngừa sỏi thận', value: 'kidney', image_url: '/img/products/chip-kidney.svg' },
+  { label: 'Mèo thừa cân', value: 'weight', image_url: '/img/products/chip-weight.svg' },
+  { label: 'Hạt khô giòn rụm', value: 'dry', image_url: '/img/products/chip-dry.svg' },
 ];
 
 /** Chip home → query trang /search. `wet_treat` là tổ hợp UI → `type=wet,treat`. */
