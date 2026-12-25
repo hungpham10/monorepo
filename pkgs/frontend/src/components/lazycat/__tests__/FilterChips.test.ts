@@ -20,6 +20,21 @@ describe('FilterChips', () => {
     expect(getAllByAltText('Ngừa sỏi thận')).toHaveLength(1);
   });
 
+  it('mỗi chip có màu nền riêng theo Figma', () => {
+    const { container } = render(FilterChips);
+    const buttons = Array.from(container.querySelectorAll('.lc-chip'));
+    const colors = buttons.map((btn) => (btn as HTMLElement).style.getPropertyValue('--chip-bg').trim().toUpperCase());
+    expect(colors).toEqual(['#FCF0DD', '#DDFCEB', '#F2DDFC', '#E7E9FF', '#FFE7E7', '#FFEFE7']);
+  });
+
+  it('chip từ GraphQL/bundle không có color vẫn nhận màu theo value', () => {
+    const { container } = render(FilterChips, {
+      props: { items: [{ label: 'Ngừa sỏi thận', value: 'kidney' }] },
+    });
+    const button = container.querySelector('.lc-chip') as HTMLElement;
+    expect(button.style.getPropertyValue('--chip-bg').trim().toUpperCase()).toBe('#E7E9FF');
+  });
+
   it('chọn chip thì gọi onSelect', async () => {
     const selected = vi.fn();
     const { getByText } = render(FilterChips, {

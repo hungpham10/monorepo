@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { homeChips, homeChipSearchQuery } from '../../lib/homeChips';
+  import { homeChipColor, homeChips, homeChipSearchQuery } from '../../lib/homeChips';
   import { imageUrl } from '../../lib/images';
   import CdnImage from '../shared/CdnImage.svelte';
   import type { FilterOption } from '../../lib/mocks/filters';
@@ -32,6 +32,7 @@
     {#each chips as chip}
     <button
       class={active === chip.value ? 'lc-chip-active' : 'lc-chip'}
+      style={`--chip-bg: ${homeChipColor(chip)}`}
       on:click={() => select(chip.value)}
     >
       {#if chip.image_url}
@@ -59,7 +60,7 @@
   .lc-chip {
     @apply flex flex-col items-center justify-center gap-[8px] border border-gray-200 rounded-md text-text min-h-[184px] min-w-[164px];
     padding: 16px 0 16px 0;
-    background: var(--lc-cream, #fcf0dd);
+    background: var(--chip-bg, var(--lc-cream, #fcf0dd));
   }
 
   .lc-chip-active {
