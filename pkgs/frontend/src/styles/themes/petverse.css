@@ -319,10 +319,19 @@ body {
   @apply p-4 border-t border-gray-100 flex justify-end gap-2;
 }
 
-/* Feedback — Figma (3826:864): heading 600 16/24, subtitle 400 14/21,
-   1 ô nhập + nút, đều 40px; nút nền CTA #FBAB45 chữ ink */
+/* Feedback — Figma (3826:864): khung 345×343, nền 29406753_7524500 1,
+   heading 600 16/24, subtitle 400 14/21, 1 ô nhập + nút, đều 40px;
+   nút nền CTA #FBAB45 chữ ink */
 .lc-feedback-wrap {
-  @apply w-full max-w-[393px] mx-auto px-4 mt-6;
+  @apply mx-auto box-border w-full;
+  max-width: 345px;
+  min-height: 343px;
+  padding: 24px;
+  background-color: #fdf9f0;
+  background-image: url('/img/products/29406753_7524500-1.svg');
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
 }
 
 .lc-feedback-heading {
