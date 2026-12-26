@@ -55,9 +55,17 @@ body {
   @apply w-full max-w-[393px] mx-auto border-b border-gray-100 min-h-[78px];
 }
 
+/* Home (không có status bar): nền header Figma bo góc dưới 16px, không kẻ
+   đường thẳng border-b bên dưới. */
+.lc-header-home {
+  border-bottom: 0;
+}
+
 /* Wrapper toàn bộ nội dung home header (logo + search) khi homeSearch. */
 .lc-chips-bg {
   width: 100%;
+  border-radius: 0 0 16px 16px;
+  overflow: hidden;
   background-color: #fcf6e3;
   background-image: url('/img/products/41413422_8902308-1.svg');
   background-position: center center;
