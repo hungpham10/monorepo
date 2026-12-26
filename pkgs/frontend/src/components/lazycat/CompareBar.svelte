@@ -76,6 +76,7 @@
   }
   .lc-compare-now {
     @apply w-[148px] h-[40px] rounded-md flex-shrink-0;
+    border: 0;
     background: var(--lc-cta, #fbab45);
     color: var(--lc-ink, #2a4659);
     font-family: var(--font-lato);

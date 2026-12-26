@@ -116,11 +116,11 @@ body {
 }
 
 .lc-search-field-wrap {
-  @apply w-[345px] flex items-center justify-between mt-1;
+  @apply w-[345px] flex items-center justify-between gap-1.5 mt-1;
 }
 
 .lc-search-input-wrap {
-  @apply w-[345px] flex items-center gap-2 border border-gray-200 rounded-md px-3 py-1.5 h-[40px];
+  @apply flex-1 min-w-0 flex items-center gap-2 border border-gray-200 rounded-md px-3 py-1.5 h-[40px];
 }
 
 .lc-search-input {
@@ -132,8 +132,9 @@ body {
 }
 
 .lc-search-outline-btn {
-  @apply w-[80px] h-[40px] rounded-md;
-  border: 1px solid var(--lc-ink);
+  @apply w-[80px] h-[40px] shrink-0;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
   color: var(--lc-ink);
   background: #ffffff;
   font-family: var(--font-lato);
@@ -331,15 +332,29 @@ body {
    heading 600 16/24, subtitle 400 14/21, 1 ô nhập + nút, đều 40px;
    nút nền CTA #FBAB45 chữ ink */
 .lc-feedback-wrap {
-  @apply mx-auto box-border w-full;
+  @apply mx-auto box-border w-full overflow-hidden;
   max-width: 345px;
   min-height: 343px;
-  padding: 24px;
+  padding: 24px 24px 21px;
+  border-radius: 6px;
   background-color: #fdf9f0;
   background-image: url('/img/products/29406753_7524500-1.svg');
   background-position: center;
   background-repeat: no-repeat;
   background-size: cover;
+}
+
+.lc-feedback-images {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 20px;
+  margin-top: 16px;
+}
+
+.lc-feedback-images img {
+  display: block;
+  flex-shrink: 0;
 }
 
 .lc-feedback-heading {

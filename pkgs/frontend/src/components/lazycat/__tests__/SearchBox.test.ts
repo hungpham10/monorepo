@@ -108,6 +108,20 @@ describe('SearchBox auto-apply filter (/search)', () => {
     expect(state().total).toBe(products.length);
   });
 
+  it('/search ẩn nút Tìm Kiếm, vẫn có nút Lọc và tìm bằng Enter', async () => {
+    const { queryByRole, getByRole, getByPlaceholderText } = render(SearchBox, {
+      props: { showFilter: true },
+    });
+    expect(queryByRole('button', { name: 'Tìm Kiếm' })).toBeNull();
+    expect(getByRole('button', { name: 'Lọc' })).toBeInTheDocument();
+
+    searchStore.set({ results: [], searched: false, total: 0 });
+    const input = getByPlaceholderText('Nhập tên hạt, pate...');
+    await fireEvent.input(input, { target: { value: 'Royal' } });
+    await fireEvent.keyDown(input, { key: 'Enter' });
+    await vi.waitFor(() => expect(state().searched).toBe(true));
+  });
+
   it('thêm filter tự tính lại; bỏ chip × cuối cùng → hiện tất cả', async () => {
     const { getAllByRole } = render(SearchBox, { props: { showFilter: true } });
     await vi.waitFor(() => expect(state().searched).toBe(true));

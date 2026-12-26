@@ -105,6 +105,8 @@ services:
       aws --endpoint-url http://rustfs:9000 s3 cp /tmp/logo-petverse-outline.svg s3://lazycat-images/petverse/catalog/logo-petverse-outline.svg;
       aws --endpoint-url http://rustfs:9000 s3 cp /seed-home/41413422_8902308-1.svg s3://lazycat-images/petverse/catalog/41413422_8902308-1.svg;
       aws --endpoint-url http://rustfs:9000 s3 cp /seed-feedback/29406753_7524500-1.svg s3://lazycat-images/petverse/catalog/29406753_7524500-1.svg;
+      aws --endpoint-url http://rustfs:9000 s3 cp /seed-feedback/image-8.svg s3://lazycat-images/petverse/catalog/image-8.svg;
+      aws --endpoint-url http://rustfs:9000 s3 cp /seed-feedback/IMG_8864-Photoroom-1.svg s3://lazycat-images/petverse/catalog/IMG_8864-Photoroom-1.svg;
       aws --endpoint-url http://rustfs:9000 s3 cp /seed-chips/chip-appetite.svg s3://lazycat-images/petverse/catalog/chip-appetite.svg;
       aws --endpoint-url http://rustfs:9000 s3 cp /seed-chips/chip-sensitive.svg s3://lazycat-images/petverse/catalog/chip-sensitive.svg;
       aws --endpoint-url http://rustfs:9000 s3 cp /seed-chips/chip-wet.svg s3://lazycat-images/petverse/catalog/chip-wet.svg;
@@ -122,7 +124,7 @@ services:
       - ./seeds/chips:/seed-chips:ro
       # Nền home: SVG từ sources, seed S3 cho /img/products/.
       - ./seeds/home:/seed-home:ro
-      # Nền khung feedback: SVG từ sources/29406753_7524500 1.svg.
+      # Khung feedback: nền + 2 ảnh dưới nút (từ sources/).
       - ./seeds/feedback:/seed-feedback:ro
     healthcheck:
       test: ["CMD-SHELL", "test -f /tmp/bucket-ready"]

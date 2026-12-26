@@ -393,12 +393,15 @@
     <FilterPanel {apiBase} />
   {/if}
 
-  <div class="lc-search-field-wrap">
-    <!-- Nút Tìm Kiếm đầy đủ chiều rộng dưới field (345×37 at y=299) -->
-    <button class="lc-search-main-btn" on:click={handleSearch} disabled={loading}>
-      {loading ? 'Đang tìm...' : 'Tìm Kiếm'}
-    </button>
-  </div>
+  {#if !showFilter}
+    <div class="lc-search-field-wrap">
+      <!-- Home: nút Tìm Kiếm đầy đủ chiều rộng dưới field (345×37 at y=299).
+           Trang /search (showFilter) không có nút này theo Figma; submit bằng Enter. -->
+      <button class="lc-search-main-btn" on:click={handleSearch} disabled={loading}>
+        {loading ? 'Đang tìm...' : 'Tìm Kiếm'}
+      </button>
+    </div>
+  {/if}
 
   <!-- Trang /search: ProductGrid đã hiển thị tổng + empty state duy nhất;
        không lặp thêm khối empty state ở đây. -->

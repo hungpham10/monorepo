@@ -116,18 +116,20 @@
     font-size: 14px;
     line-height: 21px;
   }
-  /* Nút So sánh: 106×21, cách đáy 17px */
+  /* Nút So sánh: Figma Outline 106×21, không border, chữ cam #E0830D */
   .lc-compare-btn {
-    @apply w-[106px] h-[21px] border border-gray-200 rounded-md text-text text-center transition-colors self-center;
+    @apply w-[106px] h-[21px] rounded text-center transition-colors self-center;
+    border: 0;
+    background: transparent;
+    color: #e0830d;
     margin: 8px auto 17px;
     font-family: var(--font-lato);
     font-weight: 500;
     font-size: 14px;
     line-height: 21px;
   }
-  /* Đã chọn: chữ xanh #00A52F (Figma) */
+  /* Đã chọn: chữ xanh #00A52F (Figma), vẫn không border */
   .lc-compare-btn-selected {
     color: var(--lc-success, #00a52f);
-    border-color: var(--lc-success, #00a52f);
   }
 </style>

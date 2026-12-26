@@ -52,6 +52,11 @@
     >
       {loading ? 'Đang gửi...' : cta}
     </button>
+    <!-- Figma (3826:864): 2 ảnh 54×88 + 51×88, gap 20px, dưới nút Gửi Ngay 16px -->
+    <div class="lc-feedback-images" aria-hidden="true">
+      <img src="/img/products/image-8.svg" alt="" width="54" height="88" />
+      <img src="/img/products/IMG_8864-Photoroom-1.svg" alt="" width="51" height="88" />
+    </div>
     {#if success}
       <p class="lc-feedback-success">Đã gửi góp ý thành công.</p>
     {/if}
