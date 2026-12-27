@@ -8,6 +8,7 @@ import FeedbackWidget from '../../components/findaily/FeedbackWidget.svelte';
 import { findailyFeatures } from '../../sites/findaily/config';
 import {
   fetchStores,
+  fetchGoldMarket,
   fetchPriceHistory,
   fetchCandles,
 } from '../../lib/investing';
@@ -15,6 +16,8 @@ import {
   selectNationalProducts,
   buildGoldRows,
   buildSummary,
+  buildGoldRowsFromMarket,
+  buildSummaryFromMarket,
   buildRegionRows,
   formatTableDate,
   formatStamp,
@@ -40,26 +43,42 @@ const now = new Date();
 const todayDate = formatTableDate(now);
 const yesterdayDate = formatTableDate(new Date(now.getTime() - 24 * 3600 * 1000));
 
-// 1. Danh sách tiệm + sản phẩm (SSR qua GraphQL goldStores).
-const stores = await fetchStores(site.slug, host);
-const items = selectNationalProducts(stores, 10);
-const productIds = items
-  .map((i) => Number(i.product.id ?? 0))
-  .filter((id) => Number.isFinite(id));
+// 1. Dữ liệu vàng SSR: ưu tiên astra-render GraphQL (`goldMarketList`) —
+//    đã gồm giá hôm nay/hôm qua/trend 7 ngày theo đơn vị triệu đồng/chỉ
+//    (degree=10^7). Danh sách tiệm cũng qua astra `storeList`+`storeDetail`
+//    (fallback storefront GraphQL khi DB chưa có anchor/astra lỗi).
+const [market, stores] = await Promise.all([
+  fetchGoldMarket(site.slug, host, [1, 2], 10, 7, 10_000_000),
+  fetchStores(site.slug, host),
+]);
 
-// 2. Lịch sử giá (ohcl_price_history qua GraphQL goldPriceHistory) để tính
-//    giá hôm qua, diff %, sparkline 7 ngày.
-const historyRows = await fetchPriceHistory(site.slug, host, productIds, 7);
-const history = new Map(
-  historyRows.map((r) => [
-    r.product,
-    r.points as Array<{ t: number; buy: number; sell: number }>,
-  ]),
-);
+let goldRows: HomeGoldRow[] = market.length > 0
+  ? buildGoldRowsFromMarket(market, 10)
+  : [];
+let summary: HomeSummary;
+if (goldRows.length > 0) {
+  summary = buildSummaryFromMarket(market);
+} else {
+  // Fallback storefront GraphQL (goldStores + goldPriceHistory).
+  const items = selectNationalProducts(stores, 10);
+  const productIds = items
+    .map((i) => Number(i.product.id ?? 0))
+    .filter((id) => Number.isFinite(id));
+  const historyRows = await fetchPriceHistory(site.slug, host, productIds, 7);
+  const history = new Map(
+    historyRows.map((r) => [
+      r.product,
+      r.points as Array<{ t: number; buy: number; sell: number }>,
+    ]),
+  );
+  goldRows = buildGoldRows(items, history);
+  summary = buildSummary(items, history);
+}
 
-// 3. Dữ liệu trang chủ.
-const goldRows: HomeGoldRow[] = buildGoldRows(items, history);
-const summary: HomeSummary = buildSummary(items, history);
+// Product ids thật (mapping id) cho poller REST /prices/by-products/{ids}.
+const productIds = goldRows
+  .map((r) => r.productId)
+  .filter((id) => Number.isFinite(id) && id > 0);
 const regions = buildRegionRows(stores);
 
 // 4. Giá vàng thế giới (nến XAUUSD 1 ngày) — hoàn thiện thẻ Thế giới.

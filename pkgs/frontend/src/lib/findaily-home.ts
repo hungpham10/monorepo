@@ -12,6 +12,7 @@ import {
   formatGoldUnit,
   formatMoney,
   goldUnitPrice,
+  type AstraGoldMarketItem,
   type ExchangeRateRow,
   type Store,
 } from './investing';
@@ -280,6 +281,115 @@ export function buildSummary(
       convertedVnd: '0',
     },
   };
+}
+
+function astraNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(String(value).replace(',', '.'));
+  return Number.isFinite(n) ? n : null;
+}
+
+function astraTrendPct(entry: AstraGoldMarketItem, series: number[]): number | null {
+  const raw = String(entry.trend ?? '').replace('%', '').replace(',', '.').trim();
+  if (raw !== '') {
+    const n = Number(raw);
+    if (Number.isFinite(n)) return n;
+  }
+  return series.length >= 2 ? pctChange(series[series.length - 1], series[0]) : null;
+}
+
+/** Lọc/dedupe/sắp xếp `goldMarketList` giống bảng giá quốc gia. Đơn vị giá
+ *  phụ thuộc `degree` của query (home dùng 10^7 → triệu đồng/chỉ). */
+export function selectNationalMarket(
+  entries: AstraGoldMarketItem[],
+  limit = 10,
+): AstraGoldMarketItem[] {
+  const candidates: { entry: AstraGoldMarketItem; name: string }[] = [];
+  for (const entry of entries) {
+    const name = String(entry.description ?? entry.type ?? '').trim();
+    if (!name) continue;
+    const buy = astraNumber(entry.buy);
+    const sell = astraNumber(entry.sell);
+    if (!(buy !== null && buy > 0) || !(sell !== null && sell > 0)) continue;
+    candidates.push({ entry, name });
+  }
+  candidates.sort(
+    (a, b) =>
+      brandRank(a.name) - brandRank(b.name) || a.name.localeCompare(b.name, 'vi'),
+  );
+  const seen = new Set<string>();
+  const rows: AstraGoldMarketItem[] = [];
+  for (const item of candidates) {
+    if (seen.has(item.name)) continue;
+    seen.add(item.name);
+    rows.push(item.entry);
+    if (rows.length >= limit) break;
+  }
+  return rows;
+}
+
+/** Dựng `HomeGoldRow` từ astra `goldMarketList` (đã có sẵn yesterday/trend). */
+export function buildGoldRowsFromMarket(
+  entries: AstraGoldMarketItem[],
+  limit = 10,
+): HomeGoldRow[] {
+  const rows: HomeGoldRow[] = [];
+  for (const entry of selectNationalMarket(entries, limit)) {
+    const name = String(entry.description ?? entry.type ?? '').trim();
+    const buy = astraNumber(entry.buy) ?? 0;
+    const sell = astraNumber(entry.sell) ?? 0;
+    const yesterdayBuy = astraNumber(entry.yesterdayBuy);
+    const yesterdaySell = astraNumber(entry.yesterdaySell);
+    const trendData = (entry.trendData ?? [])
+      .map((v) => Number(v))
+      .filter((v) => Number.isFinite(v));
+    rows.push({
+      productId: Number(entry.product ?? 0),
+      store: '',
+      brandCode: brandCodeFor(name),
+      name,
+      buy,
+      sell,
+      yesterdayBuy,
+      yesterdaySell,
+      diffBuyPct: pctChange(buy, yesterdayBuy),
+      diffSellPct: pctChange(sell, yesterdaySell),
+      trendPct: astraTrendPct(entry, trendData),
+      trendData,
+    });
+  }
+  return rows;
+}
+
+function formatSummaryFromRow(row: HomeGoldRow | undefined): HomeSummary {
+  const fmt = (n: number | null | undefined) =>
+    n != null && n > 0 ? n.toLocaleString('vi-VN', { maximumFractionDigits: 2 }) : '—';
+  const pctStr = (v: number | null) => {
+    if (v == null) return '—';
+    return `${v >= 0 ? '▲' : '▼'} ${Math.abs(v).toFixed(2)}%`;
+  };
+  return {
+    vn: {
+      buy: fmt(row?.buy),
+      sell: fmt(row?.sell),
+      diffBuy: pctStr(row?.diffBuyPct ?? null),
+      diffSell: pctStr(row?.diffSellPct ?? null),
+    },
+    world: {
+      price: '-',
+      diff: '-',
+      percent: '0%',
+      convertedVnd: '0',
+    },
+  };
+}
+
+/** Thẻ tổng quan VN từ astra `goldMarketList` (ưu tiên SJC, fallback dòng đầu). */
+export function buildSummaryFromMarket(entries: AstraGoldMarketItem[]): HomeSummary {
+  const rows = buildGoldRowsFromMarket(entries);
+  const sjc =
+    rows.find((row) => row.name.toLowerCase().includes('sjc')) ?? rows[0];
+  return formatSummaryFromRow(sjc);
 }
 
 /** Nhóm hàng theo tỉnh thành từ locations của tiệm. */

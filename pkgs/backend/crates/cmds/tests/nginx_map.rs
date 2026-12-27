@@ -171,6 +171,27 @@ fn investing_v2_is_public_but_other_v2_namespaces_are_not() {
 }
 
 #[test]
+fn investing_v2_astra_render_is_protected() {
+    let map = JwtMap::load();
+    for (method, uri) in [
+        ("POST", "/api/findaily/v2/investing/astra-render"),
+        ("POST", "/api/findaily/v2/investing/astra-render/"),
+        ("GET", "/api/findaily/v2/investing/astra-render"),
+    ] {
+        assert_eq!(
+            map.classify(method, uri),
+            PROTECTED,
+            "{method} {uri} must require auth (legacy astra-render contract)"
+        );
+    }
+    // Các route investing v2 khác vẫn public.
+    assert_eq!(
+        map.classify("GET", "/api/findaily/v2/investing/stores"),
+        PUBLIC
+    );
+}
+
+#[test]
 fn webhook_is_public_at_the_edge() {
     let map = JwtMap::load();
     assert_eq!(

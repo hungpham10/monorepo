@@ -3,6 +3,8 @@ import {
   selectNationalProducts,
   buildGoldRows,
   buildSummary,
+  buildGoldRowsFromMarket,
+  buildSummaryFromMarket,
   buildRegionRows,
   buildExchangeRates,
   formatTableDate,
@@ -202,5 +204,68 @@ describe('formatTableDate / formatStamp', () => {
     const d = new Date(2026, 6, 5, 17, 16);
     expect(formatTableDate(d)).toMatch(/\d\/\d\/\d{4}/);
     expect(formatStamp(d)).toMatch(/^\d{2}:\d{2} - \d{1,2}\/\d{1,2}\/\d{4}$/);
+  });
+});
+describe('astra goldMarketList builders', () => {
+  const market = [
+    {
+      product: 99005,
+      type: 'Vàng SJC 1 lượng',
+      description: 'Vàng SJC 1 lượng',
+      buy: '15.28',
+      sell: '15.48',
+      yesterdayBuy: '15.24',
+      yesterdaySell: '15.44',
+      trend: '+1.2%',
+      trendData: [15.1, 15.24, 15.28],
+    },
+    {
+      product: 99004,
+      type: 'Vàng nhẫn DOJI 24K',
+      description: 'Vàng nhẫn DOJI 24K',
+      buy: '15.17',
+      sell: '15.35',
+      yesterdayBuy: '15.14',
+      yesterdaySell: '15.31',
+      trend: '+0.5%',
+      trendData: [15.05, 15.14, 15.17],
+    },
+    {
+      // cùng tên SJC → bị dedupe
+      product: 99001,
+      description: 'Vàng SJC 1 lượng',
+      buy: '15.3',
+      sell: '15.5',
+      trend: '+0.1%',
+      trendData: [],
+    },
+  ];
+
+  it('maps astra rows preserving unit, diff, trend and priority', () => {
+    const rows = buildGoldRowsFromMarket(market);
+    expect(rows.map((r) => r.productId)).toEqual([99005, 99004]);
+    const sjc = rows[0];
+    expect(sjc.name).toBe('Vàng SJC 1 lượng');
+    expect(sjc.brandCode).toBe('SJC');
+    expect(sjc.buy).toBeCloseTo(15.28, 2);
+    expect(sjc.sell).toBeCloseTo(15.48, 2);
+    expect(sjc.yesterdayBuy).toBeCloseTo(15.24, 2);
+    expect(sjc.diffBuyPct).toBeCloseTo(((15.28 - 15.24) / 15.24) * 100, 2);
+    expect(sjc.trendPct).toBeCloseTo(1.2, 2);
+    expect(sjc.trendData).toEqual([15.1, 15.24, 15.28]);
+  });
+
+  it('builds VN summary from the SJC market row', () => {
+    const summary = buildSummaryFromMarket(market);
+    expect(summary.vn.buy).toBe('15,28');
+    expect(summary.vn.sell).toBe('15,48');
+    expect(summary.vn.diffBuy).toMatch(/▲/);
+    expect(summary.world.price).toBe('-');
+  });
+
+  it('returns empty summary when no market entries', () => {
+    const summary = buildSummaryFromMarket([]);
+    expect(summary.vn.buy).toBe('—');
+    expect(summary.vn.diffSell).toBe('—');
   });
 });

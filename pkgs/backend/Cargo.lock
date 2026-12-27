@@ -2829,6 +2829,7 @@ name = "investing"
 version = "1.0.41"
 dependencies = [
  "actix-web",
+ "async-graphql",
  "chrono",
  "dynapi",
  "jq",

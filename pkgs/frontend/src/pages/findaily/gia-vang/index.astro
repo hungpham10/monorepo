@@ -1,14 +1,14 @@
 ---
 import FindailyLayout from '../../../components/findaily/FindailyLayout.astro';
 import StoreDirectory from '../../../components/findaily/StoreDirectory.svelte';
-import { fetchStores } from '../../../lib/investing';
+import { fetchStores, fetchStoreStatuses } from '../../../lib/investing';
 import { findailyFeatures } from '../../../sites/findaily/config';
 import type { SiteConfig } from '../../../env.d.ts';
 
 // Trang investing của tenant findaily (port từ finpathvn `gia-vang/index`):
-// dữ liệu lấy SSR từ API investing của chính tenant, không qua GraphQL
-// astra-render như bản gốc (endpoint đó chưa port). Đang tắt tạm cùng cờ
-// `storeDirectory` trong `sites/findaily/config.ts`.
+// dữ liệu lấy SSR qua GraphQL astra-render (`storeList`/`storeDetail`/
+// `storeStatusList` ở `/api/<slug>/v2/investing/astra-render`).
+// Đang tắt tạm cùng cờ `storeDirectory` trong `sites/findaily/config.ts`.
 const site = Astro.locals.site as SiteConfig | null;
 if (!site || site.slug !== 'findaily') {
   return new Response('Not found', { status: 404 });
@@ -18,7 +18,10 @@ if (!findailyFeatures.storeDirectory) {
   return Astro.rewrite('/404');
 }
 const host = Astro.request.headers.host ?? site.hosts[0] ?? 'localhost';
-const stores = await fetchStores(site.slug, host);
+const [stores, statuses] = await Promise.all([
+  fetchStores(site.slug, host),
+  fetchStoreStatuses(site.slug, host),
+]);
 const allProvinces = [
   ...new Set(
     stores.flatMap((s) =>
@@ -39,16 +42,23 @@ function formatVn(iso: string): string {
   }).format(d);
 }
 
-// Trạng thái cập nhật: lấy timestamp mới nhất trong các sản phẩm của tiệm.
+// Trạng thái cập nhật: ưu tiên `storeStatusList` (astra); fallback timestamp
+// mới nhất trong các sản phẩm của tiệm nếu thiếu.
+const statusByName = new Map(
+  statuses.map((status) => [status.name, status.lastUpdated ?? null]),
+);
 const storeStatus = stores.map((s) => {
-  const timestamps = (s.products?.data ?? [])
-    .map((p) => p.price?.timestamp)
-    .filter((t): t is number => typeof t === 'number' && t > 0);
-  const latest = timestamps.length > 0 ? Math.max(...timestamps) : null;
-  const lastUpdated =
-    latest === null
-      ? null
-      : new Date(latest < 1e12 ? latest * 1000 : latest).toISOString();
+  let lastUpdated = statusByName.get(s.name ?? '') ?? null;
+  if (!lastUpdated) {
+    const timestamps = (s.products?.data ?? [])
+      .map((p) => p.price?.timestamp)
+      .filter((t): t is number => typeof t === 'number' && t > 0);
+    const latest = timestamps.length > 0 ? Math.max(...timestamps) : null;
+    lastUpdated =
+      latest === null
+        ? null
+        : new Date(latest < 1e12 ? latest * 1000 : latest).toISOString();
+  }
   return { name: s.name ?? '', lastUpdated };
 });
 ---

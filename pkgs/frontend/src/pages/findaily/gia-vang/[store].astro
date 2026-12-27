@@ -3,7 +3,6 @@ import FindailyLayout from '../../../components/findaily/FindailyLayout.astro';
 import StorePriceTable from '../../../components/findaily/StorePriceTable.svelte';
 import {
   fetchStoreDetail,
-  fetchStorePrices,
   type StoreProduct,
 } from '../../../lib/investing';
 import { findailyFeatures } from '../../../sites/findaily/config';
@@ -23,21 +22,12 @@ if (!findailyFeatures.storeDirectory) {
 }
 const storeName = decodeURIComponent(Astro.params.store ?? '');
 const host = Astro.request.headers.host ?? site.hosts[0] ?? 'localhost';
-const [store, priceMap] = await Promise.all([
-  fetchStoreDetail(site.slug, host, storeName),
-  fetchStorePrices(site.slug, host, storeName),
-]);
+// Chi tiết tiệm lấy SSR qua astra `storeDetail` (locations + prices kèm
+// mapping id/timestamp). Island StorePriceTable vẫn poll REST public vì
+// astra-render yêu cầu auth và browser không có Bearer token.
+const store = await fetchStoreDetail(site.slug, host, storeName);
 const locations = store?.locations ?? [];
-
-// Danh sách sản phẩm lấy từ bảng giá hiện tại của tiệm (REST v2), fallback
-// về products kèm price trong GraphQL nếu REST rỗng.
-const products: StoreProduct[] = Object.keys(priceMap).length > 0
-  ? Object.entries(priceMap).map(([name, price], index) => ({
-      id: index + 1,
-      name,
-      price: { buy: Number(price.buy) || 0, sell: Number(price.sell) || 0, timestamp: price.timestamp ?? null },
-    }))
-  : (store?.products?.data ?? []);
+const products: StoreProduct[] = store?.products?.data ?? [];
 
 // Phân nhóm chi nhánh theo tỉnh thành
 const branchesByProvince = locations.reduce<Record<string, typeof locations>>((acc, loc) => {

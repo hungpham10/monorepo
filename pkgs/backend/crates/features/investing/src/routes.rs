@@ -4,9 +4,9 @@
 //! - Tenant lấy từ slug lúc mount (`/api/<slug>/v{1,2}/investing/...`), không
 //!   đọc header `X-Tenant-Id` (chuẩn mono: slug không bao giờ từ request).
 //! - Bỏ Redis response-cache (`models::cache`) — gọi thẳng model.
-//! - `heatmap`, `rrg`, SSE `last-price`, `astra-render` GraphQL và
-//!   `stores/search` (Redis index) chưa port: trả 501 `error` rõ ràng
-//!   thay vì 404.
+//! - `heatmap`, `rrg`, SSE `last-price` và `stores/search` (Redis index)
+//!   chưa port: trả 501 `error` rõ ràng thay vì 404. `astra-render` GraphQL
+//!   đã port trong [`crate::astra`].
 //! - `MAP_INVESTING_API` env (JSON name→sys_api_map name) thay cho secret
 //!   store của algorithm; `BROKER` env cho v2 như bản gốc.
 
@@ -15,8 +15,8 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use actix_web::{FromRequest, HttpRequest, HttpResponse, web};
 use actix_web::dev::Payload;
+use actix_web::{FromRequest, HttpRequest, HttpResponse, web};
 use serde::Deserialize;
 
 use dynapi::ApiType;
@@ -128,9 +128,7 @@ impl FromRequest for Ctx {
             let tenant_id = tenants
                 .get(&slug)
                 .copied()
-                .ok_or_else(|| {
-                    actix_web::error::ErrorInternalServerError("unknown tenant slug")
-                })?;
+                .ok_or_else(|| actix_web::error::ErrorInternalServerError("unknown tenant slug"))?;
             Ok(Ctx { tenant_id, svc })
         })
     }
@@ -241,11 +239,7 @@ async fn get_products(ctx: Ctx, path: web::Path<String>) -> Resp {
     }
 }
 
-async fn get_symbols_all(
-    ctx: Ctx,
-    path: web::Path<String>,
-    q: web::Query<Paging>,
-) -> Resp {
+async fn get_symbols_all(ctx: Ctx, path: web::Path<String>, q: web::Query<Paging>) -> Resp {
     let broker = path.into_inner();
     let after = q.after.unwrap_or(0);
     let limit = q.limit.unwrap_or(100);
@@ -553,11 +547,7 @@ pub struct PricePaging {
     pub degree: Option<f64>,
 }
 
-async fn prices_by_province(
-    ctx: Ctx,
-    path: web::Path<String>,
-    q: web::Query<PricePaging>,
-) -> Resp {
+async fn prices_by_province(ctx: Ctx, path: web::Path<String>, q: web::Query<PricePaging>) -> Resp {
     let provinces: Vec<String> = path
         .into_inner()
         .split(',')
@@ -610,11 +600,7 @@ async fn prices_by_product_id(
     }
 }
 
-async fn list_store_products(
-    ctx: Ctx,
-    path: web::Path<String>,
-    q: web::Query<Paging>,
-) -> Resp {
+async fn list_store_products(ctx: Ctx, path: web::Path<String>, q: web::Query<Paging>) -> Resp {
     let store = path.into_inner();
     match ctx
         .inv()
@@ -672,11 +658,7 @@ async fn price_of_store_product(ctx: Ctx, path: web::Path<(String, String)>) -> 
     }
 }
 
-async fn ingest_price(
-    ctx: Ctx,
-    path: web::Path<(String, String)>,
-    body: web::Json<Price>,
-) -> Resp {
+async fn ingest_price(ctx: Ctx, path: web::Path<(String, String)>, body: web::Json<Price>) -> Resp {
     let (store, product) = path.into_inner();
     let product_id = match ctx
         .inv()
@@ -740,6 +722,32 @@ async fn perform_api_map(
     }
 }
 
+#[derive(Deserialize)]
+pub struct GraphQLBody {
+    pub query: String,
+    #[serde(default)]
+    pub variables: Option<serde_json::Value>,
+    #[serde(default, rename = "operationName")]
+    pub operation_name: Option<String>,
+}
+
+async fn astra_render(ctx: Ctx, body: web::Json<GraphQLBody>) -> Resp {
+    let body = body.into_inner();
+    let schema = crate::astra::build_schema(ctx.tenant_id, ctx.svc.clone());
+    let mut req = async_graphql::Request::new(body.query);
+    if let Some(variables) = &body.variables {
+        req = req.variables(crate::astra::variables_from_json(variables));
+    }
+    if let Some(operation_name) = body.operation_name {
+        req = req.operation_name(operation_name);
+    }
+    let response = schema.execute(req).await;
+    match serde_json::to_value(&response) {
+        Ok(value) => HttpResponse::Ok().json(value),
+        Err(e) => err(actix_web::http::StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
 /// Mount `/api/<slug>/v1/investing` (OHCL candles) and
 /// `/api/<slug>/v2/investing` (stores/prices/symbols, sys_api_map reads),
 /// matching the original `api/investing/{v1,v2}.rs` split.
@@ -749,91 +757,85 @@ pub fn configure(slug: &str) -> impl Fn(&mut web::ServiceConfig) + Send + Sync +
     move |cfg: &mut web::ServiceConfig| {
         cfg.service(
             web::scope(&v1)
-                    .route(
-                        "/ohcl/candles/{broker}/{symbol}",
-                        web::get().to(get_candles),
-                    )
-                    .route("/ohcl/resolution", web::get().to(get_resolutions))
-                    .route("/ohcl/brokers", web::get().to(get_brokers))
-                    .route("/ohcl/brokers/{broker}/all", web::get().to(get_symbols_all))
-                    .route("/ohcl/products/{broker}", web::get().to(get_products))
-                    .route(
-                        "/ohcl/symbols/{broker}/{product}",
-                        web::get().to(get_symbols_by_product),
-                    )
-                    .route(
-                        "/ohcl/symbols/{broker}/{product}/{symbol}",
-                        web::get().to(get_symbol_price),
-                    )
-                    .route(
-                        "/ohcl/symbols/{broker}/{product}/{symbol}",
-                        web::post().to(upsert_symbol),
-                    )
-                    .route(
-                        "/ohcl/heatmap/{broker}/{symbol}",
-                        web::get().to(|_: web::Path<(String, String)>| async {
-                            not_implemented("heatmap")
-                        }),
-                    )
-                    .route(
-                        "/ohcl/rrg/{broker}/{symbol}",
-                        web::get()
-                            .to(|_: web::Path<(String, String)>| async { not_implemented("rrg") }),
-                    )
-                    .route(
-                        "/ohcl/last-price/{broker}/{symbol}",
-                        web::get().to(|_: web::Path<(String, String)>| async {
-                            not_implemented("SSE last-price")
-                        }),
-                    ),
-            )
-            .service(
-                web::scope(&v2)
-                    .route("/symbols", web::get().to(list_symbols_v2))
-                    .route("/stores", web::get().to(list_stores))
-                    .route("/stores", web::post().to(create_stores))
-                    .route("/stores/{store}/price", web::get().to(list_price_of_store))
-                    .route(
-                        "/stores/{store}/products",
-                        web::get().to(list_store_products),
-                    )
-                    .route(
-                        "/stores/{store}/products",
-                        web::post().to(create_store_products),
-                    )
-                    .route(
-                        "/stores/{store}/products/{product}/price",
-                        web::get().to(price_of_store_product),
-                    )
-                    .route(
-                        "/stores/{store}/products/{product}/price",
-                        web::post().to(ingest_price),
-                    )
-                    .route(
-                        "/stores/{store}/products/{product}/symbol",
-                        web::get().to(symbol_of_store_product),
-                    )
-                    .route(
-                        "/prices/by-province/{provinces}",
-                        web::get().to(prices_by_province),
-                    )
-                    .route(
-                        "/prices/by-products/{ids}",
-                        web::get().to(prices_by_product_id),
-                    )
-                    .route(
-                        "/astra-render",
-                        web::post().to(|_: web::Json<serde_json::Value>| async {
-                            not_implemented("astra-render GraphQL")
-                        }),
-                    )
-                    .route("/api-map/{name}", web::get().to(perform_api_map))
-                    .route(
-                        "/stores/search",
-                        web::get().to(|_: web::Query<serde_json::Value>| async {
-                            not_implemented("store search (Redis index)")
-                        }),
-                    ),
-            );
+                .route(
+                    "/ohcl/candles/{broker}/{symbol}",
+                    web::get().to(get_candles),
+                )
+                .route("/ohcl/resolution", web::get().to(get_resolutions))
+                .route("/ohcl/brokers", web::get().to(get_brokers))
+                .route("/ohcl/brokers/{broker}/all", web::get().to(get_symbols_all))
+                .route("/ohcl/products/{broker}", web::get().to(get_products))
+                .route(
+                    "/ohcl/symbols/{broker}/{product}",
+                    web::get().to(get_symbols_by_product),
+                )
+                .route(
+                    "/ohcl/symbols/{broker}/{product}/{symbol}",
+                    web::get().to(get_symbol_price),
+                )
+                .route(
+                    "/ohcl/symbols/{broker}/{product}/{symbol}",
+                    web::post().to(upsert_symbol),
+                )
+                .route(
+                    "/ohcl/heatmap/{broker}/{symbol}",
+                    web::get()
+                        .to(|_: web::Path<(String, String)>| async { not_implemented("heatmap") }),
+                )
+                .route(
+                    "/ohcl/rrg/{broker}/{symbol}",
+                    web::get()
+                        .to(|_: web::Path<(String, String)>| async { not_implemented("rrg") }),
+                )
+                .route(
+                    "/ohcl/last-price/{broker}/{symbol}",
+                    web::get().to(|_: web::Path<(String, String)>| async {
+                        not_implemented("SSE last-price")
+                    }),
+                ),
+        )
+        .service(
+            web::scope(&v2)
+                .route("/symbols", web::get().to(list_symbols_v2))
+                .route("/stores", web::get().to(list_stores))
+                .route("/stores", web::post().to(create_stores))
+                .route("/stores/{store}/price", web::get().to(list_price_of_store))
+                .route(
+                    "/stores/{store}/products",
+                    web::get().to(list_store_products),
+                )
+                .route(
+                    "/stores/{store}/products",
+                    web::post().to(create_store_products),
+                )
+                .route(
+                    "/stores/{store}/products/{product}/price",
+                    web::get().to(price_of_store_product),
+                )
+                .route(
+                    "/stores/{store}/products/{product}/price",
+                    web::post().to(ingest_price),
+                )
+                .route(
+                    "/stores/{store}/products/{product}/symbol",
+                    web::get().to(symbol_of_store_product),
+                )
+                .route(
+                    "/prices/by-province/{provinces}",
+                    web::get().to(prices_by_province),
+                )
+                .route(
+                    "/prices/by-products/{ids}",
+                    web::get().to(prices_by_product_id),
+                )
+                .route("/astra-render", web::post().to(astra_render))
+                .route("/api-map/{name}", web::get().to(perform_api_map))
+                .route(
+                    "/stores/search",
+                    web::get().to(|_: web::Query<serde_json::Value>| async {
+                        not_implemented("store search (Redis index)")
+                    }),
+                ),
+        );
     }
 }

@@ -4,8 +4,9 @@
 //! Wiring: `cmds::serve` build [`InvestingService`] khi `DATABASE_URL` +
 //! `MASTER_KEY` có mặt, mount [`routes::configure`] theo slug của từng
 //! tenant trong bundle. Chưa port: pine compile/compute, heatmap/RRG,
-//! SSE last-price, WS v3, astra-render, store search (xem routes.rs).
+//! SSE last-price, WS v3, store search (xem routes.rs).
 
+mod astra;
 mod entity;
 mod ohcl;
 mod routes;
@@ -17,6 +18,7 @@ use std::sync::Arc;
 use dynapi::DynApiService;
 use token::TokenStore;
 
+pub use astra::build_schema as astra_render_schema;
 pub use dynapi::ApiType;
 pub use ohcl::QueryCandleSticks;
 pub use routes::configure;

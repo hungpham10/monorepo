@@ -390,7 +390,13 @@ sitemap `/gia-vang`, ...). Logic: crate `features/investing`
 v1 candles/brokers/resolutions/products/symbols, v2 stores/prices.
 `GET /api/<slug>/v2/investing/api-map/{name}` performs a `sys_api_map` row
 (tỷ giá: `get-exchange-rate-from-vcb`); URL/parser/ttl nằm trong DB.
-Chưa port: pine compile/compute, heatmap/rrg, SSE, WS v3, astra-render, store search.
+`POST /api/<slug>/v2/investing/astra-render` là GraphQL legacy-compatible
+(`goldMarketList`/`storeList`/`storeDetail`/`storeStatusList`/`locationList`,
+mutation `upsertStoreProduct`) — yêu cầu auth ở nginx, loopback SSR được bypass
+như `/v1/graphql`. Frontend findaily dùng astra cho SSR trang chủ/tiệm vàng
+(fallback storefront GraphQL nếu DB chưa có anchor); island browser tiếp tục
+gọi REST public cho polling giá.
+Chưa port: pine compile/compute, heatmap/rrg, SSE, WS v3, store search.
 
 ### 3.16 `sys_catalog_batch`
 
