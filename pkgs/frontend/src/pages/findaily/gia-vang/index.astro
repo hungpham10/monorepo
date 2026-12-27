@@ -6,8 +6,8 @@ import { findailyFeatures } from '../../../sites/findaily/config';
 import type { SiteConfig } from '../../../env.d.ts';
 
 // Trang investing của tenant findaily (port từ finpathvn `gia-vang/index`):
-// dữ liệu lấy SSR qua GraphQL astra-render (`storeList`/`storeDetail`/
-// `storeStatusList` ở `/api/<slug>/v2/investing/astra-render`).
+// dữ liệu lấy SSR qua GraphQL chung (`storeList`/`storeDetail`/
+// `storeStatusList` ở `/api/<slug>/v1/graphql`).
 // Đang tắt tạm cùng cờ `storeDirectory` trong `sites/findaily/config.ts`.
 const site = Astro.locals.site as SiteConfig | null;
 if (!site || site.slug !== 'findaily') {
@@ -42,7 +42,7 @@ function formatVn(iso: string): string {
   }).format(d);
 }
 
-// Trạng thái cập nhật: ưu tiên `storeStatusList` (astra); fallback timestamp
+// Trạng thái cập nhật: ưu tiên `storeStatusList` (GraphQL); fallback timestamp
 // mới nhất trong các sản phẩm của tiệm nếu thiếu.
 const statusByName = new Map(
   statuses.map((status) => [status.name, status.lastUpdated ?? null]),

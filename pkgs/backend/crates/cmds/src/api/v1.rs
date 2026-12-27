@@ -493,6 +493,12 @@ pub fn module_v1(
                 "goldPriceHistory",
                 "candles",
                 "exchangeRate",
+                "goldMarketList",
+                "storeList",
+                "storeDetail",
+                "storeStatusList",
+                "locationList",
+                "upsertStoreProduct",
             ]
             .iter()
             .any(|f| query.contains(f));

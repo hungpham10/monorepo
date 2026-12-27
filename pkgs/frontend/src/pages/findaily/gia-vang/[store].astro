@@ -22,9 +22,9 @@ if (!findailyFeatures.storeDirectory) {
 }
 const storeName = decodeURIComponent(Astro.params.store ?? '');
 const host = Astro.request.headers.host ?? site.hosts[0] ?? 'localhost';
-// Chi tiết tiệm lấy SSR qua astra `storeDetail` (locations + prices kèm
+// Chi tiết tiệm lấy SSR qua GraphQL `storeDetail` (locations + prices kèm
 // mapping id/timestamp). Island StorePriceTable vẫn poll REST public vì
-// astra-render yêu cầu auth và browser không có Bearer token.
+// GraphQL chỉ dành cho SSR (loopback bypass) và browser không có Bearer token.
 const store = await fetchStoreDetail(site.slug, host, storeName);
 const locations = store?.locations ?? [];
 const products: StoreProduct[] = store?.products?.data ?? [];

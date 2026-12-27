@@ -3,12 +3,22 @@
 use std::sync::Arc;
 
 use async_graphql::dataloader::DataLoader;
-use async_graphql::{EmptyMutation, EmptySubscription, Schema};
+use async_graphql::{EmptySubscription, MergedObject, Schema};
 
 use data::TenantRuntime;
+use investing::{InvestingMutation, InvestingQuery};
 
 use crate::loader::NutritionLoader;
 use crate::query::Query;
+
+/// Storefront + investing merged query root (single GraphQL surface for
+/// Astro SSR and legacy investing clients).
+#[derive(MergedObject, Default)]
+pub struct QueryRoot(Query, InvestingQuery);
+
+/// Investing mutations (e.g. `upsertStoreProduct`).
+#[derive(MergedObject, Default)]
+pub struct MutationRoot(InvestingMutation);
 
 /// Convert dispatcher JSON variables to async-graphql variables.
 pub fn variables_from_json(v: &serde_json::Value) -> async_graphql::Variables {
@@ -20,7 +30,7 @@ pub fn build_schema(
     runtime: Arc<TenantRuntime>,
     introspection: bool,
     investing: Option<Arc<investing::InvestingService>>,
-) -> Schema<Query, EmptyMutation, EmptySubscription> {
+) -> Schema<QueryRoot, MutationRoot, EmptySubscription> {
     let loader = match runtime.snapshot() {
         Some(snap) => DataLoader::new(NutritionLoader(snap), tokio::spawn),
         None => {
@@ -39,10 +49,19 @@ pub fn build_schema(
             DataLoader::new(NutritionLoader(empty), tokio::spawn)
         }
     };
-    let mut builder = Schema::build(Query, EmptyMutation, EmptySubscription)
-        .data(runtime)
-        .data(loader)
-        .data(investing);
+    let tenant_id = runtime.tenant_id;
+    let mut builder = Schema::build(
+        QueryRoot::default(),
+        MutationRoot::default(),
+        EmptySubscription,
+    )
+    .data(runtime)
+    .data(loader)
+    .data(investing.clone())
+    .data(tenant_id);
+    if let Some(svc) = investing {
+        builder = builder.data(svc);
+    }
     if !introspection {
         builder = builder.disable_introspection();
     }

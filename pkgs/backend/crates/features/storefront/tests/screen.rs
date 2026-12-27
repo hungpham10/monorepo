@@ -209,3 +209,22 @@ async fn gold_price_history_without_service_is_empty() {
     let arr = data["goldPriceHistory"].as_array().expect("field trả mảng");
     assert_eq!(arr.len(), 0);
 }
+
+#[test]
+fn schema_merges_storefront_and_investing_graphql_roots() {
+    let rt = runtime_with(None, Default::default());
+    let schema = storefront::schema_for(rt, true, None);
+    let sdl = schema.sdl();
+    for needle in [
+        "products(",
+        "goldStores(",
+        "goldMarketList(",
+        "storeList(",
+        "storeDetail(",
+        "storeStatusList",
+        "locationList",
+        "upsertStoreProduct(",
+    ] {
+        assert!(sdl.contains(needle), "merged SDL missing {needle}\n{sdl}");
+    }
+}

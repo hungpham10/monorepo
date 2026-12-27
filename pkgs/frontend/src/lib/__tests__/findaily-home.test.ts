@@ -206,7 +206,7 @@ describe('formatTableDate / formatStamp', () => {
     expect(formatStamp(d)).toMatch(/^\d{2}:\d{2} - \d{1,2}\/\d{1,2}\/\d{4}$/);
   });
 });
-describe('astra goldMarketList builders', () => {
+describe('GraphQL goldMarketList builders', () => {
   const market = [
     {
       product: 99005,
@@ -241,7 +241,7 @@ describe('astra goldMarketList builders', () => {
     },
   ];
 
-  it('maps astra rows preserving unit, diff, trend and priority', () => {
+  it('maps GraphQL market rows preserving unit, diff, trend and priority', () => {
     const rows = buildGoldRowsFromMarket(market);
     expect(rows.map((r) => r.productId)).toEqual([99005, 99004]);
     const sjc = rows[0];

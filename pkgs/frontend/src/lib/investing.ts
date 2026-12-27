@@ -1,15 +1,11 @@
 //! Client cho API investing của tenant findaily
 //! (`/api/<slug>/v{1,2}/investing/*`): v1 là OHCL candles, v2 là
-//! stores/prices/symbols, các bản ghi `sys_api_map` và GraphQL `astra-render`.
+//! stores/prices/symbols, các bản ghi `sys_api_map` và GraphQL render.
 //!
-//! SSR: gọi thẳng backend qua internal base (pattern `lib/graphql.ts`:
-//! base-only env runtime, Host header = host tenant để nginx resolve đúng
-//! tenant) — không qua origin công khai. Store/gold SSR ưu tiên
-//! `POST /api/<slug>/v2/investing/astra-render` (GraphQL nội bộ, loopback
-//! bypass ở nginx), fallback storefront GraphQL/REST khi DB chưa có anchors.
-//! Island (browser): gọi same-origin `/api/<slug>/<version>/investing/*`
-//! (version do feature quyết định; browser giữ REST public, không gọi astra
-//! vì route này yêu cầu auth).
+//! SSR: gọi thẳng backend qua GraphQL chung `POST /api/<slug>/v1/graphql`
+//! (storefront + investing merged, loopback bypass ở nginx) cho store/gold;
+//! fallback REST/storefront khi DB chưa có anchors. Island (browser): gọi same-origin `/api/<slug>/<version>/investing/*`
+//! (version do feature quyết định) — GraphQL chỉ dùng cho render Astro.
 //!
 //! Shape response giữ contract của algorithm (`{ohcl|stores|prices|query}`)
 //! để port component từ finpathvn ít thay đổi nhất.
@@ -158,7 +154,7 @@ function internalBase(): string {
   ).replace(/\/+$/, '');
 }
 
-export interface AstraGoldMarketItem {
+export interface GoldMarketItem {
   product?: number | null;
   symbol?: number | null;
   type?: string | null;
@@ -174,7 +170,7 @@ export interface AstraGoldMarketItem {
   trendData?: number[] | null;
 }
 
-export interface AstraStorePrice {
+export interface InvestingStorePrice {
   id?: number | null;
   name?: string | null;
   buy: number;
@@ -182,23 +178,24 @@ export interface AstraStorePrice {
   timestamp?: number | null;
 }
 
-export interface AstraStoreDetail {
+export interface InvestingStoreDetail {
   name?: string | null;
   locations?: StoreLocation[] | null;
-  prices?: AstraStorePrice[] | null;
+  prices?: InvestingStorePrice[] | null;
 }
 
-export interface AstraStoreStatus {
+export interface InvestingStoreStatus {
   id: number;
   name: string;
   lastUpdated?: string | null;
 }
 
 /**
- * GraphQL `astra-render` (SSR only). Route bảo vệ bằng auth + loopback bypass
- * ở nginx; trả `null` khi lỗi để caller fallback sang storefront GraphQL/REST.
+ * GraphQL SSR dùng chung `POST /api/<slug>/v1/graphql` (storefront + investing).
+ * Route bảo vệ bằng auth + loopback bypass ở nginx; trả `null` khi lỗi để
+ * caller fallback sang REST/storefront.
  */
-export async function serverAstraFetch<T = Record<string, any>>(
+export async function serverInvestingGraphql<T = Record<string, any>>(
   slug: string,
   host: string,
   query: string,
@@ -206,7 +203,7 @@ export async function serverAstraFetch<T = Record<string, any>>(
 ): Promise<T | null> {
   try {
     const base = internalBase().replace(/^https?:\/\/[^/]+/, `http://${host}`);
-    const res = await fetch(`${base}/api/${slug}/v2/investing/astra-render`, {
+    const res = await fetch(`${base}/api/${slug}/v1/graphql`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query, variables: variables ?? {} }),
@@ -232,9 +229,9 @@ export async function fetchGoldMarket(
   limit = 10,
   lookback = 7,
   degree = 10_000_000,
-): Promise<AstraGoldMarketItem[]> {
+): Promise<GoldMarketItem[]> {
   const scopeList = scopes.join(', ');
-  const data = await serverAstraFetch<{ goldMarketList?: AstraGoldMarketItem[] }>(
+  const data = await serverInvestingGraphql<{ goldMarketList?: GoldMarketItem[] }>(
     slug,
     host,
     `query GoldMarket {
@@ -247,15 +244,15 @@ export async function fetchGoldMarket(
   return data?.goldMarketList ?? [];
 }
 
-async function fetchAstraStoreDetail(
+async function fetchGraphqlStoreDetail(
   slug: string,
   host: string,
   name: string,
-): Promise<AstraStoreDetail | null> {
-  const data = await serverAstraFetch<{ storeDetail?: AstraStoreDetail | null }>(
+): Promise<InvestingStoreDetail | null> {
+  const data = await serverInvestingGraphql<{ storeDetail?: InvestingStoreDetail | null }>(
     slug,
     host,
-    `query AstraStoreDetail($name: String!) {
+    `query StoreDetail($name: String!) {
       storeDetail(name: $name) {
         name
         locations { address district province latitude longitude }
@@ -267,9 +264,9 @@ async function fetchAstraStoreDetail(
   return data?.storeDetail ?? null;
 }
 
-function storeFromAstraDetail(
+function storeFromGraphqlDetail(
   id: number | null | undefined,
-  detail: AstraStoreDetail,
+  detail: InvestingStoreDetail,
 ): Store {
   return {
     id: id ?? null,
@@ -370,7 +367,7 @@ async function legacyFetchStores(
   return rows.map(gqlStore);
 }
 
-/** SSR danh sách tiệm + locations + bảng giá: ưu tiên astra-render
+/** SSR danh sách tiệm + locations + bảng giá qua GraphQL chung
  *  (`storeList` + `storeDetail`), fallback `goldStores` storefront GraphQL.
  *  Island phía client vẫn dùng REST same-origin. */
 export async function fetchStores(
@@ -378,12 +375,12 @@ export async function fetchStores(
   host: string,
   limit = 100,
 ): Promise<Store[]> {
-  const data = await serverAstraFetch<{
+  const data = await serverInvestingGraphql<{
     storeList?: Array<{ id?: number | null; name?: string | null }>;
   }>(
     slug,
     host,
-    `query AstraStoreList($limit: Int) { storeList(limit: $limit) { id name } }`,
+    `query StoreList($limit: Int) { storeList(limit: $limit) { id name } }`,
     { limit },
   );
   const names = data?.storeList ?? [];
@@ -392,11 +389,11 @@ export async function fetchStores(
       if (!row.name) {
         return { id: row.id ?? null, name: null, locations: [], products: { data: [] } };
       }
-      const detail = await fetchAstraStoreDetail(slug, host, row.name);
+      const detail = await fetchGraphqlStoreDetail(slug, host, row.name);
       if (!detail) {
         return { id: row.id ?? null, name: row.name, locations: [], products: { data: [] } };
       }
-      return storeFromAstraDetail(row.id, detail);
+      return storeFromGraphqlDetail(row.id, detail);
     });
   }
   return legacyFetchStores(slug, host, limit);
@@ -407,8 +404,8 @@ export async function fetchStoreDetail(
   host: string,
   store: string,
 ): Promise<Store | null> {
-  const detail = await fetchAstraStoreDetail(slug, host, store);
-  if (detail) return storeFromAstraDetail(null, detail);
+  const detail = await fetchGraphqlStoreDetail(slug, host, store);
+  if (detail) return storeFromGraphqlDetail(null, detail);
 
   const res = await graphqlFetch(
     `query GoldStore($name: String!) { goldStore(name: $name) { ${GOLD_STORE_FIELDS} } }`,
@@ -418,15 +415,15 @@ export async function fetchStoreDetail(
   return res?.data?.goldStore ? gqlStore(res.data.goldStore) : null;
 }
 
-/** Trạng thái cập nhật dữ liệu từng tiệm qua astra `storeStatusList`. */
+/** Trạng thái cập nhật dữ liệu từng tiệm qua GraphQL `storeStatusList`. */
 export async function fetchStoreStatuses(
   slug: string,
   host: string,
-): Promise<AstraStoreStatus[]> {
-  const data = await serverAstraFetch<{ storeStatusList?: AstraStoreStatus[] }>(
+): Promise<InvestingStoreStatus[]> {
+  const data = await serverInvestingGraphql<{ storeStatusList?: InvestingStoreStatus[] }>(
     slug,
     host,
-    `query AstraStoreStatus { storeStatusList { id name lastUpdated } }`,
+    `query StoreStatus { storeStatusList { id name lastUpdated } }`,
   );
   return data?.storeStatusList ?? [];
 }
@@ -451,18 +448,18 @@ export async function fetchStorePrices(
   return res?.prices?.data ?? {};
 }
 
-/** Danh sách rút gọn mọi tiệm (astra `storeList`, fallback REST v2 nếu lỗi). */
+/** Danh sách rút gọn mọi tiệm (GraphQL `storeList`, fallback REST v2 nếu lỗi). */
 export async function fetchStoreNames(
   slug: string,
   host: string,
   limit = 200,
 ): Promise<{ id?: number | null; name?: string | null }[]> {
-  const data = await serverAstraFetch<{
+  const data = await serverInvestingGraphql<{
     storeList?: { id?: number | null; name?: string | null }[];
   }>(
     slug,
     host,
-    `query AstraStoreList($limit: Int) { storeList(limit: $limit) { id name } }`,
+    `query StoreList($limit: Int) { storeList(limit: $limit) { id name } }`,
     { limit },
   );
   if (data?.storeList?.length) return data.storeList;

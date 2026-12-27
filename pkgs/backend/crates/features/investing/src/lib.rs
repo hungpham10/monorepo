@@ -6,8 +6,8 @@
 //! tenant trong bundle. Chưa port: pine compile/compute, heatmap/RRG,
 //! SSE last-price, WS v3, store search (xem routes.rs).
 
-mod astra;
 mod entity;
+mod graphql;
 mod ohcl;
 mod routes;
 mod service;
@@ -18,8 +18,8 @@ use std::sync::Arc;
 use dynapi::DynApiService;
 use token::TokenStore;
 
-pub use astra::build_schema as astra_render_schema;
 pub use dynapi::ApiType;
+pub use graphql::{MutationRoot as InvestingMutation, QueryRoot as InvestingQuery};
 pub use ohcl::QueryCandleSticks;
 pub use routes::configure;
 pub use service::{Investing, Price, Product, Store, Symbol};

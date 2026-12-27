@@ -1,40 +1,27 @@
-//! GraphQL `astra-render` (port từ algorithm `api/investing/v2.rs`).
+//! GraphQL roots cho investing (port từ algorithm `api/investing/v2.rs`).
 //!
-//! Giữ nguyên contract query/mutation mà finpathvn `render.ts` và workflow
-//! `gold.py` gọi (`goldMarketList`, `storeList`, `storeDetail`,
+//! Được merge vào GraphQL chung `POST /api/<slug>/v1/graphql` (storefront
+//! schema) để Astro SSR và legacy clients dùng chung một surface. Giữ nguyên
+//! contract query/mutation (`goldMarketList`, `storeList`, `storeDetail`,
 //! `storeStatusList`, `locationList`, `upsertStoreProduct`). Tenant lấy từ
-//! route slug (`/api/<slug>/v2/investing/astra-render`) qua `Ctx`, không đọc
-//! header `X-Tenant-Id`.
+//! route slug qua context của schema, không đọc header `X-Tenant-Id`.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use async_graphql::{Context, EmptySubscription, InputObject, Object, Schema, SimpleObject};
+use async_graphql::{Context, InputObject, Object, SimpleObject};
 use chrono::Utc;
 
 use crate::InvestingService;
 use crate::service::{Filter, Location, Price, Product, Store, Symbol};
 
-type AstraSchema = Schema<QueryRoot, MutationRoot, EmptySubscription>;
-
-/// Convert JSON `variables` (body GraphQL) sang async-graphql variables.
-pub fn variables_from_json(v: &serde_json::Value) -> async_graphql::Variables {
-    let ag: async_graphql::Value = serde_json::from_value(v.clone()).unwrap_or_default();
-    async_graphql::Variables::from_value(ag)
-}
-
-/// Schema per-request: context data giữ tenant + shared service.
-pub fn build_schema(tenant_id: i64, svc: Arc<InvestingService>) -> AstraSchema {
-    base_schema().data(tenant_id).data(svc).finish()
-}
-
-fn base_schema() -> async_graphql::SchemaBuilder<QueryRoot, MutationRoot, EmptySubscription> {
-    Schema::build(QueryRoot, MutationRoot, EmptySubscription)
-}
-
 fn investing<'a>(ctx: &'a Context<'_>) -> async_graphql::Result<(&'a Arc<InvestingService>, i64)> {
-    let svc = ctx.data::<Arc<InvestingService>>()?;
-    let tenant_id = *ctx.data::<i64>()?;
+    let svc = ctx
+        .data::<Arc<InvestingService>>()
+        .map_err(|_| async_graphql::Error::new("investing service unavailable"))?;
+    let tenant_id = *ctx
+        .data::<i64>()
+        .map_err(|_| async_graphql::Error::new("tenant context unavailable"))?;
     Ok((svc, tenant_id))
 }
 
@@ -256,9 +243,10 @@ fn format_diff(diff: f32, degree: f32) -> String {
 
 // ── Query ───────────────────────────────────────────────────────────────────
 
+#[derive(Default)]
 pub struct QueryRoot;
 
-#[Object]
+#[Object(name = "InvestingQuery")]
 impl QueryRoot {
     #[graphql(name = "locationList")]
     async fn location_list(&self, ctx: &Context<'_>) -> async_graphql::Result<Vec<String>> {
@@ -536,9 +524,10 @@ fn store_gql(s: Store) -> StoreGql {
 
 // ── Mutation ────────────────────────────────────────────────────────────────
 
+#[derive(Default)]
 pub struct MutationRoot;
 
-#[Object]
+#[Object(name = "InvestingMutation")]
 impl MutationRoot {
     /// Tự động tạo product nếu chưa có, sau đó upsert giá.
     #[graphql(name = "upsertStoreProduct")]
@@ -607,10 +596,15 @@ impl MutationRoot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use async_graphql::{EmptySubscription, Schema};
+
+    fn test_schema() -> Schema<QueryRoot, MutationRoot, EmptySubscription> {
+        Schema::build(QueryRoot, MutationRoot, EmptySubscription).finish()
+    }
 
     #[test]
     fn schema_preserves_legacy_contract() {
-        let sdl = base_schema().finish().sdl();
+        let sdl = test_schema().sdl();
         for needle in [
             "goldMarketList(",
             "storeList(",
@@ -638,7 +632,7 @@ mod tests {
 
     #[tokio::test]
     async fn graphql_errors_serialize_without_data() {
-        let schema = base_schema().finish();
+        let schema = test_schema();
         let response = schema.execute("{ storeList { id name } }").await;
         assert!(!response.errors.is_empty());
         let value = serde_json::to_value(&response).expect("serialize response");

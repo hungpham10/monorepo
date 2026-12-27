@@ -12,7 +12,7 @@ import {
   formatGoldUnit,
   formatMoney,
   goldUnitPrice,
-  type AstraGoldMarketItem,
+  type GoldMarketItem,
   type ExchangeRateRow,
   type Store,
 } from './investing';
@@ -283,13 +283,13 @@ export function buildSummary(
   };
 }
 
-function astraNumber(value: unknown): number | null {
+function marketNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === '') return null;
   const n = Number(String(value).replace(',', '.'));
   return Number.isFinite(n) ? n : null;
 }
 
-function astraTrendPct(entry: AstraGoldMarketItem, series: number[]): number | null {
+function marketTrendPct(entry: GoldMarketItem, series: number[]): number | null {
   const raw = String(entry.trend ?? '').replace('%', '').replace(',', '.').trim();
   if (raw !== '') {
     const n = Number(raw);
@@ -301,15 +301,15 @@ function astraTrendPct(entry: AstraGoldMarketItem, series: number[]): number | n
 /** Lọc/dedupe/sắp xếp `goldMarketList` giống bảng giá quốc gia. Đơn vị giá
  *  phụ thuộc `degree` của query (home dùng 10^7 → triệu đồng/chỉ). */
 export function selectNationalMarket(
-  entries: AstraGoldMarketItem[],
+  entries: GoldMarketItem[],
   limit = 10,
-): AstraGoldMarketItem[] {
-  const candidates: { entry: AstraGoldMarketItem; name: string }[] = [];
+): GoldMarketItem[] {
+  const candidates: { entry: GoldMarketItem; name: string }[] = [];
   for (const entry of entries) {
     const name = String(entry.description ?? entry.type ?? '').trim();
     if (!name) continue;
-    const buy = astraNumber(entry.buy);
-    const sell = astraNumber(entry.sell);
+    const buy = marketNumber(entry.buy);
+    const sell = marketNumber(entry.sell);
     if (!(buy !== null && buy > 0) || !(sell !== null && sell > 0)) continue;
     candidates.push({ entry, name });
   }
@@ -318,7 +318,7 @@ export function selectNationalMarket(
       brandRank(a.name) - brandRank(b.name) || a.name.localeCompare(b.name, 'vi'),
   );
   const seen = new Set<string>();
-  const rows: AstraGoldMarketItem[] = [];
+  const rows: GoldMarketItem[] = [];
   for (const item of candidates) {
     if (seen.has(item.name)) continue;
     seen.add(item.name);
@@ -328,18 +328,18 @@ export function selectNationalMarket(
   return rows;
 }
 
-/** Dựng `HomeGoldRow` từ astra `goldMarketList` (đã có sẵn yesterday/trend). */
+/** Dựng `HomeGoldRow` từ GraphQL `goldMarketList` (đã có sẵn yesterday/trend). */
 export function buildGoldRowsFromMarket(
-  entries: AstraGoldMarketItem[],
+  entries: GoldMarketItem[],
   limit = 10,
 ): HomeGoldRow[] {
   const rows: HomeGoldRow[] = [];
   for (const entry of selectNationalMarket(entries, limit)) {
     const name = String(entry.description ?? entry.type ?? '').trim();
-    const buy = astraNumber(entry.buy) ?? 0;
-    const sell = astraNumber(entry.sell) ?? 0;
-    const yesterdayBuy = astraNumber(entry.yesterdayBuy);
-    const yesterdaySell = astraNumber(entry.yesterdaySell);
+    const buy = marketNumber(entry.buy) ?? 0;
+    const sell = marketNumber(entry.sell) ?? 0;
+    const yesterdayBuy = marketNumber(entry.yesterdayBuy);
+    const yesterdaySell = marketNumber(entry.yesterdaySell);
     const trendData = (entry.trendData ?? [])
       .map((v) => Number(v))
       .filter((v) => Number.isFinite(v));
@@ -354,7 +354,7 @@ export function buildGoldRowsFromMarket(
       yesterdaySell,
       diffBuyPct: pctChange(buy, yesterdayBuy),
       diffSellPct: pctChange(sell, yesterdaySell),
-      trendPct: astraTrendPct(entry, trendData),
+      trendPct: marketTrendPct(entry, trendData),
       trendData,
     });
   }
@@ -384,8 +384,8 @@ function formatSummaryFromRow(row: HomeGoldRow | undefined): HomeSummary {
   };
 }
 
-/** Thẻ tổng quan VN từ astra `goldMarketList` (ưu tiên SJC, fallback dòng đầu). */
-export function buildSummaryFromMarket(entries: AstraGoldMarketItem[]): HomeSummary {
+/** Thẻ tổng quan VN từ GraphQL `goldMarketList` (ưu tiên SJC, fallback dòng đầu). */
+export function buildSummaryFromMarket(entries: GoldMarketItem[]): HomeSummary {
   const rows = buildGoldRowsFromMarket(entries);
   const sjc =
     rows.find((row) => row.name.toLowerCase().includes('sjc')) ?? rows[0];

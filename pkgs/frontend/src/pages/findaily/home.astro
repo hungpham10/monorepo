@@ -43,10 +43,10 @@ const now = new Date();
 const todayDate = formatTableDate(now);
 const yesterdayDate = formatTableDate(new Date(now.getTime() - 24 * 3600 * 1000));
 
-// 1. Dữ liệu vàng SSR: ưu tiên astra-render GraphQL (`goldMarketList`) —
+// 1. Dữ liệu vàng SSR: ưu tiên GraphQL chung (`goldMarketList`) —
 //    đã gồm giá hôm nay/hôm qua/trend 7 ngày theo đơn vị triệu đồng/chỉ
-//    (degree=10^7). Danh sách tiệm cũng qua astra `storeList`+`storeDetail`
-//    (fallback storefront GraphQL khi DB chưa có anchor/astra lỗi).
+//    (degree=10^7). Danh sách tiệm cũng qua GraphQL `storeList`+`storeDetail`
+//    (fallback storefront GraphQL khi DB chưa có anchor/GraphQL lỗi).
 const [market, stores] = await Promise.all([
   fetchGoldMarket(site.slug, host, [1, 2], 10, 7, 10_000_000),
   fetchStores(site.slug, host),

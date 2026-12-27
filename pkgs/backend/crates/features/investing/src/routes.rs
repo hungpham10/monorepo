@@ -5,8 +5,9 @@
 //!   đọc header `X-Tenant-Id` (chuẩn mono: slug không bao giờ từ request).
 //! - Bỏ Redis response-cache (`models::cache`) — gọi thẳng model.
 //! - `heatmap`, `rrg`, SSE `last-price` và `stores/search` (Redis index)
-//!   chưa port: trả 501 `error` rõ ràng thay vì 404. `astra-render` GraphQL
-//!   đã port trong [`crate::astra`].
+//!   chưa port: trả 501 `error` rõ ràng thay vì 404. Investing GraphQL
+//!   (`goldMarketList`/`storeList`/...) được merge vào
+//!   `POST /api/<slug>/v1/graphql` (xem [`crate::graphql`]).
 //! - `MAP_INVESTING_API` env (JSON name→sys_api_map name) thay cho secret
 //!   store của algorithm; `BROKER` env cho v2 như bản gốc.
 
@@ -722,32 +723,6 @@ async fn perform_api_map(
     }
 }
 
-#[derive(Deserialize)]
-pub struct GraphQLBody {
-    pub query: String,
-    #[serde(default)]
-    pub variables: Option<serde_json::Value>,
-    #[serde(default, rename = "operationName")]
-    pub operation_name: Option<String>,
-}
-
-async fn astra_render(ctx: Ctx, body: web::Json<GraphQLBody>) -> Resp {
-    let body = body.into_inner();
-    let schema = crate::astra::build_schema(ctx.tenant_id, ctx.svc.clone());
-    let mut req = async_graphql::Request::new(body.query);
-    if let Some(variables) = &body.variables {
-        req = req.variables(crate::astra::variables_from_json(variables));
-    }
-    if let Some(operation_name) = body.operation_name {
-        req = req.operation_name(operation_name);
-    }
-    let response = schema.execute(req).await;
-    match serde_json::to_value(&response) {
-        Ok(value) => HttpResponse::Ok().json(value),
-        Err(e) => err(actix_web::http::StatusCode::INTERNAL_SERVER_ERROR, e),
-    }
-}
-
 /// Mount `/api/<slug>/v1/investing` (OHCL candles) and
 /// `/api/<slug>/v2/investing` (stores/prices/symbols, sys_api_map reads),
 /// matching the original `api/investing/{v1,v2}.rs` split.
@@ -828,7 +803,6 @@ pub fn configure(slug: &str) -> impl Fn(&mut web::ServiceConfig) + Send + Sync +
                     "/prices/by-products/{ids}",
                     web::get().to(prices_by_product_id),
                 )
-                .route("/astra-render", web::post().to(astra_render))
                 .route("/api-map/{name}", web::get().to(perform_api_map))
                 .route(
                     "/stores/search",

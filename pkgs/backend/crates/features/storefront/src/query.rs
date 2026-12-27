@@ -20,6 +20,7 @@ use crate::types::{
     ScreenGql, ScreenParams, SectionGql, SiteInfoGql, SlotGql,
 };
 
+#[derive(Default)]
 pub struct Query;
 
 fn runtime(ctx: &Context<'_>) -> Arc<TenantRuntime> {

@@ -1,7 +1,7 @@
 //! Tenant storefront read model: per-tenant catalog surface
 //! (`docs/architecture.md §4.2` data surface) + render surface
 //! (`docs/10` screen/section composition), exposed read-only over
-//! GraphQL on the single endpoint `POST /api/<slug>/graphql`.
+//! GraphQL on the single endpoint `POST /api/<slug>/v1/graphql`.
 //!
 //! The transport envelope (`GraphqlRequest`/`GraphqlOutput`) lives in
 //! `library-restapi`; this crate owns only the schema, resolvers and
@@ -16,7 +16,7 @@ pub mod schema;
 pub mod types;
 
 pub use resolve::filter_products;
-pub use schema::{build_schema, variables_from_json};
+pub use schema::{MutationRoot, QueryRoot, build_schema, variables_from_json};
 pub use types::ProductFilterInput;
 
 use std::sync::Arc;
@@ -29,10 +29,6 @@ pub fn schema_for(
     runtime: Arc<TenantRuntime>,
     introspection: bool,
     investing: Option<Arc<investing::InvestingService>>,
-) -> async_graphql::Schema<
-    query::Query,
-    async_graphql::EmptyMutation,
-    async_graphql::EmptySubscription,
-> {
+) -> async_graphql::Schema<QueryRoot, MutationRoot, async_graphql::EmptySubscription> {
     schema::build_schema(runtime, introspection, investing)
 }
