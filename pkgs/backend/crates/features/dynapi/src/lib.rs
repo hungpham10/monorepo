@@ -307,6 +307,10 @@ fn spawn_ws_stream(
     headers: Vec<(HeaderName, HeaderValue)>,
     config: StreamConfig,
 ) -> ApiStream {
+    // The workspace links rustls with both `aws-lc-rs` and `ring` features
+    // (AWS SDK + reqwest); install one explicit provider before tungstenite
+    // performs a TLS handshake or rustls panics on auto-selection.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let (tx, rx) = mpsc::channel::<std::result::Result<Bytes, std::io::Error>>(64);
     tokio::spawn(async move {
         let keepalive_secs = config.keepalive_secs.unwrap_or(15).max(1);

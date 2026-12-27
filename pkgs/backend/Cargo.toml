@@ -46,6 +46,7 @@ tokio = "1"
 bytes = "1"
 futures-util = "0.3"
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs"] }
 
 async-graphql = "7"
 utoipa = "5.4.0"

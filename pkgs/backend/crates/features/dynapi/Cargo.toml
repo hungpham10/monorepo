@@ -21,3 +21,4 @@ tokio = { workspace = true, features = ["sync", "rt", "time", "macros"] }
 bytes = { workspace = true }
 futures-util = { workspace = true }
 tokio-tungstenite = { workspace = true }
+rustls = { workspace = true }
