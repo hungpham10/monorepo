@@ -1,16 +1,19 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { buildWorldSummary, type WorldGoldSummary } from '../../../lib/findaily-home';
 
   // Port từ thiết kế Figma (frame 2:213 / 2:214): hai thẻ tổng quan Việt Nam
-  // / Thế giới. Dữ liệu ban đầu do SSR truyền vào; có thể cập nhật qua custom
-  // event `gold-price-update` do poller ở trang chủ phát sau mỗi 30 giây.
+  // / Thế giới. Dữ liệu ban đầu do SSR truyền vào; thẻ Thế giới cập nhật
+  // realtime qua SSE api-map (SimpleFX XAUUSD), đồng thời vẫn nghe custom
+  // event `gold-price-update` cho poller giá VN.
+  export let slug = 'findaily';
   export let initialData: {
     vn: { buy: string; sell: string; diffBuy: string; diffSell: string };
-    world: { price: string; diff: string; percent: string; convertedVnd: string };
+    world: WorldGoldSummary;
   };
 
   let dataVn = { ...initialData.vn };
-  let dataWorld = { ...initialData.world };
+  let dataWorld: WorldGoldSummary = { ...initialData.world };
 
   function handleLiveUpdate(event: Event) {
     const allUpdates = (event as CustomEvent).detail;
@@ -29,16 +32,49 @@
     if (worldUpdate && !worldUpdate.error) {
       dataWorld = {
         ...dataWorld,
-        price: String(worldUpdate.price ?? dataWorld.price),
-        diff: String(worldUpdate.diff ?? dataWorld.diff),
-        percent: String(worldUpdate.percent ?? dataWorld.percent),
+        ...buildWorldSummary(
+          worldUpdate.price,
+          worldUpdate.prevClose ?? initialData.world.prevClose,
+          worldUpdate.usdRate ?? initialData.world.usdRate,
+        ),
       };
     }
   }
 
+  function connectWorldQuotes(): EventSource | null {
+    if (typeof EventSource === 'undefined') return null;
+    const url =
+      `/api/${encodeURIComponent(slug)}/v2/investing/api-map/` +
+      `simplefx-xauusd-quotes?symbol=${encodeURIComponent('XAUUSD')}`;
+    const source = new EventSource(url);
+    source.onmessage = (event) => {
+      try {
+        const quote = JSON.parse(event.data) as { s?: string; b?: number; a?: number };
+        if (quote.s && quote.s !== 'XAUUSD') return;
+        const price = Number(quote.b ?? quote.a);
+        if (!Number.isFinite(price) || price <= 0) return;
+        dataWorld = {
+          ...dataWorld,
+          ...buildWorldSummary(
+            price,
+            initialData.world.prevClose,
+            initialData.world.usdRate,
+          ),
+        };
+      } catch {
+        /* ignore malformed SSE frame */
+      }
+    };
+    return source;
+  }
+
   onMount(() => {
     window.addEventListener('gold-price-update', handleLiveUpdate);
-    return () => window.removeEventListener('gold-price-update', handleLiveUpdate);
+    const source = connectWorldQuotes();
+    return () => {
+      window.removeEventListener('gold-price-update', handleLiveUpdate);
+      source?.close();
+    };
   });
 
   function getColor(val: string): string {

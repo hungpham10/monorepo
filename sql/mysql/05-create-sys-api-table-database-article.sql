@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS `sys_api_map` (
   `url` VARCHAR(1000) NOT NULL,
   `parser` JSON NOT NULL COMMENT 'Vec<Operator> (jq.rs), vd [{"Match":"Data"},"Iter"]',
   `ttl` INTEGER DEFAULT NULL,
+  `stream` JSON DEFAULT NULL COMMENT 'WebSocket→SSE config: {"send":[...]}',
   UNIQUE KEY `uk_sys_api_map_tenant_name_mode` (`tenant_id`, `name`, `mode`),
   CONSTRAINT `fk_sys_api_map_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `sys_tenant`(`id`) ON DELETE CASCADE
 );
@@ -68,6 +69,12 @@ BEGIN
   END IF;
   UPDATE `sys_api_map` SET `mode` = 0 WHERE `mode` IS NULL;
   UPDATE `sys_api_map` SET `parser` = '[]' WHERE `parser` IS NULL;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sys_api_map' AND COLUMN_NAME = 'stream'
+  ) THEN
+    ALTER TABLE `sys_api_map` ADD COLUMN `stream` JSON DEFAULT NULL;
+  END IF;
   ALTER TABLE `sys_api_map`
     MODIFY COLUMN `tenant_id` BIGINT NOT NULL,
     MODIFY COLUMN `mode` INTEGER NOT NULL DEFAULT 0,

@@ -7,6 +7,8 @@ import {
   buildSummaryFromMarket,
   buildRegionRows,
   buildExchangeRates,
+  buildWorldSummary,
+  usdSellRateFromRows,
   formatTableDate,
   formatStamp,
   type Store,
@@ -196,6 +198,38 @@ describe('buildExchangeRates', () => {
     expect(items.map((i) => i.code)).toEqual(['USD']);
     expect(items[0].cash).toBe('26.090,00');
     expect(items[0].name).toBe('Đô la Mỹ');
+  });
+});
+
+describe('world gold summary', () => {
+  it('formats USD/oz, diff vs prev close and converts to VND/oz', () => {
+    const world = buildWorldSummary(2032.5, 2000, 26440);
+    expect(world.price).toBe('2,032.50');
+    expect(world.diff).toBe('▲ 32.50');
+    expect(world.percent).toBe('1.63%');
+    expect(world.convertedVnd).toBe(
+      Math.round(2032.5 * 26440).toLocaleString('vi-VN', { maximumFractionDigits: 0 }),
+    );
+  });
+
+  it('keeps placeholders when candle price or USD rate is missing', () => {
+    expect(buildWorldSummary(undefined, 2000, 26440)).toMatchObject({
+      price: '-',
+      diff: '-',
+      percent: '0%',
+      convertedVnd: '0',
+    });
+    expect(buildWorldSummary(2032.5, 2000, null).convertedVnd).toBe('0');
+  });
+
+  it('extracts USD sell rate from VCB rows', () => {
+    expect(
+      usdSellRateFromRows([
+        { currencyCode: 'EUR', sell: '28700' },
+        { currencyCode: 'USD', sell: '26,440.50' },
+      ]),
+    ).toBe(26440.5);
+    expect(usdSellRateFromRows([{ currencyCode: 'EUR', sell: '28700' }])).toBeNull();
   });
 });
 

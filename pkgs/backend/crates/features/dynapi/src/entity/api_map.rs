@@ -14,6 +14,8 @@ pub struct Model {
     pub url: String,
     pub parser: serde_json::Value,
     pub ttl: Option<i32>,
+    /// WebSocket→SSE configuration (`{"send":[...]}`); NULL for HTTP rows.
+    pub stream: Option<serde_json::Value>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

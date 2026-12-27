@@ -256,3 +256,20 @@ END//
 DELIMITER ;
 CALL lazycat_reconcile_ohcl();
 DROP PROCEDURE lazycat_reconcile_ohcl;
+
+-- SimpleFX broker metadata (global, tenant-independent).
+INSERT IGNORE INTO `ohcl_brokers` (`name`, `alias`) VALUES ('simplefx', NULL);
+INSERT IGNORE INTO `ohcl_mapping_broker_resolution` (`broker_id`, `resolution_id`, `resolution`)
+SELECT b.`id`, r.`id`, v.`resolution`
+FROM `ohcl_brokers` b
+JOIN (
+  SELECT 1 AS `id`, '1D' AS `resolution`
+  UNION ALL SELECT 2, '1H'
+  UNION ALL SELECT 3, '4H'
+  UNION ALL SELECT 4, '1M'
+  UNION ALL SELECT 5, '5m'
+  UNION ALL SELECT 6, '1m'
+  UNION ALL SELECT 7, '1W'
+) v ON TRUE
+JOIN `ohcl_resolution` r ON r.`id` = v.`id`
+WHERE b.`name` = 'simplefx';

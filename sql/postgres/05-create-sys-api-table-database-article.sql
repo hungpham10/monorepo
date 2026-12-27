@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS sys_api_map (
   url        VARCHAR(1000) NOT NULL,
   parser     JSONB NOT NULL DEFAULT '[]'::jsonb,
   ttl        INTEGER,
+  -- WebSocket→SSE config: {"send":[{...}]} frames sent after ws://|wss:// connect.
+  stream     JSONB DEFAULT NULL,
   CONSTRAINT uk_sys_api_map_tenant_name_mode UNIQUE (tenant_id, name, mode),
   CONSTRAINT fk_sys_api_map_tenant
     FOREIGN KEY (tenant_id) REFERENCES sys_tenant(id) ON DELETE CASCADE
@@ -86,6 +88,7 @@ BEGIN
   END IF;
   UPDATE sys_api_map SET mode = 0 WHERE mode IS NULL;
   UPDATE sys_api_map SET parser = '[]'::jsonb WHERE parser IS NULL;
+  ALTER TABLE sys_api_map ADD COLUMN IF NOT EXISTS stream JSONB DEFAULT NULL;
   ALTER TABLE sys_api_map ALTER COLUMN tenant_id SET NOT NULL;
   ALTER TABLE sys_api_map ALTER COLUMN mode SET DEFAULT 0;
   ALTER TABLE sys_api_map ALTER COLUMN mode SET NOT NULL;

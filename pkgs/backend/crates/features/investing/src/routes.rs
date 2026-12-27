@@ -702,6 +702,28 @@ async fn perform_api_map(
     let mut keys: Vec<&String> = q.keys().collect();
     keys.sort();
     let args: Vec<String> = keys.iter().filter_map(|k| q.get(*k).cloned()).collect();
+    // WebSocket rows (ws://|wss://) are bridged to SSE; HTTP rows keep JSON.
+    match ctx
+        .svc
+        .registry
+        .open_stream_by_api_name(ctx.tenant_id, &name, args.clone(), HashMap::new())
+        .await
+    {
+        Ok(Some(stream)) => {
+            return HttpResponse::Ok()
+                .content_type("text/event-stream")
+                .insert_header(("Cache-Control", "no-cache"))
+                .insert_header(("X-Accel-Buffering", "no"))
+                .streaming(stream);
+        }
+        Ok(None) => {}
+        Err(e) => {
+            return err(
+                actix_web::http::StatusCode::BAD_GATEWAY,
+                format!("api `{name}` failed: {e}"),
+            );
+        }
+    }
     match ctx
         .svc
         .registry

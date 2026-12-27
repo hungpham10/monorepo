@@ -8,13 +8,21 @@ import { findailyFeatures } from '../../../sites/findaily/config';
 import SummaryCards from './SummaryCards.svelte';
 
 interface Props {
+  slug?: string;
   initialData: {
     vn: { buy: string; sell: string; diffBuy: string; diffSell: string };
-    world: { price: string; diff: string; percent: string; convertedVnd: string };
+    world: {
+      price: string;
+      diff: string;
+      percent: string;
+      convertedVnd: string;
+      prevClose?: number | null;
+      usdRate?: number | null;
+    };
   };
 }
 
-const { initialData } = Astro.props;
+const { initialData, slug = 'findaily' } = Astro.props;
 const now = new Date();
 const hh = now.getHours().toString().padStart(2, '0');
 const mm = now.getMinutes().toString().padStart(2, '0');
@@ -67,6 +75,6 @@ const stamp = `${hh}:${mm} - ${currentDate}`;
           </div>
         )}
       </div>
-    <SummaryCards initialData={initialData} client:load />
+    <SummaryCards initialData={initialData} slug={slug} client:load />
   </div>
 </section>

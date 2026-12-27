@@ -261,6 +261,14 @@ tables (`sys_streams`, `sys_sinks`, `sys_link_streams_to_sinks`) were **not** po
   (jq subset: `Match`/`Access`/`Iter`/`Select`, `crates/libraries/jq/src/lib.rs`)
   applied to the HTTP JSON response by `perform_api_*`. `mode`: 0 Unknown, 1 Create,
   2 Delete, 3 Update, 4 Read.
+- `sys_api_map.stream` (nullable JSONB, `StreamConfig`) bridges WebSocket rows to
+  SSE: a URL starting with `ws://`/`wss://` opens a WebSocket instead of an HTTP
+  request, `stream.send` frames are sent after connect (`{}` string placeholders
+  are substituted per frame from sorted query args), and every item produced by
+  `parser` on an incoming text/binary frame is emitted as `data: <json>\n\n` SSE.
+  Optional `keepalive_secs` (default 15) emits `: keepalive\n\n`; optional
+  `reconnect_secs` (default 3) controls reconnect after close/error. HTTP rows leave
+  `stream` NULL and keep the existing JSON `{"query": ...}` response.
 - `sys_table_map(tenant_id, name)` unique; `schema` is `{"columns":[{"name","kind"}]}`
   with `kind` in `i32|i64|string|real`. `backend`: 0 Unknown, 1 Rdbms, 2 Duckdb
   (only Rdbms is implemented).
@@ -389,14 +397,23 @@ sitemap `/gia-vang`, ...). Logic: crate `features/investing`
 (actix, mount `/api/<slug>/v1|v2/investing/...` khi có `DATABASE_URL`+`MASTER_KEY`):
 v1 candles/brokers/resolutions/products/symbols, v2 stores/prices.
 `GET /api/<slug>/v2/investing/api-map/{name}` performs a `sys_api_map` row
-(tỷ giá: `get-exchange-rate-from-vcb`); URL/parser/ttl nằm trong DB.
+(tỷ giá: `get-exchange-rate-from-vcb`); URL/parser/ttl nằm trong DB. Rows with a
+`ws://`/`wss://` URL (e.g. `simplefx-xauusd-quotes` → SimpleFX
+`wss://web-quotes-core.simplefx.com/websocket/quotes`) are streamed as
+`text/event-stream` via the WS→SSE bridge, with `Cache-Control: no-cache` and
+`X-Accel-Buffering: no`. `08-create-ohcl-tables.sql` also seeds the global
+`simplefx` broker + resolution mappings (`1D`/`1H`/`4H`/`1M`/`5m`/`1m`/`1W`),
+and `investing/src/ohcl.rs` converts canonical resolutions to SimpleFX `cPeriod`
+seconds. Findaily home SSR uses `XAUUSD` daily candles plus VCB USD sell rate
+for the world card; the browser keeps it live through the SSE bridge.
 Investing GraphQL legacy-compatible (`goldMarketList`/`storeList`/`storeDetail`/
 `storeStatusList`/`locationList`, mutation `upsertStoreProduct`) được merge vào
 GraphQL chung `POST /api/<slug>/v1/graphql` cùng storefront query — yêu cầu auth
 ở nginx, loopback SSR được bypass. Frontend findaily dùng GraphQL chung cho SSR
 trang chủ/tiệm vàng (fallback storefront query/REST nếu DB chưa có anchor);
 island browser tiếp tục gọi REST public cho polling giá.
-Chưa port: pine compile/compute, heatmap/rrg, SSE, WS v3, store search.
+Chưa port: pine compile/compute, heatmap/rrg, SSE last-price nội bộ, WS v3, store search
+(WS→SSE qua `sys_api_map.stream` đã có).
 
 ### 3.16 `sys_catalog_batch`
 

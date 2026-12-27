@@ -45,12 +45,16 @@ export interface HomeSummary {
     diffBuy: string; // '▲ +0.32%' / '▼ -0.18%' / '—'
     diffSell: string;
   };
-  world: {
-    price: string; // USD/ounce
-    diff: string; // '▲ +12.34'
-    percent: string; // '+1.23%'
-    convertedVnd: string; // '0' hoặc tỷ giá
-  };
+  world: WorldGoldSummary;
+}
+
+export interface WorldGoldSummary {
+  price: string; // USD/ounce
+  diff: string; // '▲ +12.34'
+  percent: string; // '+1.23%'
+  convertedVnd: string; // VND/ounce (giá * tỷ giá USD/VND), '0' khi thiếu tỷ giá
+  prevClose?: number | null; // giá đóng cửa hôm trước (USD/ounce) để tính diff/percent
+  usdRate?: number | null; // tỷ giá USD/VND dùng quy đổi
 }
 
 export interface HomeRegionRow {
@@ -390,6 +394,65 @@ export function buildSummaryFromMarket(entries: GoldMarketItem[]): HomeSummary {
   const sjc =
     rows.find((row) => row.name.toLowerCase().includes('sjc')) ?? rows[0];
   return formatSummaryFromRow(sjc);
+}
+
+function parsePositiveNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(String(value).replace(/,/g, ''));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** Tỷ giá bán USD/VND từ bảng tỷ giá Vietcombank (null nếu chưa có). */
+export function usdSellRateFromRows(rows: ExchangeRateRow[]): number | null {
+  const usd = rows.find(
+    (row) => String(row.currencyCode ?? '').trim().toUpperCase() === 'USD',
+  );
+  return parsePositiveNumber(usd?.sell);
+}
+
+/** Thẻ Vàng thế giới: định dạng giá USD/ounce, diff/percent so với đóng cửa
+ *  hôm trước và quy đổi VND/ounce = giá USD/ounce × tỷ giá bán USD/VND. */
+export function buildWorldSummary(
+  priceUsdOz: unknown,
+  prevClose?: unknown,
+  usdRate?: unknown,
+): WorldGoldSummary {
+  const price = parsePositiveNumber(priceUsdOz);
+  const prev = parsePositiveNumber(prevClose);
+  const rate = parsePositiveNumber(usdRate);
+  if (price === null) {
+    return {
+      price: '-',
+      diff: '-',
+      percent: '0%',
+      convertedVnd: '0',
+      prevClose: prev,
+      usdRate: rate,
+    };
+  }
+  const priceText = price.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  let diff = '-';
+  let percent = '0%';
+  if (prev !== null) {
+    const d = price - prev;
+    diff = `${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(2)}`;
+    percent = `${((d / prev) * 100).toFixed(2)}%`;
+  }
+  const convertedVnd =
+    rate !== null
+      ? Math.round(price * rate).toLocaleString('vi-VN', { maximumFractionDigits: 0 })
+      : '0';
+  return {
+    price: priceText,
+    diff,
+    percent,
+    convertedVnd,
+    prevClose: prev,
+    usdRate: rate,
+  };
 }
 
 /** Nhóm hàng theo tỉnh thành từ locations của tiệm. */

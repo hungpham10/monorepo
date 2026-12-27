@@ -11,6 +11,7 @@ import {
   fetchGoldMarket,
   fetchPriceHistory,
   fetchCandles,
+  fetchExchangeRates,
 } from '../../lib/investing';
 import {
   selectNationalProducts,
@@ -19,6 +20,8 @@ import {
   buildGoldRowsFromMarket,
   buildSummaryFromMarket,
   buildRegionRows,
+  buildWorldSummary,
+  usdSellRateFromRows,
   formatTableDate,
   formatStamp,
   type HomeGoldRow,
@@ -47,9 +50,10 @@ const yesterdayDate = formatTableDate(new Date(now.getTime() - 24 * 3600 * 1000)
 //    đã gồm giá hôm nay/hôm qua/trend 7 ngày theo đơn vị triệu đồng/chỉ
 //    (degree=10^7). Danh sách tiệm cũng qua GraphQL `storeList`+`storeDetail`
 //    (fallback storefront GraphQL khi DB chưa có anchor/GraphQL lỗi).
-const [market, stores] = await Promise.all([
+const [market, stores, exchangeRates] = await Promise.all([
   fetchGoldMarket(site.slug, host, [1, 2], 10, 7, 10_000_000),
   fetchStores(site.slug, host),
+  fetchExchangeRates(site.slug, host).catch(() => []),
 ]);
 
 let goldRows: HomeGoldRow[] = market.length > 0
@@ -81,34 +85,16 @@ const productIds = goldRows
   .filter((id) => Number.isFinite(id) && id > 0);
 const regions = buildRegionRows(stores);
 
-// 4. Giá vàng thế giới (nến XAUUSD 1 ngày) — hoàn thiện thẻ Thế giới.
+// 4. Giá vàng thế giới (nến XAUUSD 1 ngày + tỷ giá USD/VND) — thẻ Thế giới.
+//    Browser island sẽ tiếp tục cập nhật realtime qua SSE api-map.
 const to = Math.floor(Date.now() / 1000);
 const candles = await fetchCandles(site.slug, host, 'simplefx', 'XAUUSD', '1D', 0, to);
 const last = candles[candles.length - 1];
 const prev = candles[candles.length - 2];
-let worldPrice = '-';
-let worldDiff = '-';
-let worldPercent = '0%';
-if (last && Number.isFinite(last.c)) {
-  const price = Number(last.c);
-  worldPrice = price.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  if (prev && Number.isFinite(prev.c) && prev.c !== 0) {
-    const d = price - Number(prev.c);
-    worldDiff = `${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(2)}`;
-    worldPercent = `${((d / Number(prev.c)) * 100).toFixed(2)}%`;
-  }
-}
+const usdRate = usdSellRateFromRows(exchangeRates);
 const finalSummary: HomeSummary = {
   ...summary,
-  world: {
-    price: worldPrice,
-    diff: worldDiff,
-    percent: worldPercent,
-    convertedVnd: summary.world.convertedVnd,
-  },
+  world: buildWorldSummary(last?.c, prev?.c, usdRate),
 };
 ---
 
@@ -118,7 +104,7 @@ const finalSummary: HomeSummary = {
   description="Bảng giá vàng SJC, DOJI, Phú Quý hôm nay, giá vàng thế giới và giá vàng theo từng vùng miền. Cập nhật liên tục 24h."
   canonicalUrl="/"
 >
-  <HomeHero initialData={finalSummary} />
+  <HomeHero initialData={finalSummary} slug={site.slug} />
 
   {findailyFeatures.goldPriceTable && (
     <GoldPriceTable

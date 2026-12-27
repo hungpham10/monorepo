@@ -132,6 +132,30 @@ const RAW_PROFILES: &[(&str, &str, [&str; 6])] = &[
     ),
 ];
 
+/// SimpleFX candles endpoint takes `cPeriod` in seconds (not `1H`/`1D`).
+fn simplefx_period(resolution: &str) -> Result<String, Error> {
+    let period = match resolution {
+        "1m" => "60",
+        "5m" => "300",
+        "15m" => "900",
+        "30m" => "1800",
+        "1H" | "1h" => "3600",
+        "4H" | "4h" => "14400",
+        "1D" | "1d" => "86400",
+        "1W" | "1w" => "604800",
+        // Uppercase `1M` is one month in the investing dictionary.
+        "1M" => "2592000",
+        other if !other.is_empty() && other.chars().all(|c| c.is_ascii_digit()) => other,
+        other => {
+            return Err(Error::new(
+                ErrorKind::InvalidData,
+                format!("Unsupported SimpleFX resolution '{other}'"),
+            ));
+        }
+    };
+    Ok(period.to_string())
+}
+
 pub struct QueryCandleSticks {
     client: reqwest::Client,
     profiles: HashMap<String, Profile>,
@@ -217,12 +241,17 @@ impl QueryCandleSticks {
                 .unwrap_or_else(|| profile_name.to_string())
         });
 
+        let broker_resolution = if profile_name == "simplefx" {
+            simplefx_period(resolution)?
+        } else {
+            resolution.to_string()
+        };
         let url = profile
             .url_template
             .replace("{provider}", &provider)
             .replace("{kind}", &provider)
             .replace("{stock}", stock)
-            .replace("{res}", resolution)
+            .replace("{res}", &broker_resolution)
             .replace("{from}", &from.to_string())
             .replace("{to}", &to.to_string())
             .replace("{limit}", &limit.to_string());
@@ -256,5 +285,23 @@ impl QueryCandleSticks {
         candles.sort_by_key(|c| c.t);
         candles.dedup_by_key(|c| c.t);
         Ok(candles)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn simplefx_resolution_maps_to_seconds() {
+        assert_eq!(simplefx_period("1D").unwrap(), "86400");
+        assert_eq!(simplefx_period("1H").unwrap(), "3600");
+        assert_eq!(simplefx_period("4H").unwrap(), "14400");
+        assert_eq!(simplefx_period("1M").unwrap(), "2592000");
+        assert_eq!(simplefx_period("5m").unwrap(), "300");
+        assert_eq!(simplefx_period("1m").unwrap(), "60");
+        assert_eq!(simplefx_period("1W").unwrap(), "604800");
+        assert_eq!(simplefx_period("3600").unwrap(), "3600");
+        assert!(simplefx_period("2H").is_err());
     }
 }

@@ -4,6 +4,11 @@
 //! The row owns the URL template (`{}`/`:0` placeholders), HTTP mode, jq
 //! parser, and TTL; [`DynApiService`] performs it and applies the parser.
 //!
+//! WebSocket rows (`ws://`/`wss://`) are bridged to SSE by
+//! [`DynApiService::open_stream_by_api_name`]: the optional `stream` JSON
+//! config lists frames sent after connect (with `{}` args substituted), and
+//! every parsed incoming frame becomes an SSE `data:` event.
+//!
 //! The original used `integration::Api` (reqwest + per-host middleware);
 //! this port uses a plain shared `reqwest::Client`.
 
@@ -11,12 +16,22 @@ mod entity;
 
 use std::collections::HashMap;
 use std::fmt::{Display, Formatter};
+use std::pin::Pin;
+use std::task::{Context, Poll};
+use std::time::Duration;
 
+use bytes::Bytes;
+use futures_util::stream::{self, Stream};
+use futures_util::{SinkExt, StreamExt};
 use jq::{JsonQuery, Operator};
 use sea_orm::{ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, QuerySelect, Set};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
-use tokio::sync::RwLock;
+use tokio::sync::{RwLock, mpsc};
+use tokio_tungstenite::connect_async;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::header::{HeaderName, HeaderValue};
+use tokio_tungstenite::tungstenite::protocol::Message;
 
 use crate::entity::{ApiMap, api_map};
 
@@ -102,6 +117,21 @@ impl<'de> Deserialize<'de> for ApiType {
     }
 }
 
+/// WebSocket→SSE config stored in `sys_api_map.stream`.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct StreamConfig {
+    /// JSON frames sent in order once the WebSocket connects. String values
+    /// may contain `{}` placeholders filled from the query args.
+    #[serde(default)]
+    pub send: Vec<JsonValue>,
+    /// SSE comment keepalive period (seconds). Defaults to 15.
+    #[serde(default)]
+    pub keepalive_secs: Option<u64>,
+    /// Delay before reconnecting after close/error (seconds). Defaults to 3.
+    #[serde(default)]
+    pub reconnect_secs: Option<u64>,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct Api {
     pub id: Option<i64>,
@@ -110,6 +140,8 @@ pub struct Api {
     pub url: Option<String>,
     pub parser: Option<Vec<Operator>>,
     pub ttl: Option<i32>,
+    #[serde(default)]
+    pub stream: Option<StreamConfig>,
 }
 
 // ─── URL helpers (thuần, có test) ───────────────────────────────────────────
@@ -158,7 +190,217 @@ fn parse_operators(value: &JsonValue) -> DynApiResult<Vec<Operator>> {
         .map_err(|e| invalid(format!("parser không phải Vec<Operator> hợp lệ: {e}")))
 }
 
+/// True for absolute WebSocket URLs handled by the SSE bridge.
+pub fn is_websocket_url(url: &str) -> bool {
+    let url = url.trim();
+    url.starts_with("ws://") || url.starts_with("wss://")
+}
+
+/// Replace `{}` placeholders in every string value of a JSON frame, in order.
+/// Each frame is substituted independently, so e.g. both a list request and a
+/// subscribe request can use `["{}"]` with the same query arg.
+fn substitute_json_args(value: &JsonValue, args: &[String]) -> JsonValue {
+    match value {
+        JsonValue::String(s) => {
+            let mut out = s.clone();
+            for arg in args {
+                out = out.replacen("{}", arg, 1);
+            }
+            JsonValue::String(out)
+        }
+        JsonValue::Array(items) => JsonValue::Array(
+            items
+                .iter()
+                .map(|item| substitute_json_args(item, args))
+                .collect(),
+        ),
+        JsonValue::Object(map) => JsonValue::Object(
+            map.iter()
+                .map(|(k, v)| (k.clone(), substitute_json_args(v, args)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+fn render_stream_frames(
+    config: Option<&StreamConfig>,
+    args: &[String],
+) -> DynApiResult<Vec<String>> {
+    let Some(config) = config else {
+        return Ok(Vec::new());
+    };
+    config
+        .send
+        .iter()
+        .map(|frame| {
+            serde_json::to_string(&substitute_json_args(frame, args))
+                .map_err(|e| invalid(format!("stream frame is not JSON-serializable: {e}")))
+        })
+        .collect()
+}
+
+fn sse_data_chunk(value: &JsonValue) -> Option<Bytes> {
+    serde_json::to_string(value)
+        .ok()
+        .map(|json| Bytes::from(format!("data: {json}\n\n")))
+}
+
+/// Apply the row parser to one upstream WebSocket frame and format every
+/// parsed value as an SSE `data:` event. Non-JSON frames are ignored.
+fn parse_stream_chunks(parser: &JsonQuery, frame: &str) -> Vec<Bytes> {
+    let Ok(json) = serde_json::from_str::<JsonValue>(frame) else {
+        return Vec::new();
+    };
+    parser
+        .execute(&json)
+        .iter()
+        .filter_map(sse_data_chunk)
+        .collect()
+}
+
+fn prepare_ws_headers(
+    headers: &HashMap<String, String>,
+) -> DynApiResult<Vec<(HeaderName, HeaderValue)>> {
+    headers
+        .iter()
+        .map(|(k, v)| {
+            let name = HeaderName::from_bytes(k.as_bytes())
+                .map_err(|e| invalid(format!("invalid WebSocket header name `{k}`: {e}")))?;
+            let value = HeaderValue::from_str(v)
+                .map_err(|e| invalid(format!("invalid WebSocket header `{k}`: {e}")))?;
+            Ok((name, value))
+        })
+        .collect()
+}
+
+/// SSE-formatted chunk stream produced by [`DynApiService::open_stream_by_api_name`].
+pub struct ApiStream {
+    inner: Pin<Box<dyn Stream<Item = std::result::Result<Bytes, std::io::Error>> + Send>>,
+}
+
+impl Stream for ApiStream {
+    type Item = std::result::Result<Bytes, std::io::Error>;
+
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.get_mut().inner.as_mut().poll_next(cx)
+    }
+}
+
+async fn forward_parsed_frame(
+    tx: &mpsc::Sender<std::result::Result<Bytes, std::io::Error>>,
+    parser: &JsonQuery,
+    frame: &str,
+) -> bool {
+    for chunk in parse_stream_chunks(parser, frame) {
+        if tx.send(Ok(chunk)).await.is_err() {
+            return false;
+        }
+    }
+    true
+}
+
+fn spawn_ws_stream(
+    url: String,
+    frames: Vec<String>,
+    parser: JsonQuery,
+    headers: Vec<(HeaderName, HeaderValue)>,
+    config: StreamConfig,
+) -> ApiStream {
+    let (tx, rx) = mpsc::channel::<std::result::Result<Bytes, std::io::Error>>(64);
+    tokio::spawn(async move {
+        let keepalive_secs = config.keepalive_secs.unwrap_or(15).max(1);
+        let reconnect_secs = config.reconnect_secs.unwrap_or(3).max(1);
+        loop {
+            if tx.is_closed() {
+                return;
+            }
+            let mut request = match url.as_str().into_client_request() {
+                Ok(request) => request,
+                Err(_) => return,
+            };
+            for (name, value) in &headers {
+                request.headers_mut().insert(name.clone(), value.clone());
+            }
+            let connected =
+                tokio::time::timeout(Duration::from_secs(10), connect_async(request)).await;
+            let Ok(Ok((ws, _))) = connected else {
+                tokio::time::sleep(Duration::from_secs(reconnect_secs)).await;
+                continue;
+            };
+            let (mut write, mut read) = ws.split();
+            let mut sent = true;
+            for frame in &frames {
+                if write.send(Message::text(frame.clone())).await.is_err() {
+                    sent = false;
+                    break;
+                }
+            }
+            if !sent {
+                tokio::time::sleep(Duration::from_secs(reconnect_secs)).await;
+                continue;
+            }
+            let mut keepalive = tokio::time::interval(Duration::from_secs(keepalive_secs));
+            keepalive.tick().await;
+            let mut should_reconnect = false;
+            loop {
+                tokio::select! {
+                    _ = tx.closed() => return,
+                    _ = keepalive.tick() => {
+                        if tx
+                            .send(Ok(Bytes::from_static(b": keepalive\n\n")))
+                            .await
+                            .is_err()
+                        {
+                            return;
+                        }
+                    }
+                    msg = read.next() => match msg {
+                        Some(Ok(Message::Text(text))) => {
+                            if !forward_parsed_frame(&tx, &parser, text.as_str()).await {
+                                return;
+                            }
+                        }
+                        Some(Ok(Message::Binary(data))) => {
+                            let text = String::from_utf8_lossy(&data);
+                            if !forward_parsed_frame(&tx, &parser, &text).await {
+                                return;
+                            }
+                        }
+                        Some(Ok(Message::Ping(payload))) => {
+                            if write.send(Message::Pong(payload)).await.is_err() {
+                                should_reconnect = true;
+                            }
+                        }
+                        Some(Ok(Message::Close(_))) | None | Some(Err(_)) => {
+                            should_reconnect = true;
+                        }
+                        _ => {}
+                    },
+                }
+                if should_reconnect {
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(reconnect_secs)).await;
+        }
+    });
+
+    ApiStream {
+        inner: Box::pin(stream::unfold(rx, |mut rx| async move {
+            rx.recv().await.map(|item| (item, rx))
+        })),
+    }
+}
+
 fn api_from_model(m: api_map::Model) -> DynApiResult<Api> {
+    let stream = match m.stream {
+        Some(value) if !value.is_null() => Some(
+            serde_json::from_value(value)
+                .map_err(|e| invalid(format!("stream không phải StreamConfig hợp lệ: {e}")))?,
+        ),
+        _ => None,
+    };
     Ok(Api {
         id: Some(m.id),
         name: Some(m.name),
@@ -166,6 +408,7 @@ fn api_from_model(m: api_map::Model) -> DynApiResult<Api> {
         url: Some(m.url),
         parser: Some(parse_operators(&m.parser)?),
         ttl: m.ttl,
+        stream,
     })
 }
 
@@ -301,6 +544,14 @@ impl DynApiService {
                     ))
                 })?),
                 ttl: Set(schema.ttl),
+                stream: Set(match &schema.stream {
+                    Some(stream) => Some(serde_json::to_value(stream).map_err(|e| {
+                        invalid(format!(
+                            "`stream` is not JSON-serializable in schema {i}: {e}"
+                        ))
+                    })?),
+                    None => None,
+                }),
                 ..Default::default()
             });
         }
@@ -346,6 +597,46 @@ impl DynApiService {
         let api = self.get_api_schema_by_name(tenant_id, name, mode).await?;
         self.perform_api_by_api_info(&api, vec![], args, headers, body)
             .await
+    }
+
+    /// Open a WebSocket→SSE stream for a `sys_api_map` row. Returns `Ok(None)`
+    /// when the row URL is HTTP(S) so callers can keep the JSON path untouched.
+    pub async fn open_stream_by_api_name(
+        &self,
+        tenant_id: i64,
+        name: &str,
+        args: Vec<String>,
+        headers: HashMap<String, String>,
+    ) -> DynApiResult<Option<ApiStream>> {
+        let api = self
+            .get_api_schema_by_name(tenant_id, name, ApiType::Read)
+            .await?;
+        let url = substitute_url(
+            api.url
+                .as_deref()
+                .ok_or_else(|| invalid("Api is broken, missing `url`"))?,
+            &[],
+            &args,
+        );
+        if !is_websocket_url(&url) {
+            return Ok(None);
+        }
+        let parser = JsonQuery::new(
+            api.parser
+                .as_ref()
+                .ok_or_else(|| invalid("Api is broken, missing `parser`"))?
+                .clone(),
+        );
+        let config = api.stream.unwrap_or_default();
+        let frames = render_stream_frames(Some(&config), &args)?;
+        let request_headers = prepare_ws_headers(&headers)?;
+        Ok(Some(spawn_ws_stream(
+            url,
+            frames,
+            parser,
+            request_headers,
+            config,
+        )))
     }
 
     async fn perform_api_by_api_info(
@@ -447,5 +738,118 @@ mod tests {
             JsonQuery::new(ops).execute(&data),
             vec![serde_json::json!({"currencyCode": "USD", "sell": "1"})]
         );
+    }
+
+    #[test]
+    fn websocket_url_detection() {
+        assert!(is_websocket_url("ws://example.test/quotes"));
+        assert!(is_websocket_url("wss://example.test/quotes"));
+        assert!(!is_websocket_url("https://example.test/quotes"));
+    }
+
+    #[test]
+    fn stream_frames_substitute_args_per_frame() {
+        let config: StreamConfig = serde_json::from_value(serde_json::json!({
+            "send": [
+                {"p": "/lastprices/list", "i": 1, "d": ["{}"]},
+                {"p": "/subscribe/addList", "i": 2, "d": ["{}"]}
+            ]
+        }))
+        .unwrap();
+        let frames = render_stream_frames(Some(&config), &["XAUUSD".into()]).unwrap();
+        let parsed: Vec<JsonValue> = frames
+            .iter()
+            .map(|frame| serde_json::from_str(frame).unwrap())
+            .collect();
+        assert_eq!(
+            parsed,
+            vec![
+                serde_json::json!({"p": "/lastprices/list", "i": 1, "d": ["XAUUSD"]}),
+                serde_json::json!({"p": "/subscribe/addList", "i": 2, "d": ["XAUUSD"]}),
+            ]
+        );
+    }
+
+    #[test]
+    fn stream_parser_emits_sse_per_item_and_ignores_acks() {
+        let ops = parse_operators(&serde_json::json!([{"Match": "d"}, "Iter"])).unwrap();
+        let parser = JsonQuery::new(ops);
+        let chunks = parse_stream_chunks(
+            &parser,
+            r#"{"p":"/lastprices/list","i":1,"d":[{"s":"XAUUSD","b":1.5}]}"#,
+        );
+        assert_eq!(chunks.len(), 1);
+        let text = std::str::from_utf8(&chunks[0]).unwrap();
+        assert!(text.starts_with("data: "));
+        assert!(text.ends_with("\n\n"));
+        let payload: JsonValue = serde_json::from_str(&text[6..text.len() - 2]).unwrap();
+        assert_eq!(payload, serde_json::json!({"s": "XAUUSD", "b": 1.5}));
+        assert!(parse_stream_chunks(&parser, r#"{"p":"/subscribe/addList","i":2}"#).is_empty());
+        assert!(parse_stream_chunks(&parser, "not-json").is_empty());
+    }
+
+    #[test]
+    fn stream_config_roundtrips_via_api_model() {
+        let cfg: StreamConfig =
+            serde_json::from_value(serde_json::json!({"send": [{"p": "/x"}]})).unwrap();
+        assert_eq!(cfg.send.len(), 1);
+        assert_eq!(cfg.keepalive_secs, None);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn ws_stream_sends_frames_and_bridges_parsed_updates_to_sse() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(socket).await.unwrap();
+            for _ in 0..2 {
+                let message = ws.next().await.unwrap().unwrap();
+                let text = message.into_text().unwrap();
+                let value: JsonValue = serde_json::from_str(text.as_str()).unwrap();
+                assert_eq!(value["d"][0], "XAUUSD");
+            }
+            ws.send(Message::text(
+                r#"{"p":"/lastprices/list","i":1,"d":[{"s":"XAUUSD","b":3632.72,"a":3633.03}]}"#,
+            ))
+            .await
+            .unwrap();
+            ws.send(Message::text(r#"{"p":"/subscribe/addList","i":2}"#))
+                .await
+                .unwrap();
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        });
+
+        let config = StreamConfig {
+            send: vec![
+                serde_json::json!({"p": "/lastprices/list", "i": 1, "d": ["{}"]}),
+                serde_json::json!({"p": "/subscribe/addList", "i": 2, "d": ["{}"]}),
+            ],
+            keepalive_secs: Some(1),
+            reconnect_secs: Some(1),
+        };
+        let frames = render_stream_frames(Some(&config), &["XAUUSD".into()]).unwrap();
+        let parser = JsonQuery::new(vec![Operator::Match("d".into()), Operator::Iter]);
+        let mut stream = spawn_ws_stream(
+            format!("ws://{addr}/quotes"),
+            frames,
+            parser,
+            Vec::new(),
+            config,
+        );
+
+        let chunk = tokio::time::timeout(Duration::from_secs(2), stream.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let text = std::str::from_utf8(&chunk).unwrap();
+        assert!(text.starts_with("data: "));
+        assert!(text.ends_with("\n\n"));
+        let payload: JsonValue = serde_json::from_str(&text[6..text.len() - 2]).unwrap();
+        assert_eq!(payload["s"], "XAUUSD");
+        assert_eq!(payload["b"], 3632.72);
+
+        server.abort();
     }
 }

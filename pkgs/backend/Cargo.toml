@@ -43,6 +43,9 @@ clap = { version = "4", features = ["derive"] }
 log = "0.4"
 url = "2"
 tokio = "1"
+bytes = "1"
+futures-util = "0.3"
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 
 async-graphql = "7"
 utoipa = "5.4.0"

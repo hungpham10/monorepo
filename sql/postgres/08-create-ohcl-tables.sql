@@ -509,6 +509,23 @@ CREATE INDEX IF NOT EXISTS idx_mapping_loc_null_id_store
 CREATE UNIQUE INDEX IF NOT EXISTS ohcl_mapping_product_in_store_to_symbol_unique
   ON ohcl_mapping_product_in_store_to_symbol (store, symbol, product_name);
 
+-- SimpleFX broker metadata (global, tenant-independent): candles REST accepts
+-- cPeriod in seconds, converted in investing::ohcl; DB stores canonical labels.
+INSERT INTO ohcl_brokers (name, alias)
+VALUES ('simplefx', NULL)
+ON CONFLICT (name) DO NOTHING;
+
+INSERT INTO ohcl_mapping_broker_resolution (broker_id, resolution_id, resolution)
+SELECT b.id, r.id, v.resolution
+FROM ohcl_brokers b
+JOIN (VALUES
+  (1, '1D'), (2, '1H'), (3, '4H'), (4, '1M'),
+  (5, '5m'), (6, '1m'), (7, '1W')
+) AS v(id, resolution) ON TRUE
+JOIN ohcl_resolution r ON r.id = v.id
+WHERE b.name = 'simplefx'
+ON CONFLICT (broker_id, resolution_id) DO NOTHING;
+
 -- =========================================================================
 -- ĐÍNH KÈM TRIGGER THAY ĐỔI DỮ LIỆU & PHÂN VÙNG TỰ ĐỘNG
 -- =========================================================================
