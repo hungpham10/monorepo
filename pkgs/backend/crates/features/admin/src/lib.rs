@@ -19,6 +19,7 @@ use auth::{
 };
 use crypto::MasterKey;
 use sea_orm::DatabaseConnection;
+use secret::Secret;
 use tenant::{TenantError, TenantStore};
 use token::{TokenError, TokenServices, TokenStore};
 
@@ -68,7 +69,7 @@ impl AdminServices {
     ///
     /// Fails closed: no `MASTER_KEY` or no admin OIDC config means no admin
     /// services, rather than a partially working surface.
-    pub async fn connect(config: &AdminConfig) -> Result<Self> {
+    pub async fn connect_with_secret(config: &AdminConfig, secret: Arc<Secret>) -> Result<Self> {
         let db = tenant::connect(&config.database_url).await?;
         let store = Arc::new(TenantStore::new(db.clone()));
 
@@ -85,7 +86,7 @@ impl AdminServices {
         ));
         let content = Arc::new(ContentService::new(db.clone()));
         let tokens = TokenServices::new(token_store);
-        let object_store = storage::S3Store::from_env()
+        let object_store = storage::S3Store::from_env_with_secret(&secret)
             .await
             .map(|store| Arc::new(store) as Arc<dyn storage::ObjectStore>);
 
@@ -106,6 +107,14 @@ impl AdminServices {
             jwks_cache_ttl_secs: config.jwks_cache_ttl_secs,
             clock_skew_secs: config.clock_skew_secs,
         })
+    }
+
+    /// Connect using environment variables only (no Infisical lookup).
+    ///
+    /// Kept for tests/local tools; the server passes a real `Secret` so S3
+    /// settings can be loaded lazily from Infisical.
+    pub async fn connect(config: &AdminConfig) -> Result<Self> {
+        Self::connect_with_secret(config, Arc::new(Secret::stateless())).await
     }
 
     /// Build the OIDC JWT verifier + RBAC mapper used by the admin listener.

@@ -1,8 +1,8 @@
 //! Investing feature: OHCL candles (v1) + gold stores/prices (v2),
 //! port từ algorithm (`services/src/api/investing`, `models/.../investing`).
 //!
-//! Wiring: `cmds::serve` build [`InvestingService`] khi `DATABASE_URL` +
-//! `MASTER_KEY` có mặt, mount [`routes::configure`] theo slug của từng
+//! Wiring: `cmds::serve` build [`InvestingService`] khi `DB_DSN` +
+//! `MASTER_KEY` có mặt (DATABASE_URL là fallback cũ), mount [`routes::configure`] theo slug của từng
 //! tenant trong bundle. Chưa port: pine compile/compute, heatmap/RRG,
 //! SSE last-price, WS v3, store search (xem routes.rs).
 

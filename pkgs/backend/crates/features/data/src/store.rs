@@ -10,7 +10,8 @@
 //!   (`$n::jsonb`) / read back with `::text`, so no `with-json` sea-orm
 //!   feature is needed.
 //! - [`MemoryCatalogStore`]: same semantics in RAM, for tests and for
-//!   running without `DATABASE_URL` (ingest routes then stay unmounted).
+//!   running without `DB_DSN` (legacy `DATABASE_URL` fallback; ingest routes
+//!   then stay unmounted).
 //!
 //! Publish is serialized per tenant (`pg_advisory_xact_lock(tenant_id)`)
 //! and flips `active` in one transaction: readers never see a torn state,
@@ -687,7 +688,7 @@ impl PgCatalogStore {
 }
 
 // ---------------------------------------------------------------------------
-// In-memory (tests / no-DATABASE_URL dev)
+// In-memory (tests / no-DB_DSN dev)
 // ---------------------------------------------------------------------------
 
 struct MemBatch {

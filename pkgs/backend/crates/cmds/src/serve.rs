@@ -9,8 +9,10 @@
 //! - `SHEET_SOURCE` (`google` default | `csv` | `db`), `SHEET_ID_<SLUG_UPPER>`,
 //!   `GOOGLE_SA_JSON_PATH`, `REFRESH_INTERVAL` (default `15m`),
 //!   `SHEETS_DIR` (CSV mode)
-//! - `DATABASE_URL` (optional; unset or unreachable → snapshot.json-only
-//!   mode, ingest routes unmounted), `INGEST_SECRET_<SLUG_UPPER>`
+//! - `DB_DSN` (canonical; optional for the public listener — unset or
+//!   unreachable → snapshot.json-only mode, ingest routes unmounted).
+//!   `DATABASE_URL` is a legacy fallback only.
+//! - `INGEST_SECRET_<SLUG_UPPER>`
 //! - `GRAPHQL_INTROSPECTION` (`true` → introspection on; default off)
 //! - `PUBLIC_SOCK` (default `/var/run/backend.sock`; `--sock` overrides)
 //! - `PUBLIC_TCP` (default `127.0.0.1:8080`; `--public-tcp` overrides)
@@ -84,6 +86,16 @@ pub async fn run(
         }
     };
 
+    // S3 settings may live in Infisical. Build the secret source once and
+    // pass it to the storage/admin loaders; they still prefer env values.
+    let secret_source: Arc<secret::Secret> = match secret::Secret::new().await {
+        Ok(secret) => Arc::new(secret),
+        Err(e) => {
+            eprintln!("backend: Infisical secret init failed ({e}); using env-only secrets");
+            Arc::new(secret::Secret::stateless())
+        }
+    };
+
     // First start: generate the tenant bundle from Postgres before loading it
     // and before binding the listener, so Astro/nginx never start on a stale or
     // missing host → tenant map. An existing valid bundle is reused as-is.
@@ -108,11 +120,11 @@ pub async fn run(
 
     let state = AppState::stateless();
 
-    // DB-truth catalog store (optional): `DATABASE_URL` unset or Postgres
+    // DB-truth catalog store (optional): `DB_DSN` unset or Postgres
     // unreachable degrades to snapshot.json-only operation and leaves the
     // ingest surface unmounted — the public listener must still boot.
-    let store: Option<Arc<dyn data::CatalogStore>> = match std::env::var("DATABASE_URL") {
-        Ok(url) if !url.is_empty() => match data::PgCatalogStore::connect(&url).await {
+    let store: Option<Arc<dyn data::CatalogStore>> = match data::bundle_generate::database_dsn() {
+        Some(url) => match data::PgCatalogStore::connect(&url).await {
             Ok(s) => {
                 eprintln!("backend: catalog store connected (Postgres)");
                 Some(Arc::new(s))
@@ -122,53 +134,58 @@ pub async fn run(
                 None
             }
         },
-        _ => {
-            eprintln!("backend: DATABASE_URL unset; catalog store disabled (snapshot.json only)");
+        None => {
+            eprintln!("backend: DB_DSN unset; catalog store disabled (snapshot.json only)");
             None
         }
     };
 
     let mut configures: Vec<Configure> = Vec::new();
 
-    // Investing (OHCL/gold) — cần DB + MASTER_KEY (seal DSN/token). Thiếu
+    // Investing (OHCL/gold) — cần DB_DSN + MASTER_KEY (seal DSN/token). Thiếu
     // một trong hai thì không mount route nào (không crash listener).
     let mut api_map_ctx: Option<(sea_orm::DatabaseConnection, Arc<dynapi::DynApiService>)> = None;
-    let investing_svc: Option<Arc<investing::InvestingService>> =
-        match (std::env::var("DATABASE_URL"), crypto::MasterKey::from_env()) {
-            (Ok(url), Ok(master_key)) => match sea_orm::Database::connect(&url).await {
-                Ok(db) => {
-                    let token_store = Arc::new(token::TokenStore::new(db.clone(), master_key, 300));
-                    let registry = Arc::new(dynapi::DynApiService::new(db.clone()));
-                    api_map_ctx = Some((db.clone(), registry.clone()));
-                    match investing::InvestingService::new(db, registry, token_store) {
-                        Ok(svc) => {
-                            eprintln!("investing: /api/<slug>/v1|v2/investing enabled");
-                            Some(Arc::new(svc))
-                        }
-                        Err(e) => {
-                            eprintln!("investing: init failed ({e}); routes disabled");
-                            None
-                        }
+    let investing_svc: Option<Arc<investing::InvestingService>> = match (
+        data::bundle_generate::database_dsn(),
+        crypto::MasterKey::from_env(),
+    ) {
+        (Some(url), Ok(master_key)) => match sea_orm::Database::connect(&url).await {
+            Ok(db) => {
+                let token_store = Arc::new(token::TokenStore::new(db.clone(), master_key, 300));
+                let registry = Arc::new(dynapi::DynApiService::new(db.clone()));
+                api_map_ctx = Some((db.clone(), registry.clone()));
+                match investing::InvestingService::new(db, registry, token_store) {
+                    Ok(svc) => {
+                        eprintln!("investing: /api/<slug>/v1|v2/investing enabled");
+                        Some(Arc::new(svc))
+                    }
+                    Err(e) => {
+                        eprintln!("investing: init failed ({e}); routes disabled");
+                        None
                     }
                 }
-                Err(e) => {
-                    eprintln!("investing: DB connect failed ({e}); routes disabled");
-                    None
-                }
-            },
-            _ => None,
-        };
+            }
+            Err(e) => {
+                eprintln!("investing: DB connect failed ({e}); routes disabled");
+                None
+            }
+        },
+        _ => None,
+    };
 
-    // S3 object store for `/img/<src>`. When S3_BUCKET is unset the route
-    // stays mounted and serves the default image so product images never 404.
+    // S3 object store for `/img/<src>`. When S3_BUCKET is unavailable in
+    // env/Infisical the route stays mounted and serves the default image so
+    // product images never 404.
     let image_store: Option<Arc<dyn storage::ObjectStore>> =
-        match storage::S3Store::from_env().await {
+        match storage::S3Store::from_env_with_secret(&secret_source).await {
             Some(store) => {
-                eprintln!("backend: image store ready (bucket via S3_BUCKET)");
+                eprintln!("backend: image store ready (bucket via S3_BUCKET or Infisical)");
                 Some(Arc::new(store))
             }
             None => {
-                eprintln!("backend: S3_BUCKET unset; /img/ serves the default image");
+                eprintln!(
+                    "backend: S3_BUCKET unavailable in env/Infisical; /img/ serves the default image"
+                );
                 None
             }
         };
@@ -305,7 +322,7 @@ pub async fn run(
     // socket (`/var/run/lazycat-admin.sock`, `ADMIN_SOCK` override). The
     // exporter loop is the single writer for `BUNDLE_FILE` after boot.
     let admin_sock = env_or("ADMIN_SOCK", "/var/run/lazycat-admin.sock");
-    let admin_runtime = build_admin_runtime(&cfg.bundle_file).await;
+    let admin_runtime = build_admin_runtime(&cfg.bundle_file, secret_source.clone()).await;
     let admin_listener = Listener::new(
         vec![Binding::Uds(PathBuf::from(admin_sock))],
         vec![std::sync::Arc::new(admin::configure_routes(admin_runtime))],
@@ -330,7 +347,10 @@ async fn degraded_api() -> actix_web::HttpResponse {
         .json(serde_json::json!({ "error": "bundle unavailable" }))
 }
 
-async fn build_admin_runtime(bundle_file: &str) -> admin::AdminRuntime {
+async fn build_admin_runtime(
+    bundle_file: &str,
+    secret: Arc<secret::Secret>,
+) -> admin::AdminRuntime {
     let config = match admin::AdminConfig::from_env() {
         Ok(config) => config,
         Err(e) => {
@@ -338,7 +358,7 @@ async fn build_admin_runtime(bundle_file: &str) -> admin::AdminRuntime {
             return admin::AdminRuntime::default();
         }
     };
-    let services = match admin::AdminServices::connect(&config).await {
+    let services = match admin::AdminServices::connect_with_secret(&config, secret.clone()).await {
         Ok(services) => Arc::new(services),
         Err(e) => {
             eprintln!("backend: admin connect failed ({e}); admin API fails closed (503)");

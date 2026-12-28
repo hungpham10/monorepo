@@ -228,6 +228,7 @@ dependencies = [
  "dyntables",
  "reqwest",
  "sea-orm",
+ "secret",
  "serde",
  "serde_json",
  "storage",
@@ -1389,6 +1390,7 @@ dependencies = [
  "regex",
  "sea-orm",
  "search",
+ "secret",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -4970,6 +4972,7 @@ dependencies = [
  "async-trait",
  "aws-config",
  "aws-sdk-s3",
+ "secret",
  "thiserror 1.0.69",
 ]
 

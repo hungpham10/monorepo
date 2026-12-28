@@ -166,8 +166,8 @@ function prepare() {
   fi
 
   # Không có DB khả dụng: KHÔNG exit. `prepare_bundle` (sau đây) là nơi
-  # quyết định — có DATABASE_URL thì generate + fail fast theo lựa chọn của
-  # operator, không có DATABASE_URL thì chạy fixture/đ degraded boot.
+  # quyết định — có DB_DSN thì generate + fail fast theo lựa chọn của
+  # operator, không có DB_DSN thì chạy fixture/đ degraded boot.
   # Trước đây hàm này exit 1 khiến backend không bao giờ kịp generate bundle.
   echo "[prepare] No database (MySQL or PostgreSQL) is available or configured; skipping schema/seed." >&2
 }

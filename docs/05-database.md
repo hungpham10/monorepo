@@ -402,7 +402,7 @@ CREATE TABLE sys_ui_meta (
 SQL: `sql/*/08-create-ohcl-tables.sql`; seed findaily: `sql/postgres/52-seed-findaily.sql`
 (tenant `findaily.vn` id=4, brokers/products/resolutions, `sys_api_map` tenant 4,
 sitemap `/gia-vang`, ...). Logic: crate `features/investing`
-(actix, mount `/api/<slug>/v1|v2/investing/...` khi có `DATABASE_URL`+`MASTER_KEY`):
+(actix, mount `/api/<slug>/v1|v2/investing/...` khi có `DB_DSN`+`MASTER_KEY`):
 v1 candles/brokers/resolutions/products/symbols, v2 stores/prices.
 The generic admin-owned executor `GET /api/admin/v1/api-map/{id}` (tenant from
 `Host`) executes any `sys_api_map` row by id (HTTP → `{"query": ...}`, WS → SSE);

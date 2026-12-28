@@ -25,4 +25,5 @@ chrono = { version = "0.4", features = ["serde"] }
 reqwest = { workspace = true }
 tokio = { workspace = true, features = ["sync", "rt", "time"] }
 storage = { path = "../../libraries/storage" }
+secret = { path = "../../libraries/secret" }
 url = { workspace = true }

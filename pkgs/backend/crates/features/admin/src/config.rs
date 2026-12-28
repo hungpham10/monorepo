@@ -1,4 +1,5 @@
 use crate::Result;
+use data::bundle_generate::database_dsn;
 use std::env;
 
 /// Admin runtime configuration, read from the environment.
@@ -13,13 +14,11 @@ pub struct AdminConfig {
 
 impl AdminConfig {
     pub fn from_env() -> Result<Self> {
-        let database_url = env::var("DATABASE_URL")
-            .or_else(|_| env::var("DB_DSN"))
-            .map_err(|_| {
-                crate::AdminError::Tenant(tenant::TenantError::InvalidArgument(
-                    "DATABASE_URL or DB_DSN must be set".into(),
-                ))
-            })?;
+        let database_url = database_dsn().ok_or_else(|| {
+            crate::AdminError::Tenant(tenant::TenantError::InvalidArgument(
+                "DB_DSN must be set".into(),
+            ))
+        })?;
 
         let master_key = env::var("MASTER_KEY").map_err(|_| {
             crate::AdminError::Tenant(tenant::TenantError::InvalidArgument(

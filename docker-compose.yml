@@ -8,7 +8,7 @@
 #                         `pull_policy: never` (xem comment bên dưới).
 #
 # Mọi thứ backend cần để boot không có Postgres nằm ở bundle.json + /var/lib/lazycat.
-# Postgres chỉ thêm khi backend fail vì thiếu DATABASE_URL (backend boot bundle-first).
+# Postgres chỉ thêm khi backend fail vì thiếu DB_DSN (backend boot bundle-first).
 #
 # http:80      -> nginx (public, proxy Astro SSR + backend qua unix socket)
 # /healthz, /metrics, /nginx_status cùng trên :80 (không port riêng)
@@ -34,8 +34,8 @@ services:
       # Production: đặt từ secret manager, không hardcode.
       MASTER_KEY: "0123456789abcdef0123456789abcdef"
       # PostgreSQL nội bộ của compose (service db). Trong container phải là tên service,
-      # không phải localhost.
-      DATABASE_URL: postgres://postgres:postgres@db:5432/lazycat
+      # không phải localhost. Backend ưu tiên DB_DSN; DATABASE_URL chỉ fallback cũ.
+      DB_DSN: postgres://postgres:postgres@db:5432/lazycat
       # Giá trị dev; không dùng cho production (secret thật ở docs/06 §6)
       INTERNAL_EDGE_TOKEN: "dev-internal-edge-token"
       # Object storage (RustFS nội bộ, theo ../opsense-rs) cho `/img/` + admin upload ảnh.

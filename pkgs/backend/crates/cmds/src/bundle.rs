@@ -7,12 +7,10 @@
 
 use std::path::PathBuf;
 
-use data::bundle_generate::{build_bundle, write_bundle};
+use data::bundle_generate::{build_bundle, database_dsn, write_bundle};
 
 pub async fn run(out: Option<&PathBuf>) -> Result<(), String> {
-    let database_url = std::env::var("DATABASE_URL")
-        .or_else(|_| std::env::var("DB_DSN"))
-        .map_err(|_| "DATABASE_URL (or DB_DSN) must be set".to_string())?;
+    let database_url = database_dsn().ok_or("DB_DSN must be set")?;
 
     let path = out
         .cloned()

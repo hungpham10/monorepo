@@ -1,0 +1,5 @@
+creation_rules:
+  - path_regex: ((^|/)env/.*\.enc$)|(^|/)secrets/.*\.enc\.yaml$
+    age: age1rvflnad6y7qhh8cptsprg4kaag7dal229lgpl33gehtxxyqx2dls94vgsv
+  - path_regex: '\.enc$'
+    age: age1rvflnad6y7qhh8cptsprg4kaag7dal229lgpl33gehtxxyqx2dls94vgsv

@@ -32,7 +32,7 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum GenerateError {
-    #[error("DATABASE_URL is not set")]
+    #[error("DB_DSN is not set")]
     MissingDatabaseUrl,
     #[error("MASTER_KEY is required to export encrypted OIDC secrets")]
     MissingMasterKey,
@@ -223,10 +223,17 @@ fn env_nonempty(key: &str) -> Option<String> {
     std::env::var(key).ok().filter(|v| !v.trim().is_empty())
 }
 
+/// Canonical database DSN for runtime paths.
+///
+/// Production sets only `DB_DSN`; `DATABASE_URL` is accepted solely as a
+/// legacy fallback (and for tests that still set it). When both are present,
+/// `DB_DSN` wins.
+pub fn database_dsn() -> Option<String> {
+    env_nonempty("DB_DSN").or_else(|| env_nonempty("DATABASE_URL"))
+}
+
 fn database_url_from_env() -> Result<String> {
-    env_nonempty("DATABASE_URL")
-        .or_else(|| env_nonempty("DB_DSN"))
-        .ok_or(GenerateError::MissingDatabaseUrl)
+    database_dsn().ok_or(GenerateError::MissingDatabaseUrl)
 }
 
 fn file_name(path: &Path) -> String {

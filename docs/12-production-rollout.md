@@ -48,14 +48,16 @@ For example:
 
 ```bash
 read -rsp 'Aiven password: ' AIVEN_PASSWORD; echo
-export DATABASE_URL="postgresql://avnadmin:${AIVEN_PASSWORD}@pg-19733231-hung0913208-b04c.f.aivencloud.com:10540/defaultdb?sslmode=require"
+export DB_DSN="postgresql://avnadmin:${AIVEN_PASSWORD}@pg-19733231-hung0913208-b04c.f.aivencloud.com:10540/defaultdb?sslmode=require"
 ```
 
-If your password contains URL-special characters, URI-encode it or use a
-`PG*`/`.pgpass` setup instead. Check connectivity and version:
+`DB_DSN` is the same canonical variable the backend reads (`DATABASE_URL` is a
+legacy fallback only). If your password contains URL-special characters,
+URI-encode it or use a `PG*`/`.pgpass` setup instead. Check connectivity and
+version:
 
 ```bash
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'SELECT version();'
+psql "$DB_DSN" -v ON_ERROR_STOP=1 -c 'SELECT version();'
 ```
 
 Do not run this from a machine without a verified backup path.
@@ -67,7 +69,7 @@ mkdir -p ~/backups
 STAMP=$(date +%Y%m%d-%H%M%S)
 DUMP="$HOME/backups/lazycat-prod-$STAMP.dump"
 
-pg_dump "$DATABASE_URL" --format=custom --file="$DUMP"
+pg_dump "$DB_DSN" --format=custom --file="$DUMP"
 ls -lh "$DUMP"
 
 # Verify the archive is readable and contains the key tables.
@@ -89,7 +91,7 @@ not assume `static_cache_ttl_secs` or `sys_api_map.stream` exist, because older
 production schemas may not have them.
 
 ```bash
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL' | tee ~/backups/prod-before.txt
+psql "$DB_DSN" -v ON_ERROR_STOP=1 <<'SQL' | tee ~/backups/prod-before.txt
 SELECT id, host, active
 FROM sys_tenant
 ORDER BY id;
@@ -174,7 +176,7 @@ Run when the preflight shows the column is absent (or when you want the full
 idempotent schema reconciliation):
 
 ```bash
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+psql "$DB_DSN" -v ON_ERROR_STOP=1 \
   -f sql/postgres/03-create-tables-of-sys.sql
 ```
 
@@ -191,7 +193,7 @@ Required if the preflight shows no `stream` column (or if you want the full
 idempotent upgrade):
 
 ```bash
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+psql "$DB_DSN" -v ON_ERROR_STOP=1 \
   -f sql/postgres/05-create-sys-api-table-database-article.sql
 ```
 
@@ -204,7 +206,7 @@ read the error; do not continue to the next step until resolved.
 Required if preflight shows no `simplefx` broker or missing resolutions:
 
 ```bash
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+psql "$DB_DSN" -v ON_ERROR_STOP=1 \
   -f sql/postgres/08-create-ohcl-tables.sql
 ```
 
@@ -219,7 +221,7 @@ under maintenance.
 Always run this last:
 
 ```bash
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+psql "$DB_DSN" -v ON_ERROR_STOP=1 \
   -f sql/postgres/prod/52-seed-findaily-api-map.sql
 ```
 
@@ -234,7 +236,7 @@ The seed:
 Run it twice to confirm idempotency:
 
 ```bash
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+psql "$DB_DSN" -v ON_ERROR_STOP=1 \
   -f sql/postgres/prod/52-seed-findaily-api-map.sql
 ```
 
@@ -245,7 +247,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
 ## 5. Verify
 
 ```bash
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+psql "$DB_DSN" -v ON_ERROR_STOP=1 <<'SQL'
 SELECT column_name
 FROM information_schema.columns
 WHERE table_name = 'sys_tenant'
@@ -354,7 +356,7 @@ set on the backend.
 - Record the applied commit/image digest, SQL NOTICE/ERROR output, and smoke-test
   results in the release ticket.
 - Keep the backup until sign-off/stability.
-- `unset DATABASE_URL` and clear any sensitive shell history if needed.
+- `unset DB_DSN` and clear any sensitive shell history if needed.
 - Rotate the Aiven password if it was exposed in chat/logs.
 - If production should not use the default HTML cache TTL of 60s, apply the
   documented per-tenant TTL separately; that is independent of this rollout.

@@ -15,6 +15,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use data::bundle_generate::database_dsn;
+
 use actix_web::{HttpResponse, web};
 use auth::{Oidc, OidcColumn};
 use crypto::{MasterKey, open};
@@ -51,14 +53,7 @@ pub struct AdminResponse {
 }
 
 fn database_url() -> Option<String> {
-    std::env::var("DATABASE_URL")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .or_else(|| {
-            std::env::var("DB_DSN")
-                .ok()
-                .filter(|value| !value.trim().is_empty())
-        })
+    database_dsn()
 }
 
 fn internal_error(message: &str) -> HttpResponse {
@@ -73,7 +68,7 @@ fn not_found(message: &str) -> HttpResponse {
 pub async fn tenant_id(path: web::Path<String>) -> HttpResponse {
     let host = path.into_inner();
     let Some(database_url) = database_url() else {
-        return internal_error("DATABASE_URL is not set");
+        return internal_error("DB_DSN is not set");
     };
     let db = match connect(&database_url).await {
         Ok(db) => db,
@@ -106,7 +101,7 @@ pub async fn tenant_auth_config(
     let host = path.into_inner().host;
     let name = query.name.clone();
     let Some(database_url) = database_url() else {
-        return internal_error("DATABASE_URL is not set");
+        return internal_error("DB_DSN is not set");
     };
     let master_key = match MasterKey::from_env() {
         Ok(key) => key,

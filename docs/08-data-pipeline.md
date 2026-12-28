@@ -37,7 +37,7 @@ Relates to: `docs/06-tenant-bundle.md §8` (warm start), `docs/architecture.md �
 | `SHEET_ID_<SLUG_UPPER>` | when `SHEET_SOURCE=google` | — | e.g. `SHEET_ID_PETVERSE`; `-` in slug → `_` |
 | `SHEETS_DIR` | when `SHEET_SOURCE=csv` | `$DATA_DIR/sheets/<slug>` | Holds `products.csv`, … |
 | `GOOGLE_SA_JSON_PATH` | when `SHEET_SOURCE=google` | — | Service-account JSON, `spreadsheets.readonly` scope |
-| `DATABASE_URL` | when `SHEET_SOURCE=db` | — | Postgres DSN for the catalog store; unset/unreachable → snapshot.json-only degraded mode, ingest routes unmounted |
+| `DB_DSN` | when `SHEET_SOURCE=db` | — | Postgres DSN for the catalog store; production sets this one variable. `DATABASE_URL` is a legacy fallback only; unset/unreachable → snapshot.json-only degraded mode, ingest routes unmounted |
 | `INGEST_SECRET_<SLUG_UPPER>` / `_NEXT` | when ingest enabled | `REFRESH_SECRET_<SLUG_UPPER>` | HMAC secret for the ingest API; falls back to the refresh secret when unset; `_NEXT` for rotation |
 | `REFRESH_INTERVAL` | | `15m` | `Ns`/`Nm`/`Nh`, minimum 60 s (google/csv modes only) |
 | `REFRESH_SECRET_<SLUG_UPPER>` / `_NEXT` | when webhook enabled | — | HMAC secret; `_NEXT` for rotation |
@@ -46,7 +46,7 @@ Relates to: `docs/06-tenant-bundle.md §8` (warm start), `docs/architecture.md �
 
 **Fail fast:** unusable `DATA_DIR` → non-zero exit (operator error, do not self-heal).
 **Degraded (never crash-loop):** missing/invalid bundle, missing `SHEET_ID_*`, missing SA JSON,
-missing/unreachable `DATABASE_URL` (snapshot.json-only mode). The image must boot before the
+missing/unreachable `DB_DSN` (snapshot.json-only mode). The image must boot before the
 integrator finishes wiring secrets.
 
 ### Startup sequence
@@ -54,7 +54,7 @@ integrator finishes wiring secrets.
 ```text
 main()
  ├─ DataConfig::from_env()                       # fail fast: DATA_DIR
- ├─ catalog store = DATABASE_URL ? PgCatalogStore::connect : None   # degraded on failure
+ ├─ catalog store = DB_DSN ? PgCatalogStore::connect : None   # degraded on failure
  ├─ data::load_bundle(BUNDLE_FILE)
  │    ├─ Ok(bundle)  → runtimes = runtimes_from_bundle(bundle)
  │    └─ Err(e)      → log, runtimes = []        # degraded, listener still starts
@@ -291,7 +291,7 @@ blocks on the DB: with no store configured the ingest surface is simply not moun
 tenant runs snapshot.json-only. `avg_doc_len`/`index_format`/`search_text` stay `0`/empty
 until the search index lands (M1.5b, `docs/09`); `price_value` is likewise deferred.
 
-Smoke: `scripts/smoke-ingest.sh` (requires `DATABASE_URL` with §7.2 DDL applied).
+Smoke: `scripts/smoke-ingest.sh` (requires `DB_DSN` with §7.2 DDL applied).
 
 ## 4. Snapshot, persistence, warm start, refresh
 

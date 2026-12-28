@@ -11,6 +11,7 @@ use std::time::Duration;
 use aws_config::timeout::TimeoutConfig;
 use aws_sdk_s3::Client as S3Client;
 use aws_sdk_s3::primitives::ByteStream;
+use secret::Secret;
 
 /// A single streamed object.
 pub struct Object {
@@ -48,13 +49,29 @@ pub struct S3Store {
     bucket: String,
 }
 
-fn first_env(keys: &[&str]) -> Option<String> {
-    keys.iter().find_map(|key| {
-        std::env::var(key)
-            .ok()
-            .map(|v| v.trim().to_string())
-            .filter(|v| !v.is_empty())
-    })
+/// Resolve an S3 setting: env first (non-empty), then Infisical path `/`.
+///
+/// `Secret::force` also caches the value into process env, so later code
+/// sees the same value. Returns `None` when neither source has it.
+async fn secret_value(secret: &Secret, keys: &[&str]) -> Option<String> {
+    // Env wins for any alias; only then try Infisical for the same aliases.
+    for key in keys {
+        if let Ok(value) = std::env::var(key) {
+            let value = value.trim().to_string();
+            if !value.is_empty() {
+                return Some(value);
+            }
+        }
+    }
+    for key in keys {
+        if let Ok(value) = secret.force(key, "/").await {
+            let value = value.trim().to_string();
+            if !value.is_empty() {
+                return Some(value);
+            }
+        }
+    }
+    None
 }
 
 fn truthy(value: &str) -> bool {
@@ -69,7 +86,7 @@ impl S3Store {
         Self { client, bucket }
     }
 
-    /// Build a store from the environment.
+    /// Build a store from environment + optional Infisical lazy lookup.
     ///
     /// Supported variables:
     /// - bucket: `S3_BUCKET` (aliases `CDN_BUCKET`, `AWS_S3_BUCKET`)
@@ -83,13 +100,20 @@ impl S3Store {
     ///   credential provider chain (`AWS_ACCESS_KEY_ID`, IAM role, …).
     /// - path style: `S3_FORCE_PATH_STYLE` (`1`/`true`/`yes`/`on`).
     ///
-    /// Returns `None` when no bucket is configured; callers then keep the
-    /// image route mounted and serve the default image instead of 404.
-    pub async fn from_env() -> Option<S3Store> {
-        let bucket = first_env(&["S3_BUCKET", "CDN_BUCKET", "AWS_S3_BUCKET"])?;
-        let region = first_env(&["S3_REGION", "AWS_REGION", "AWS_DEFAULT_REGION"])
+    /// Env wins for every key. Missing keys are fetched from Infisical path
+    /// `/` via `Secret::force` and cached into env. Returns `None` when no
+    /// bucket is configured; callers then keep the image route mounted and
+    /// serve the default image instead of 404.
+    pub async fn from_env_with_secret(secret: &Secret) -> Option<S3Store> {
+        let bucket = secret_value(secret, &["S3_BUCKET", "CDN_BUCKET", "AWS_S3_BUCKET"]).await?;
+        let region = secret_value(secret, &["S3_REGION", "AWS_REGION", "AWS_DEFAULT_REGION"])
+            .await
             .unwrap_or_else(|| "us-east-1".to_string());
-        let endpoint = first_env(&["S3_ENDPOINT", "AWS_ENDPOINT_URL_S3", "AWS_ENDPOINT_URL"]);
+        let endpoint = secret_value(
+            secret,
+            &["S3_ENDPOINT", "AWS_ENDPOINT_URL_S3", "AWS_ENDPOINT_URL"],
+        )
+        .await;
 
         let timeouts = TimeoutConfig::builder()
             .operation_timeout(Duration::from_secs(30))
@@ -104,10 +128,15 @@ impl S3Store {
             loader = loader.endpoint_url(endpoint);
         }
 
-        let access_key = first_env(&["S3_ACCESS_KEY_ID", "S3_ACCESS_KEY"]);
-        let secret_key = first_env(&["S3_SECRET_KEY", "S3_SECRET_ACCESS_KEY", "S3_SECRET"]);
+        let access_key = secret_value(secret, &["S3_ACCESS_KEY_ID", "S3_ACCESS_KEY"]).await;
+        let secret_key = secret_value(
+            secret,
+            &["S3_SECRET_KEY", "S3_SECRET_ACCESS_KEY", "S3_SECRET"],
+        )
+        .await;
         if let (Some(access_key), Some(secret_key)) = (access_key, secret_key) {
-            let session_token = first_env(&["S3_SESSION_TOKEN", "AWS_SESSION_TOKEN"]);
+            let session_token =
+                secret_value(secret, &["S3_SESSION_TOKEN", "AWS_SESSION_TOKEN"]).await;
             loader = loader.credentials_provider(aws_sdk_s3::config::Credentials::new(
                 access_key,
                 secret_key,
@@ -119,7 +148,8 @@ impl S3Store {
 
         let shared = loader.load().await;
         let mut config = aws_sdk_s3::config::Builder::from(&shared);
-        let force_path_style = first_env(&["S3_FORCE_PATH_STYLE"])
+        let force_path_style = secret_value(secret, &["S3_FORCE_PATH_STYLE"])
+            .await
             .map(|v| truthy(&v))
             .unwrap_or_else(|| endpoint.is_some());
         if force_path_style {
@@ -127,6 +157,16 @@ impl S3Store {
         }
         let client = S3Client::from_conf(config.build());
         Some(S3Store::new(client, bucket))
+    }
+
+    /// Build a store from environment only (no Infisical lookup).
+    ///
+    /// Retained for tests/local tools and callers that intentionally want
+    /// env-only behavior. Use [`S3Store::from_env_with_secret`] in the
+    /// server/admin so S3 settings can come from Infisical lazily.
+    pub async fn from_env() -> Option<S3Store> {
+        let stateless = Secret::stateless();
+        Self::from_env_with_secret(&stateless).await
     }
 }
 

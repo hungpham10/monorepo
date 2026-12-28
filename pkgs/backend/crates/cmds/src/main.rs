@@ -50,9 +50,9 @@ enum Commands {
     ///
     /// On-demand helper: `backend server` already generates the bundle on
     /// first start before binding its socket, so Astro/nginx never serve a
-    /// host → tenant map that is missing or stale. Requires `DATABASE_URL`
-    /// (or `DB_DSN`) and a reachable Postgres; exits non-zero and writes
-    /// nothing when the database is unreachable.
+    /// host → tenant map that is missing or stale. Requires `DB_DSN`
+    /// (or legacy `DATABASE_URL`) and a reachable Postgres; exits non-zero
+    /// and writes nothing when the database is unreachable.
     Bundle {
         /// Write the bundle from Postgres (`generate`).
         #[command(subcommand)]

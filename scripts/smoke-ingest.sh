@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Smoke test ingest (DB-truth, docs/08 §3.8): boot backend với
-# SHEET_SOURCE=db + DATABASE_URL (Postgres phải đã apply
+# SHEET_SOURCE=db + DB_DSN (Postgres phải đã apply
 # sql/postgres/06-create-search-storage.sql), đẩy catalog qua chunked
 # ingest API bằng HMAC, kiểm tra publish + health + /v1/products.
 # Exit != 0 nếu bước nào sai.
 #
 # Chạy:
-#   DATABASE_URL=postgres://postgres:test@127.0.0.1:55439/lazycat \
+#   DB_DSN=postgres://postgres:test@127.0.0.1:55439/lazycat \
 #     bash scripts/smoke-ingest.sh
+# DATABASE_URL được chấp nhận như fallback cũ.
 # Tuỳ chọn: PORT=18082 SOCK=/tmp/lc-ingest.sock bash scripts/smoke-ingest.sh
 set -u
 
@@ -28,7 +29,8 @@ trap cleanup EXIT
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
 [ -x "$BIN" ] || fail "binary not found: $BIN (cargo build -p cmds)"
-[ -n "${DATABASE_URL:-}" ] || fail "DATABASE_URL is required (Postgres with sql/postgres/06 applied)"
+DB_DSN="${DB_DSN:-${DATABASE_URL:-}}"
+[ -n "$DB_DSN" ] || fail "DB_DSN is required (Postgres with sql/postgres/06 applied)"
 
 # HMAC-SHA256 hex over the exact request body (openssl/libressl dgst).
 sign() { # body -> "sha256=<hex>"
@@ -56,7 +58,7 @@ check() { # name, expected_status, actual_status
 }
 
 mkdir -p "$TMP/data"
-DATABASE_URL="$DATABASE_URL" \
+DB_DSN="$DB_DSN" \
 BUNDLE_FILE="$ROOT/pkgs/backend/crates/models/bundle/tests/fixtures/bundle.json" \
 DATA_DIR="$TMP/data" SHEET_SOURCE=db INGEST_SECRET_PETVERSE="$SECRET" \
 PUBLIC_SOCK="$SOCK" PUBLIC_TCP="127.0.0.1:$PORT" \
