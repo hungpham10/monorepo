@@ -377,6 +377,14 @@ Recommended rollout:
 - Added `02-remove-old-uat-tenant.sql`: deletes the old UAT `lighttrading.pp.ua`
   tenant row, keeps findaily at id 1, and leaves every `tenant_id=1` row/token
   untouched (token AAD stays valid). Idempotent/no-op.
+- Added `sql/postgres/prod/52-seed-findaily-api-map.sql`: production-only idempotent
+  seed for the findaily.vn SimpleFX WS→SSE `sys_api_map` row (`stream` config) and
+  sequence upkeep. It inserts the row only when missing, fills `url`/`parser` when
+  empty, fills `stream` when null, and refuses to run without an active
+  `findaily.vn` tenant. `scripts/release.sh` runs it for `APP_ENV=prod` after the
+  top-level schema files; it was verified by running twice on a scratch clone
+  (one row per `(tenant_id, name, mode)`). `docs/12-production-rollout.md` records
+  the backup/preflight/rollback checklist for v1.0.39.
 - Added `sys_tenant.static_cache_ttl_secs` reconciliation in
   `sql/postgres/03-create-tables-of-sys.sql` and `sql/mysql/03-create-tables-of-sys.sql`
   (`NOT NULL DEFAULT 60`, NULL backfill to `60`); dev seeds in `50` / `dev/50`
@@ -408,6 +416,7 @@ Recommended rollout:
 | Exact snapshot + `02-remove-old-uat-tenant.sql` | `02` removes `lighttrading.pp.ua`, keeps findaily id 1 and all `tenant_id=1` rows/tokens unchanged; `03–08`/`54`/`99` pass twice; `release.sh` skips `49`/`50–53` and the old `prod/` tenant seed on `APP_ENV=prod`; tenants are exactly `1:findaily.vn` and `2:lazycatpetshop.pp.ua`; no platform/opsense/dev rows; 537,606 OHCL rows preserved and all 12 existing 2026 partitions/bounds intact (`08` adds 12 empty forward 2027 partitions, 24 total) with triggers; missing host slugs backfilled. |
 | Legacy `ohcl_product_anchors` duplicate | One `(store=22, symbol=2)` duplicate has ids tied at 93 (scope 2 older, scope 4 newer); `08` deterministically keeps the higher id/scope (scope 4) and removes the scope 2 row (38 -> 37), then adds `unique_store_symbol_anchor`. |
 | Live production (pre-schema backup + two passes + RBAC seed) | `02` no-op; `00`/`03–08`/`54`/`99` pass twice; `prod/51-seed-admin-rbac.sql` seeds 2 roles/admin maps for tenant 1. Tenants are exactly `1:findaily.vn`, `2:lazycatpetshop.pp.ua`; 538,154 OHCL rows (548 more than the snapshot) with per-2026 partition counts identical to the pre-schema backup; 24 partitions/49 triggers; anchors 37 with 0 duplicate groups; `ohcl_bank_interest_rate` renamed to `_legacy` (0 rows) and the new table empty; no platform/opsense/lighttrading/dev rows; `uq_sys_tenant_id` and 11 FKs present. |
+| Production seed v1.0.39 (`prod/52-seed-findaily-api-map.sql`) | On a scratch clone with an active `findaily.vn` tenant, the seed inserts the SimpleFX WS→SSE row with non-null `stream`; a second run leaves one row per `(tenant_id, name, mode)` and advances the sequence. Without `findaily.vn` it raises an explicit refusal instead of writing to another tenant. |
 | Duplicate-only manual fix (lighttrading id 3, findaily still id 1, no `02`) | Passes `03–08`, then fails fast at `49` because platform `id=1` is occupied. |
 | Fully renumbered clone + release-style run (schema `00–08/49/54/99`, skip `50–53`) | Passes twice; platform tenant/roles/admin OIDC seeded; no dev token/marker/fixtures; 537,606 rows preserved; 12 existing 2026 partitions intact plus 12 empty forward 2027 partitions (24 total) with 49 triggers; missing host slugs backfilled (`findaily`, `lazycatpetshop`, `lighttrading`, `platform`). |
 | Fully renumbered clone + all top-level scripts twice | Passes twice; `50` detects production hosts and skips dev fixtures; `51–53` no-op; no dev data. |
@@ -440,3 +449,5 @@ substitute for a future backup/rollout check.
   `PLATFORM_TENANT_ENABLED=1`.
 - `sql/postgres/*.sql`, `sql/mysql/*.sql` — the actual idempotent scripts
   (`49-init-platform-tenant.sql`, `50-init-tenant.sql`, `54-extend-sys-filemap.sql`).
+- `docs/12-production-rollout.md` — v1.0.39 backup/preflight/schema/deploy/smoke/rollback
+  checklist, including the new `prod/52-seed-findaily-api-map.sql`.
