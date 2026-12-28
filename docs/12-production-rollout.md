@@ -24,6 +24,7 @@ Do not start with the database changes until both are true.
   IP allowlist. If connection times out/refused, check Aiven → service →
   IP allowlist / network access before changing anything.
 - Run from a checkout of commit `6fd4c50` (or copy these files):
+  - `sql/postgres/03-create-tables-of-sys.sql`
   - `sql/postgres/05-create-sys-api-table-database-article.sql`
   - `sql/postgres/08-create-ohcl-tables.sql`
   - `sql/postgres/prod/52-seed-findaily-api-map.sql`
@@ -83,15 +84,27 @@ compose/env file before changing anything.
 
 ## 3. Preflight baseline
 
-Run this before any DDL and save the output:
+Run this before any DDL and save the output. This version is portable: it does
+not assume `static_cache_ttl_secs` or `sys_api_map.stream` exist, because older
+production schemas may not have them.
 
 ```bash
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL' | tee ~/backups/prod-before.txt
-SELECT id, host, active, static_cache_ttl_secs
+SELECT id, host, active
 FROM sys_tenant
 ORDER BY id;
 
-SELECT id, tenant_id, mode, name, stream IS NOT NULL AS has_stream
+SELECT column_name
+FROM information_schema.columns
+WHERE table_name = 'sys_tenant'
+  AND column_name = 'static_cache_ttl_secs';
+
+SELECT column_name
+FROM information_schema.columns
+WHERE table_name = 'sys_api_map'
+  AND column_name = 'stream';
+
+SELECT id, tenant_id, mode, name
 FROM sys_api_map
 WHERE name IN (
   'get-exchange-rate-from-vcb',
@@ -104,6 +117,11 @@ SELECT count(*) AS bad_api_rows
 FROM sys_api_map
 WHERE tenant_id IS NULL OR name IS NULL OR url IS NULL;
 
+SELECT tenant_id, name, mode, count(*) AS rows
+FROM sys_api_map
+GROUP BY tenant_id, name, mode
+HAVING count(*) > 1;
+
 SELECT id, name FROM ohcl_brokers WHERE name = 'simplefx';
 
 SELECT r.resolution
@@ -113,30 +131,59 @@ JOIN ohcl_resolution r ON r.id = m.resolution_id
 WHERE b.name = 'simplefx'
 ORDER BY r.resolution;
 
+SELECT count(*) AS simplefx_1m_mappings
+FROM ohcl_mapping_broker_resolution m
+JOIN ohcl_brokers b ON b.id = m.broker_id
+JOIN ohcl_resolution r ON r.id = m.resolution_id
+WHERE b.name = 'simplefx' AND r.resolution = '1M';
+
 SELECT count(*) AS history_rows FROM ohcl_price_history;
 
 SELECT count(*) AS partitions
 FROM pg_class c
 JOIN pg_inherits i ON i.inhrelid = c.oid
 WHERE i.inhparent = 'ohcl_price_history'::regclass;
-
-SELECT column_name
-FROM information_schema.columns
-WHERE table_name = 'sys_api_map' AND column_name = 'stream';
 SQL
 ```
 
 Decision rules:
 
-- `bad_api_rows` must be `0`. If not, stop and fix data/ownership first.
-- If `stream` is absent, step 4.1 is required.
-- If `simplefx` broker/resolutions are absent, step 4.2 is required.
-- If both are already present, you can skip 4.1/4.2 and go to 4.3 (seed).
-  Running 05/08 again is idempotent but may be unnecessary work/locks.
+- `bad_api_rows` must be `0` and no duplicate `(tenant_id, name, mode)` groups.
+  If not, stop and fix data/ownership first.
+- If `static_cache_ttl_secs` is absent, step 4.0 (`03`) is required.
+- If `sys_api_map.stream` is absent, step 4.1 (`05`) is required.
+- If the `simplefx` broker/resolutions are absent, or `simplefx_1m_mappings` is
+  `0`, step 4.2 (`08`) is required.
+- If all of the above are already present, you can skip 4.0–4.2 and go to 4.3
+  (seed). Running 03/05/08 again is idempotent but may be unnecessary work/locks.
 - `findaily.vn` is expected to be `id = 1` in this deployment. If it is not,
   stop and confirm the tenant model before continuing.
 
+**Observed on the current Aiven production snapshot:** tenants are
+`findaily.vn` (id 1) and `lazycatpetshop.pp.ua` (id 2); `sys_api_map` has 8
+tenant-1 rows but no `simplefx-xauusd-quotes`; `static_cache_ttl_secs` and
+`sys_api_map.stream` are absent; the simplefx broker exists but has 6 mappings
+and is missing `1M`; `ohcl_price_history` has 551,329 rows and 24 partitions.
+This means the expected sequence here is 4.0 → 4.1 → 4.2 → 4.3.
+
 ## 4. Apply SQL manually, in this order
+
+### 4.0 Reconcile `sys_tenant` (required here for `static_cache_ttl_secs`)
+
+Run when the preflight shows the column is absent (or when you want the full
+idempotent schema reconciliation):
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+  -f sql/postgres/03-create-tables-of-sys.sql
+```
+
+This adds/backfills `sys_tenant.static_cache_ttl_secs` and other target
+columns/constraints used by the current bundle/app. It is idempotent. Existing
+TTLs should already be safe; `03` backfills NULLs to the default `60` but does
+not silently clamp out-of-range non-null values. If the preflight showed
+invalid TTLs, resolve those before running. After this step, verify the column
+and row values in section 5.
 
 ### 4.1 `sys_api_map.stream` and registry reconciliation
 
@@ -201,6 +248,15 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
 SELECT column_name
 FROM information_schema.columns
+WHERE table_name = 'sys_tenant'
+  AND column_name = 'static_cache_ttl_secs';
+
+SELECT id, host, static_cache_ttl_secs
+FROM sys_tenant
+ORDER BY id;
+
+SELECT column_name
+FROM information_schema.columns
 WHERE table_name = 'sys_api_map' AND column_name = 'stream';
 
 SELECT id, tenant_id, mode, name, stream IS NOT NULL AS has_stream
@@ -227,14 +283,20 @@ SQL
 
 Expected:
 
-- `stream` column exists.
+- `static_cache_ttl_secs` exists (added by `03`); current values may be the
+  default `60` until you configure the documented per-tenant TTL separately.
+- `stream` column exists (added by `05`).
 - Exactly one `simplefx-xauusd-quotes` row per tenant/mode, with
   `has_stream = true` for `findaily.vn`.
 - `get-region-of-specific-ip` present for `findaily.vn` if it was missing.
 - `simplefx` broker exists; resolutions include at least `1D,1H,4H,1M,5m,1m`
-  (and `1W` if it existed before).
+  and `1W` after `08` (the current production snapshot is missing `1M`).
 - `history_rows` equals the step 3 baseline. If not, stop and investigate.
 - No duplicate `simplefx-xauusd-quotes` group.
+- The prod seed needs a unique index on `(tenant_id, name, mode)`; this
+  production snapshot has the legacy named index `unique_tenant_name_mode`,
+  which PostgreSQL `ON CONFLICT` can infer. If that index is absent, verify no
+  duplicate groups and add the unique constraint before running the seed.
 
 If the counts/columns look wrong, roll back according to section 7 before
 deploying the app.
