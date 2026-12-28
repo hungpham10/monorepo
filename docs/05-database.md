@@ -401,7 +401,9 @@ v1 candles/brokers/resolutions/products/symbols, v2 stores/prices.
 `ws://`/`wss://` URL (e.g. `simplefx-xauusd-quotes` → SimpleFX
 `wss://web-quotes-core.simplefx.com/websocket/quotes`) are streamed as
 `text/event-stream` via the WS→SSE bridge, with `Cache-Control: no-cache` and
-`X-Accel-Buffering: no`. `08-create-ohcl-tables.sql` also seeds the global
+`X-Accel-Buffering: no`; nginx `/api/` turns `proxy_buffering off` (and long
+`proxy_read_timeout`) so each event reaches the browser immediately.
+`08-create-ohcl-tables.sql` also seeds the global
 `simplefx` broker + resolution mappings (`1D`/`1H`/`4H`/`1M`/`5m`/`1m`/`1W`),
 and `investing/src/ohcl.rs` converts canonical resolutions to SimpleFX `cPeriod`
 seconds. Findaily home SSR uses `XAUUSD` daily candles plus VCB USD sell rate
