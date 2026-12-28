@@ -384,7 +384,8 @@ Recommended rollout:
   `findaily.vn` tenant. `scripts/release.sh` runs it for `APP_ENV=prod` after the
   top-level schema files; it was verified by running twice on a scratch clone
   (one row per `(tenant_id, name, mode)`). `docs/12-production-rollout.md` records
-  the backup/preflight/rollback checklist for v1.0.39.
+  the manual backup/preflight/schema/deploy/smoke/rollback checklist for v1.0.39
+  and explicitly avoids `release.sh`/automatic image schema init.
 - Added `sys_tenant.static_cache_ttl_secs` reconciliation in
   `sql/postgres/03-create-tables-of-sys.sql` and `sql/mysql/03-create-tables-of-sys.sql`
   (`NOT NULL DEFAULT 60`, NULL backfill to `60`); dev seeds in `50` / `dev/50`
@@ -449,5 +450,6 @@ substitute for a future backup/rollout check.
   `PLATFORM_TENANT_ENABLED=1`.
 - `sql/postgres/*.sql`, `sql/mysql/*.sql` — the actual idempotent scripts
   (`49-init-platform-tenant.sql`, `50-init-tenant.sql`, `54-extend-sys-filemap.sql`).
-- `docs/12-production-rollout.md` — v1.0.39 backup/preflight/schema/deploy/smoke/rollback
-  checklist, including the new `prod/52-seed-findaily-api-map.sql`.
+- `docs/12-production-rollout.md` — manual-only v1.0.39
+  backup/preflight/schema/deploy/smoke/rollback checklist (no `release.sh`),
+  including the new `prod/52-seed-findaily-api-map.sql`.
