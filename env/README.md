@@ -64,9 +64,11 @@ it. `storage::S3Store::from_env()` remains env-only for tests/local tools.
 
 - Never commit `env/secrets.prod.env` or any plaintext `.env`; the repo ignores
   `env/*.env`.
-- Never commit the age private key. The age key shared in chat should be treated
-  as exposed; rotate it after this template is validated, update `.sops.yaml`,
-  and re-encrypt.
+- Never commit the age private key. Keep it outside the repo, e.g.
+  `~/.config/sops/age/keys-prod.txt` with mode `600`.
+- `env/secrets.prod.enc` is now encrypted with the new age key. The old key
+  was shared in chat; treat it as exposed and rotate any real secrets it
+  protected.
 - The encrypted template contains only `CHANGE_ME` values, not production
   secrets. Fill it through your secret manager/admin UI, not by pasting secrets
   into chat or commits.

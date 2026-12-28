@@ -1,5 +1,7 @@
+# Age recipients for encrypted env files.
+# Public keys only; private keys stay outside the repo (e.g. ~/.config/sops/age).
 creation_rules:
   - path_regex: ((^|/)env/.*\.enc$)|(^|/)secrets/.*\.enc\.yaml$
-    age: age1rvflnad6y7qhh8cptsprg4kaag7dal229lgpl33gehtxxyqx2dls94vgsv
+    age: age1vj3cntemq6gmd4yaqfzwtn7427hd5t0wda8jg50zvpq8wyq88caq5f8jz0
   - path_regex: '\.enc$'
-    age: age1rvflnad6y7qhh8cptsprg4kaag7dal229lgpl33gehtxxyqx2dls94vgsv
+    age: age1vj3cntemq6gmd4yaqfzwtn7427hd5t0wda8jg50zvpq8wyq88caq5f8jz0
