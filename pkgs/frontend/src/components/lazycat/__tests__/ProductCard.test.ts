@@ -43,4 +43,25 @@ describe('ProductCard', () => {
     expect(getByText('So sánh')).toBeInTheDocument();
     expect(compareStore.has('p1')).toBe(false);
   });
+
+  it('tính ĐẠM/CARB (DMB) từ nutrition khi list API không có protein_pct/carb_pct', () => {
+    const withNutrition = {
+      ...product,
+      protein_pct: undefined,
+      carb_pct: undefined,
+      nutrition: {
+        protein: 30,
+        fat: 15,
+        fiber: 5,
+        moisture: 10,
+        calcium: 1.2,
+        phosphorus: 1,
+        carb: 20,
+      },
+    };
+    const { getByText } = render(ProductCard, { props: { product: withNutrition } });
+
+    expect(getByText('🥩 ĐẠM (DMB) 33.3%')).toBeInTheDocument();
+    expect(getByText('🌾 CARB (DMB) 22.2%')).toBeInTheDocument();
+  });
 });

@@ -49,6 +49,16 @@
     all: 'Mọi lứa tuổi',
   };
 
+  async function loadRelated() {
+    if (!browser || !product?.brand) return;
+    try {
+      const res = await fetchProducts({ brand: product.brand, limit: 8 }, client);
+      related = (res.items || []).filter((p: Product) => p.id !== product!.id).slice(0, 3);
+    } catch {
+      related = [];
+    }
+  }
+
   async function load() {
     if (!browser || !id) return;
     loading = true;
@@ -56,10 +66,7 @@
       const found = await fetchProduct(id, client);
       product = found ?? null;
       failed = !product;
-      if (product?.brand) {
-        const res = await fetchProducts({ brand: product.brand, limit: 8 }, client);
-        related = (res.items || []).filter((p: Product) => p.id !== product!.id).slice(0, 3);
-      }
+      await loadRelated();
     } catch {
       product = null;
       failed = true;
@@ -68,8 +75,12 @@
     }
   }
 
-  // Có initial từ SSR (API) thì không fetch lại; thiếu thì load client-side.
-  if (browser && !initialProduct) load();
+  // SSR luôn truyền initialProduct; vẫn cần nạp "Sản phẩm khác" khi API
+  // không kèm similar_products (backend hiện không trả trường này).
+  if (browser) {
+    if (!initialProduct) load();
+    else if (related.length === 0) loadRelated();
+  }
 
   function fmt(v: number | undefined): string {
     return v == null ? '—' : `${v}%`;
@@ -370,18 +381,20 @@
     flex-shrink: 0;
   }
   .lc-related-grid {
-    @apply grid grid-cols-3 gap-2;
+    @apply flex gap-2 overflow-x-auto pb-1;
   }
   .lc-related-card {
-    @apply flex flex-col gap-1 bg-white border border-gray-100 rounded-md p-2 min-w-0;
+    @apply flex flex-col gap-1 bg-white border border-gray-100 rounded-md p-2;
+    width: 144px;
+    flex: 0 0 144px;
   }
   .lc-related-img {
-    @apply w-full rounded object-cover;
-    aspect-ratio: 1 / 1;
+    @apply w-[126px] h-[126px] rounded object-cover mx-auto;
   }
   .lc-related-brand {
     @apply text-xs text-gray-400 truncate;
     font-family: var(--font-lato);
+    text-transform: uppercase;
   }
   .lc-related-name {
     @apply text-sm font-medium line-clamp-2;

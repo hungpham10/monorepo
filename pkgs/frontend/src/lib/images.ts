@@ -34,10 +34,14 @@ function envValue(key: string): string | undefined {
 }
 
 function bypassPrefixes(): string[] {
-  return (envValue('PUBLIC_IMAGE_PROXY_BYPASS_PREFIXES') ?? '')
+  // `/img/` là same-origin edge filemap (backend/S3) — proxy ngoài không truy
+  // cập được host nội bộ, nên mặc định trả nguyên URL.
+  const defaults = ['/img/'];
+  const configured = (envValue('PUBLIC_IMAGE_PROXY_BYPASS_PREFIXES') ?? '')
     .split(',')
     .map((prefix) => prefix.trim())
     .filter(Boolean);
+  return [...defaults, ...configured];
 }
 
 /**

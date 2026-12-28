@@ -309,13 +309,28 @@ export interface CompareItem {
   product_type: 'dry' | 'wet' | 'treat';
   life_stage: 'kitten' | 'adult' | 'senior' | 'all';
   health_needs: string[];
-  nutrition: {
+  /** Backend chỉ trả sản phẩm có nutrition; sản phẩm thiếu số liệu vẫn được
+   *  hiển thị (ô dinh dưỡng "—") thay vì bị loại khỏi bảng so sánh. */
+  nutrition?: {
     protein: number;
     fat: number;
     fiber: number;
     moisture: number;
     calcium: number;
     phosphorus: number;
+  };
+}
+
+function compareItemFromProduct(p: Product): CompareItem {
+  return {
+    id: p.id,
+    name: p.name,
+    image_url: p.image_url,
+    price: p.price,
+    product_type: p.product_type,
+    life_stage: p.life_stage,
+    health_needs: p.health_needs,
+    nutrition: p.nutrition ?? undefined,
   };
 }
 
@@ -326,15 +341,10 @@ export async function fetchCompare(ids: string[], client?: ApiClient): Promise<C
     if (snap) {
       return ids.flatMap((id) => {
         const p = snap.products.find((x) => x.id === id);
-        if (!p?.nutrition) return [];
-        return [{
-          id: p.id, name: p.name, image_url: p.image_url, price: p.price,
-          product_type: p.product_type, life_stage: p.life_stage,
-          health_needs: p.health_needs, nutrition: p.nutrition,
-        }];
+        return p ? [compareItemFromProduct(p)] : [];
       });
     }
-    return ids.map((id) => compareProducts.find((p) => p.id === id)).filter(Boolean);
+    return ids.map((id) => compareProducts.find((p) => p.id === id)).filter(Boolean) as CompareItem[];
   }
 
   // Rỗng → [] luôn, không gọi API (backend check() cũng chặn).
@@ -345,7 +355,22 @@ export async function fetchCompare(ids: string[], client?: ApiClient): Promise<C
   const qs = new URLSearchParams({ ids: ids.join(',') });
   const res = await fetch(restUrl(c, `/compare?${qs.toString()}`));
   await ensureOk(res);
-  return res.json();
+  const payload = await res.json();
+  if (!Array.isArray(payload)) return payload as CompareItem[];
+
+  const byId = new Map<string, CompareItem>(
+    payload.map((item: CompareItem) => [item.id, item]),
+  );
+  const missing = ids.filter((id) => !byId.has(id));
+  if (missing.length > 0) {
+    const products = await Promise.all(
+      missing.map((id) => fetchProduct(id, client).catch(() => null)),
+    );
+    for (const p of products) {
+      if (p) byId.set(p.id, compareItemFromProduct(p));
+    }
+  }
+  return ids.map((id) => byId.get(id)).filter((item): item is CompareItem => Boolean(item));
 }
 
 // So sánh là client-side (Svelte store + localStorage, PRD §8):

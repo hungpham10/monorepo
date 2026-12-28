@@ -2,10 +2,22 @@
   import { compareStore } from '../../stores/compareStore';
   import { openCompareConflict } from '../../stores/compareUiStore';
   import { imageUrl } from '../../lib/images';
+  import { dmb } from '../../lib/demoSnapshot';
   import CdnImage from '../shared/CdnImage.svelte';
   import type { Product } from '../../lib/mocks/products';
 
   export let product: Product;
+
+  // API list chỉ trả `nutrition`; `protein_pct`/`carb_pct` có thể vắng.
+  // Figma card hiển thị ĐẠM/CARB (DMB) nên suy ra từ nutrition khi cần.
+  $: proteinPct =
+    product.protein_pct ??
+    (product.nutrition ? dmb(product.nutrition.protein, product.nutrition.moisture) : undefined);
+  $: carbPct =
+    product.carb_pct ??
+    (product.nutrition?.carb != null
+      ? dmb(product.nutrition.carb, product.nutrition.moisture)
+      : undefined);
 
   // Trạng thái chọn persistent theo store (Figma "Đã chọn").
   $: selected = $compareStore.some((e) => e.id === product.id);
@@ -38,11 +50,11 @@
       <p class="lc-product-card-title">{product.name}</p>
       <p class="lc-product-card-price">{product.price}</p>
       <div class="lc-product-card-meta">
-        {#if product.protein_pct}
-          <span>🥩 ĐẠM (DMB) {product.protein_pct}%</span>
+        {#if proteinPct}
+          <span>🥩 ĐẠM (DMB) {proteinPct}%</span>
         {/if}
-        {#if product.carb_pct}
-          <span>🌾 CARB (DMB) {product.carb_pct}%</span>
+        {#if carbPct}
+          <span>🌾 CARB (DMB) {carbPct}%</span>
         {/if}
       </div>
     </div>
@@ -79,13 +91,14 @@
   .lc-product-card-img {
     @apply w-full h-full object-cover;
   }
-  /* Brand: Figma Lato 400 12px / lh 18px #94A3B8 */
+  /* Brand: Figma Lato 400 12px / lh 18px #94A3B8, textCase UPPER */
   .lc-product-brand {
     color: var(--lc-muted, #94a3b8);
     font-family: var(--font-lato);
     font-weight: 400;
     font-size: 12px;
     line-height: 18px;
+    text-transform: uppercase;
   }
   /* Thông tin sản phẩm: lề trái 16px, cách ảnh 8px */
   .lc-product-card-body {
@@ -108,9 +121,9 @@
     font-size: 14px;
     line-height: 21px;
   }
-  /* Figma: Lato 400 14px / lh 21px */
+  /* Figma: Lato 400 14px / lh 21px, hai dòng ĐẠM/CARB xếp dọc */
   .lc-product-card-meta {
-    @apply flex items-center gap-2 text-gray-600;
+    @apply flex flex-col text-gray-600;
     font-family: var(--font-lato);
     font-weight: 400;
     font-size: 14px;

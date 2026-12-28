@@ -133,7 +133,7 @@ function prepare() {
               continue
             fi
             ;;
-          */50-init-tenant.sql|*/51-seed-catalog.sql|*/52-seed-findaily.sql|*/53-seed-findaily-sample.sql)
+          */50-init-tenant.sql|*/51-seed-catalog.sql|*/52-seed-findaily.sql|*/53-seed-findaily-sample.sql|*/55-seed-petverse-figma-catalog.sql)
             if [ "$ENV" != "dev" ]; then
               echo "[skip dev seed] $script_path"
               continue

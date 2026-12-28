@@ -32,13 +32,19 @@ describe('lib/images.cdnImage', () => {
 
   it('builds an absolute wsrv.nl URL with w/h/output/q', () => {
     expect(
-      cdnImage('/img/products/a.webp', 'https://shop.example', {
+      cdnImage('/media/a.webp', 'https://shop.example', {
         width: 300,
         height: 200,
         quality: 75,
       }),
     ).toBe(
-      'https://wsrv.nl/?url=https%3A%2F%2Fshop.example%2Fimg%2Fproducts%2Fa.webp&w=300&h=200&output=webp&q=75',
+      'https://wsrv.nl/?url=https%3A%2F%2Fshop.example%2Fmedia%2Fa.webp&w=300&h=200&output=webp&q=75',
+    );
+  });
+
+  it('bypasses same-origin /img/ edge filemap by default', () => {
+    expect(cdnImage('/img/products/a.webp', 'https://shop.example')).toBe(
+      '/img/products/a.webp',
     );
   });
 
@@ -67,11 +73,11 @@ describe('lib/images.cdnImage', () => {
 
   it('can be disabled and configured via env', () => {
     vi.stubEnv('PUBLIC_IMAGE_PROXY', 'none');
-    expect(cdnImage('/img/a.webp', 'https://shop.example')).toBe('/img/a.webp');
+    expect(cdnImage('/media/a.webp', 'https://shop.example')).toBe('/media/a.webp');
     vi.unstubAllEnvs();
 
     vi.stubEnv('PUBLIC_IMAGE_PROXY_BASE', 'https://img-proxy.example/');
-    expect(cdnImage('/img/a.webp', 'https://shop.example')).toContain(
+    expect(cdnImage('/media/a.webp', 'https://shop.example')).toContain(
       'https://img-proxy.example/?url=',
     );
   });
@@ -79,6 +85,6 @@ describe('lib/images.cdnImage', () => {
   it('bypasses configured protected prefixes', () => {
     vi.stubEnv('PUBLIC_IMAGE_PROXY_BYPASS_PREFIXES', '/img/staff/,/img/private/');
     expect(cdnImage('/img/staff/a.webp', 'https://shop.example')).toBe('/img/staff/a.webp');
-    expect(cdnImage('/img/products/a.webp', 'https://shop.example')).toContain('wsrv.nl');
+    expect(cdnImage('/media/a.webp', 'https://shop.example')).toContain('wsrv.nl');
   });
 });

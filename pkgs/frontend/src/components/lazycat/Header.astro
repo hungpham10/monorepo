@@ -1,5 +1,5 @@
 ---
-import { graphqlFetch } from '../../lib/graphql';
+import { loadNavigation } from '../../lib/siteNavigation';
 import SearchBox from './SearchBox.svelte';
 import type { SiteConfig } from '../../env.d.ts';
 
@@ -39,38 +39,7 @@ const logoLine1 =
 const logoLine2 =
   brandWords.length > 1 ? brandWords[brandWords.length - 1] : 'Petverse';
 
-const defaultNavigation = [
-  { label: 'Trang chủ', url: '/' },
-  { label: 'Mèo', url: '/category/meo' },
-  { label: 'Chó', url: '/category/cho' },
-  { label: 'Kiến thức', url: '/kiến-thức' },
-  { label: 'Lazy Cat', url: '/lazy-cat' },
-];
-
-let navigation = defaultNavigation;
-
-try {
-  const query = `
-    query Navigation {
-      navigation {
-        label
-        url
-      }
-    }
-  `;
-  const res = await graphqlFetch(
-    query,
-    undefined,
-    site ? { slug: site.slug, host: ssrHost } : undefined,
-  );
-  // Navigation rỗng (tenant chưa có tab `site` / bundle trống) → giữ fallback,
-  // tránh header mất hết link.
-  if (Array.isArray(res?.data?.navigation) && res.data.navigation.length > 0) {
-    navigation = res.data.navigation;
-  }
-} catch (e) {
-  navigation = defaultNavigation;
-}
+const navigation = await loadNavigation(site, ssrHost);
 ---
 
 <header class={homeSearch ? 'lc-header lc-header-home' : 'lc-header'}>
@@ -95,12 +64,19 @@ try {
           </div>
         )}
       </a>
-      <!-- Icon align-right ở bên phải -->
-      <button class="lc-header-icon justify-self-end">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M3 12h18M3 12l4-4M3 12l4 4" stroke="#111827" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-      </button>
+      <!-- Icon align-right (Figma): mở menu navigation -->
+      <details class="lc-header-menu justify-self-end">
+        <summary class="lc-header-icon" aria-label="Mở menu">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M4 7h16M4 12h16M4 17h16" stroke="#111827" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </summary>
+        <nav class="lc-header-menu-panel" aria-label="Menu">
+          {navigation.map((item) => (
+            <a href={item.url}>{item.label}</a>
+          ))}
+        </nav>
+      </details>
     </div>
     {homeSearch && (
       <SearchBox
@@ -112,3 +88,45 @@ try {
     )}
   </div>
 </header>
+
+<style>
+  .lc-header-menu {
+    position: relative;
+  }
+  .lc-header-menu summary {
+    list-style: none;
+    cursor: pointer;
+  }
+  .lc-header-menu summary::-webkit-details-marker {
+    display: none;
+  }
+  .lc-header-menu[open] summary {
+    background: #f3f4f6;
+  }
+  .lc-header-menu-panel {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 8px);
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    width: 200px;
+    padding: 8px;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    background: #fff;
+    box-shadow: 0 12px 32px rgb(0 0 0 / 12%);
+  }
+  .lc-header-menu-panel a {
+    padding: 10px 12px;
+    border-radius: 6px;
+    color: var(--lc-ink, #2a4659);
+    font-family: var(--font-lato);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 21px;
+  }
+  .lc-header-menu-panel a:hover {
+    background: #f9fafb;
+  }
+</style>

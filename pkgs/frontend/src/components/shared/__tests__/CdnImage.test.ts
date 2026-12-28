@@ -6,7 +6,7 @@ describe('CdnImage.svelte', () => {
   it('renders lazy img with width/height and class attributes', () => {
     const { getByAltText } = render(CdnImage, {
       props: {
-        src: '/img/products/a.webp',
+        src: '/media/a.webp',
         alt: 'Sản phẩm',
         width: 130,
         height: 130,
@@ -22,5 +22,12 @@ describe('CdnImage.svelte', () => {
     expect(img.getAttribute('src')).toContain('wsrv.nl');
     expect(img.getAttribute('src')).toContain('w=130');
     expect(img.getAttribute('src')).toContain('h=130');
+  });
+
+  it('keeps same-origin /img/ edge filemap URLs untouched', () => {
+    const { getByAltText } = render(CdnImage, {
+      props: { src: '/img/products/a.webp', alt: 'Sản phẩm' },
+    });
+    expect(getByAltText('Sản phẩm').getAttribute('src')).toBe('/img/products/a.webp');
   });
 });

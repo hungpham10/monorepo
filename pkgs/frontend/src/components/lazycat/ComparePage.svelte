@@ -105,37 +105,37 @@
             <tr>
               <td class="lc-compare-td">🥩 Protein (%)</td>
               {#each items as item}
-                <td class="lc-compare-td">{item.nutrition.protein}</td>
+                <td class="lc-compare-td">{item.nutrition?.protein ?? '—'}</td>
               {/each}
             </tr>
             <tr>
               <td class="lc-compare-td">🥑 Fat (%)</td>
               {#each items as item}
-                <td class="lc-compare-td">{item.nutrition.fat}</td>
+                <td class="lc-compare-td">{item.nutrition?.fat ?? '—'}</td>
               {/each}
             </tr>
             <tr>
               <td class="lc-compare-td">🌾 Fiber (%)</td>
               {#each items as item}
-                <td class="lc-compare-td">{item.nutrition.fiber}</td>
+                <td class="lc-compare-td">{item.nutrition?.fiber ?? '—'}</td>
               {/each}
             </tr>
             <tr>
               <td class="lc-compare-td">💧 Moisture (%)</td>
               {#each items as item}
-                <td class="lc-compare-td">{item.nutrition.moisture}</td>
+                <td class="lc-compare-td">{item.nutrition?.moisture ?? '—'}</td>
               {/each}
             </tr>
             <tr>
               <td class="lc-compare-td">🦴 Calcium (%)</td>
               {#each items as item}
-                <td class="lc-compare-td">{item.nutrition.calcium}</td>
+                <td class="lc-compare-td">{item.nutrition?.calcium ?? '—'}</td>
               {/each}
             </tr>
             <tr>
               <td class="lc-compare-td">🧪 Phosphorus (%)</td>
               {#each items as item}
-                <td class="lc-compare-td">{item.nutrition.phosphorus}</td>
+                <td class="lc-compare-td">{item.nutrition?.phosphorus ?? '—'}</td>
               {/each}
             </tr>
           </tbody>

@@ -65,7 +65,6 @@ body {
 .lc-chips-bg {
   width: 100%;
   border-radius: 0 0 16px 16px;
-  overflow: hidden;
   background-color: #fcf6e3;
   background-image: url('/img/products/41413422_8902308-1.svg');
   background-position: center center;
@@ -403,17 +402,75 @@ body {
 
 /* Footer */
 .lc-footer {
-  @apply w-full max-w-[393px] mx-auto px-4 py-6 mt-10;
+  @apply relative w-full max-w-[393px] mx-auto mt-10 overflow-hidden;
   background: var(--lc-cream);
 }
 
-/* Figma: mô tả footer Lato 400 14px / lh 21px */
-.lc-footer-text {
-  @apply text-gray-600 space-y-2;
+/* Figma: nền minh hoạ 41413422_8902308 1 (583×305) nằm sau nội dung. */
+.lc-footer-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.lc-footer-inner {
+  position: relative;
+  z-index: 1;
+  padding: 24px;
+}
+
+.lc-footer-logo {
+  display: block;
+  width: 54px;
+  height: 62px;
+}
+
+/* Figma: tagline Lato 400 14px / lh 21px, cách logo 8px */
+.lc-footer-tagline {
+  margin-top: 8px;
+  color: var(--lc-ink);
   font-family: var(--font-lato);
   font-weight: 400;
   font-size: 14px;
   line-height: 21px;
+}
+
+/* Figma: menu 14px / 600, cách tagline 8px */
+.lc-footer-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 8px;
+}
+
+.lc-footer-nav a {
+  color: var(--lc-ink);
+  font-family: var(--font-lato);
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.lc-footer-divider {
+  margin: 16px 0;
+  border: 0;
+  border-top: 1px solid #d8c8ad;
+}
+
+/* Figma: copyright + disclaimer Lato 400 14px / lh 21px */
+.lc-footer-text {
+  color: var(--lc-ink);
+  font-family: var(--font-lato);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.lc-footer-text p {
+  margin: 0;
 }
 
 /* Compare Drawer */

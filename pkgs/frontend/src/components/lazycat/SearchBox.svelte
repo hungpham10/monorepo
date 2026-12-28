@@ -334,8 +334,11 @@
 </script>
 
 <div class="lc-search-wrap">
-  <!-- Heading căn giữa theo Figma (345×63 at y=164) -->
-  <p class="lc-search-heading">Tìm thức ăn chuẩn dinh dưỡng nhất cho mèo của bạn</p>
+  <!-- Home (Figma 3826:864): heading 345×63. Trang /search (3826:1076) bắt đầu
+       bằng field + Lọc, nên không lặp heading ở đây. -->
+  {#if !showFilter}
+    <p class="lc-search-heading">Tìm thức ăn chuẩn dinh dưỡng nhất cho mèo của bạn</p>
+  {/if}
 
   <!-- Search field container (345×40 at y=243): field + Lọc button side by side -->
   <div class="lc-search-field-wrap">

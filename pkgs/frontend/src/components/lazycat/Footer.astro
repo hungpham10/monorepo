@@ -1,5 +1,6 @@
 ---
 import { graphqlFetch } from '../../lib/graphql';
+import { loadNavigation } from '../../lib/siteNavigation';
 import type { SiteConfig } from '../../env.d.ts';
 
 // Site lấy từ Astro.locals.site (middleware theo Host) — slug quyết định tenant
@@ -12,6 +13,8 @@ const { site = null } = Astro.props;
 // SSR sau reverse-proxy có thể không lộ Host header → fallback host tenant
 // đã khai báo trong bundle để nginx resolve đúng tenant.
 const ssrHost = Astro.request.headers.host ?? site?.hosts?.[0] ?? 'localhost';
+const isPetverse = site?.slug === 'petverse';
+const navigation = await loadNavigation(site, ssrHost);
 
 const defaultSiteInfo = {
   copyright: '© 2026 LazyCatPetverse. All rights reserved.',
@@ -44,8 +47,40 @@ try {
 ---
 
 <footer class="lc-footer">
-  <div class="lc-footer-text">
-    <p>{siteInfo.copyright}</p>
-    <p>{siteInfo.announcement}</p>
+  {isPetverse && (
+    <img
+      class="lc-footer-bg"
+      src="/img/products/41413422_8902308-1.svg"
+      alt=""
+      aria-hidden="true"
+      loading="lazy"
+    />
+  )}
+  <div class="lc-footer-inner">
+    {isPetverse && (
+      <>
+        <img
+          class="lc-footer-logo"
+          src="/img/products/logo-petverse-outline.svg"
+          alt="Lazy Cat Petverse"
+          width="54"
+          height="62"
+          loading="lazy"
+        />
+        <p class="lc-footer-tagline">
+          Nền tảng tra cứu &amp; so sánh dinh dưỡng thức ăn cho thú cưng.
+        </p>
+      </>
+    )}
+    <nav class="lc-footer-nav" aria-label="Liên kết chân trang">
+      {navigation.map((item) => (
+        <a href={item.url}>{item.label}</a>
+      ))}
+    </nav>
+    <hr class="lc-footer-divider" />
+    <div class="lc-footer-text">
+      <p>{siteInfo.copyright}</p>
+      <p>{siteInfo.announcement}</p>
+    </div>
   </div>
 </footer>
