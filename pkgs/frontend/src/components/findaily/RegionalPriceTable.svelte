@@ -2,33 +2,22 @@
   import { onMount } from 'svelte';
   import {
     clientInvestingApiFetch,
-    clientInvestingV2Fetch,
     formatGoldUnit,
+    getGoldPricesByRegion,
     goldUnitPrice,
+    type RegionalGoldPriceItem,
     type Store,
   } from '../../lib/investing';
   import { findailyFeatures } from '../../sites/findaily/config';
 
   // Port từ finpathvn `components/gold/RegionalPriceTable.svelte`.
-  // Bản gốc gọi `prices/by-province`; mono dùng REST v2 `stores?detail=true`
-  // (đã có đầy đủ locations + products + giá) rồi lọc theo tỉnh phía client.
-  // Trang chi tiết tiệm (`/gia-vang/<store>`) có thể đang tắt tạm → khi tắt
-  // thì tên sản phẩm render dạng text, không phải link 404.
+  // Chọn vùng → gọi `prices/by-province` để lấy danh sách cửa hàng + giá vàng
+  // (phân trang bằng cursor `next_after`). SSR chỉ là fallback hiển thị nhanh.
   export let slug = 'findaily';
   export let regions: string[] = [];
-  // SSR truyền từ home (stores đã fetch qua GraphQL goldStores) để bảng có
-  // dữ liệu ngay lần đầu render, không chờ client fetch/skeleton.
   export let initialStores: Store[] = [];
 
   const linkStorePages = findailyFeatures.storeDirectory;
-
-  let selectedRegion = regions.includes('Hồ Chí Minh')
-    ? 'Hồ Chí Minh'
-    : regions.find((r) => r.toLowerCase().includes('hồ chí minh')) ?? regions[0] ?? '';
-  let stores: Store[] = initialStores;
-  let loading = initialStores.length === 0;
-
-  let currentPage = 1;
   const pageSize = 5;
 
   function removeVietnameseTones(str: string): string {
@@ -39,104 +28,129 @@
       .replace(/Đ/g, 'D');
   }
 
-  async function fetchStores() {
-    loading = true;
-    try {
-      const res = await clientInvestingV2Fetch<{ stores?: { data?: Store[] } }>(
-        slug,
-        `/stores?limit=200&detail=true`,
-      );
-      stores = res?.stores?.data ?? [];
-      if (!regions.includes(selectedRegion) && stores.length > 0) {
-        const provinces = [
-          ...new Set(
-            stores.flatMap((s) => (s.locations ?? []).map((l) => l.province).filter(Boolean) as string[]),
-          ),
-        ];
-        if (provinces.length > 0 && !provinces.includes(selectedRegion)) {
-          selectedRegion =
-            provinces.find((p) => p.toLowerCase().includes('hồ chí minh')) ?? provinces[0];
-        }
-      }
-    } catch {
-      stores = [];
-    } finally {
-      loading = false;
-    }
+  function defaultRegion(): string {
+    return regions.includes('Hồ Chí Minh')
+      ? 'Hồ Chí Minh'
+      : (regions.find((r) => r.toLowerCase().includes('hồ chí minh')) ?? regions[0] ?? '');
   }
 
-  $: regionItems = (() => {
-    const result: { product: string; buy: number; sell: number; store: string }[] = [];
-    const seen = new Set<string>();
+  // Fallback SSR: dựng items ban đầu từ stores (key theo tên tiệm giống API)
+  // để bảng có dữ liệu ngay; onMount vẫn gọi API by-province để đồng bộ.
+  function itemsFromStores(stores: Store[], region: string): RegionalGoldPriceItem[] {
+    const byStore = new Map<string, RegionalGoldPriceItem>();
     for (const store of stores) {
-      const provinces = (store.locations ?? []).map((l) => l.province).filter(Boolean) as string[];
-      if (!provinces.some((p) => p === selectedRegion)) continue;
+      const provinces = (store.locations ?? [])
+        .map((l) => l.province)
+        .filter(Boolean) as string[];
+      if (!provinces.includes(region)) continue;
+      const storeName = store.name ?? '';
       for (const product of store.products?.data ?? []) {
-        const name = product.name ?? '';
-        const key = `${store.id ?? store.name}:${name}`;
-        if (!name || seen.has(key)) continue;
         const buy = Number(product.price?.buy ?? 0);
         const sell = Number(product.price?.sell ?? 0);
         if (buy <= 0 && sell <= 0) continue;
-        seen.add(key);
-        result.push({
-          product: name,
+        byStore.set(storeName, {
+          product: storeName,
           buy: goldUnitPrice(buy),
           sell: goldUnitPrice(sell),
-          store: store.name ?? '',
+          store: storeName,
         });
       }
     }
-    return result;
-  })();
+    return [...byStore.values()];
+  }
 
-  $: totalPages = Math.max(1, Math.ceil(regionItems.length / pageSize));
-  $: if (currentPage > totalPages) currentPage = 1;
-  $: items = regionItems.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  let selectedRegion = defaultRegion();
+  let items: RegionalGoldPriceItem[] = itemsFromStores(initialStores, selectedRegion).slice(
+    0,
+    pageSize,
+  );
+  let loading = initialStores.length === 0;
+  let currentPage = 1;
+  let nextCursor: string | null = null;
+  let historyCursors: (string | null)[] = [null];
+  let requestSeq = 0;
+
+  function resetAndFetch(region: string) {
+    currentPage = 1;
+    nextCursor = null;
+    historyCursors = [null];
+    fetchPricesByRegion(region, null);
+  }
 
   function handleRegionChange(e: Event) {
     selectedRegion = (e.target as HTMLSelectElement).value;
-    currentPage = 1;
+    resetAndFetch(selectedRegion);
+  }
+
+  async function fetchPricesByRegion(
+    region: string,
+    cursor: string | null = null,
+    showSkeleton = true,
+  ) {
+    const seq = ++requestSeq;
+    if (showSkeleton) loading = true;
+    try {
+      const data = await getGoldPricesByRegion(slug, region, cursor, pageSize);
+      if (seq !== requestSeq) return;
+      items = data.items;
+      nextCursor = data.nextCursor;
+    } catch {
+      if (seq !== requestSeq) return;
+      items = [];
+      nextCursor = null;
+    } finally {
+      if (seq === requestSeq) loading = false;
+    }
   }
 
   function handleNextPage() {
-    if (currentPage < totalPages) currentPage += 1;
+    if (!nextCursor || loading) return;
+    historyCursors[currentPage] = nextCursor;
+    currentPage += 1;
+    fetchPricesByRegion(selectedRegion, nextCursor);
   }
 
   function handlePrevPage() {
-    if (currentPage > 1) currentPage -= 1;
+    if (currentPage <= 1 || loading) return;
+    currentPage -= 1;
+    const targetCursor = historyCursors[currentPage - 1] ?? null;
+    fetchPricesByRegion(selectedRegion, targetCursor);
   }
 
   async function handleLocationClick() {
     loading = true;
+    let matchedRegion: string | null = null;
     try {
       const ipRes = await fetch('https://api.ipify.org?format=json');
-      if (!ipRes.ok) return;
-      const { ip } = await ipRes.json();
-      const data = await clientInvestingApiFetch<{ query?: string[] }>(
-        slug,
-        'get-region-of-specific-ip',
-        { ip },
-      );
-      const rawRegion = data?.query?.[0];
-      if (!rawRegion) return;
-      const clean = removeVietnameseTones(rawRegion).toLowerCase();
-      const matched = regions.find((r) => removeVietnameseTones(r).toLowerCase() === clean);
-      if (matched) {
-        selectedRegion = matched;
-        currentPage = 1;
+      if (ipRes.ok) {
+        const { ip } = await ipRes.json();
+        const data = await clientInvestingApiFetch<{ query?: string[] }>(
+          slug,
+          'get-region-of-specific-ip',
+          { ip },
+        );
+        const rawRegion = data?.query?.[0];
+        if (rawRegion) {
+          const clean = removeVietnameseTones(rawRegion).toLowerCase();
+          matchedRegion =
+            regions.find((r) => removeVietnameseTones(r).toLowerCase() === clean) ?? null;
+        }
       }
     } catch {
       /* vị trí qua IP là tuỳ chọn — lỗi mạng bỏ qua */
-    } finally {
+    }
+    if (matchedRegion) {
+      selectedRegion = matchedRegion;
+      resetAndFetch(matchedRegion);
+    } else {
       loading = false;
     }
   }
 
   onMount(() => {
-    // SSR đã có stores (từ home) → render ngay; chỉ fetch lại khi component
-    // được dùng standalone không truyền initialStores.
-    if (initialStores.length === 0) fetchStores();
+    // Luôn gọi API by-province để lấy danh sách cửa hàng + giá theo vùng.
+    // Nếu SSR đã có fallback items thì refresh im lặng, tránh nháy skeleton.
+    fetchPricesByRegion(selectedRegion, null, items.length === 0);
   });
 </script>
 
@@ -280,7 +294,7 @@
             {currentPage}
           </div>
 
-          {#if currentPage < totalPages}
+          {#if nextCursor}
             <button
               on:click={handleNextPage}
               disabled={loading}

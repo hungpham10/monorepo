@@ -85,6 +85,26 @@ export interface ByProductsResponse {
   };
 }
 
+/** Một phần tử của `GET .../prices/by-province/{province}` (contract algorithm). */
+export interface ProvincePricesResponse {
+  prices?: {
+    data?: Record<string, { buy?: number | string; sell?: number | string }>;
+    next_after?: number | string | null;
+  };
+}
+
+export interface RegionalGoldPriceItem {
+  product: string;
+  buy: number;
+  sell: number;
+  store: string;
+}
+
+export interface RegionalGoldPricesResult {
+  items: RegionalGoldPriceItem[];
+  nextCursor: string | null;
+}
+
 /** `1000000` → `1.000.000` (giá vàng Việt Nam không lấy phần thập phân). */
 export function formatPrice(value: unknown): string {
   if (value === null || value === undefined || value === '') return '—';
@@ -586,6 +606,58 @@ export async function clientInvestingV2Fetch<T = unknown>(
   init?: RequestInit,
 ): Promise<T | null> {
   return clientInvestingFetchVersioned<T>(slug, 'v2', path, init);
+}
+
+const REGIONAL_GOLD_DEGREE = 10_000_000;
+
+/** Chuẩn hoá phản hồi `prices/by-province` về items mà bảng vùng miền dùng. */
+export function parseProvincePrices(raw: unknown): RegionalGoldPricesResult {
+  const rows = Array.isArray(raw) ? (raw as ProvincePricesResponse[]) : [];
+  const first = rows[0];
+  const data = first?.prices?.data ?? {};
+  const items = Object.entries(data).map(([store, price]) => ({
+    product: store,
+    buy: Number(price?.buy ?? 0),
+    sell: Number(price?.sell ?? 0),
+    store,
+  }));
+  const nextAfter = first?.prices?.next_after;
+  return {
+    items,
+    nextCursor:
+      nextAfter === null || nextAfter === undefined || nextAfter === ''
+        ? null
+        : String(nextAfter),
+  };
+}
+
+/** Path v2 cho giá vàng theo tỉnh; `degree=10^7` trả về triệu đồng/chỉ. */
+export function goldPricesByRegionPath(
+  region: string,
+  cursor?: string | null,
+  pageSize = 5,
+  degree = REGIONAL_GOLD_DEGREE,
+): string {
+  const params = new URLSearchParams({
+    limit: String(pageSize),
+    degree: String(degree),
+  });
+  if (cursor) params.set('after', cursor);
+  return `/prices/by-province/${encodeURIComponent(region)}?${params.toString()}`;
+}
+
+/** Gọi API danh sách cửa hàng + giá vàng theo vùng (browser island). */
+export async function getGoldPricesByRegion(
+  slug: string,
+  region: string,
+  cursor?: string | null,
+  pageSize = 5,
+): Promise<RegionalGoldPricesResult> {
+  const raw = await clientInvestingV2Fetch<ProvincePricesResponse[]>(
+    slug,
+    goldPricesByRegionPath(region, cursor, pageSize),
+  );
+  return parseProvincePrices(raw);
 }
 
 /**

@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, fireEvent, cleanup } from '@testing-library/svelte';
+import { render, fireEvent, cleanup, waitFor } from '@testing-library/svelte';
 import StoreDirectory from '../StoreDirectory.svelte';
 import CandleChart from '../CandleChart.svelte';
 import ExchangeRateTable from '../ExchangeRateTable.svelte';
+import RegionalPriceTable from '../RegionalPriceTable.svelte';
 
 const stores = [
   {
@@ -92,5 +93,51 @@ describe('ExchangeRateTable', () => {
     expect(String(url)).toContain(
       '/api/findaily/v2/investing/api-map/get-exchange-rate-from-vcb',
     );
+  });
+});
+
+
+describe('RegionalPriceTable', () => {
+  it('calls by-province API on mount and region change, with cursor pagination', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => [
+        {
+          prices: {
+            data: { SJC: { buy: 15.28, sell: 15.48 } },
+            next_after: 99002,
+          },
+        },
+      ],
+    } as Response);
+
+    const { container, findByText } = render(RegionalPriceTable, {
+      props: {
+        slug: 'findaily',
+        regions: ['Hà Nội', 'Hồ Chí Minh'],
+        initialStores: [],
+      },
+    });
+
+    expect(await findByText('SJC')).toBeTruthy();
+    const firstUrl = String(vi.mocked(fetch).mock.calls[0][0]);
+    expect(firstUrl).toContain(
+      `/api/findaily/v2/investing/prices/by-province/${encodeURIComponent('Hồ Chí Minh')}`,
+    );
+    expect(firstUrl).toContain('limit=5');
+    expect(firstUrl).toContain('degree=10000000');
+
+    const select = container.querySelector('select') as HTMLSelectElement;
+    await fireEvent.change(select, { target: { value: 'Hà Nội' } });
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.length).toBe(2));
+    const regionUrl = String(vi.mocked(fetch).mock.calls[1][0]);
+    expect(regionUrl).toContain(encodeURIComponent('Hà Nội'));
+    expect(regionUrl).not.toContain('after=');
+
+    const buttons = container.querySelectorAll('button');
+    const nextButton = buttons[buttons.length - 1] as HTMLButtonElement;
+    await fireEvent.click(nextButton);
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.length).toBe(3));
+    expect(String(vi.mocked(fetch).mock.calls[2][0])).toContain('after=99002');
   });
 });

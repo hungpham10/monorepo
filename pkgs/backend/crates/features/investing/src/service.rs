@@ -1711,57 +1711,73 @@ impl Investing {
         after: i32,
         limit: u64,
     ) -> Result<PaginatedProductIdsByProvince, DbErr> {
-        let mut raw_rows = mapping_product_in_store_to_symbol::Entity::find()
-            .select_only()
-            .column(stores::Column::Id)
-            .column(mapping_product_in_store_to_symbol::Column::Id)
-            .column(stores::Column::Name)
-            .column(store_locations::Column::Province)
-            .join_rev(
-                JoinType::InnerJoin,
-                product_anchors::Entity::belongs_to(MappingProductInStoreToSymbol)
-                    .from(product_anchors::Column::Id)
-                    .to(mapping_product_in_store_to_symbol::Column::Id)
-                    .into(),
-            )
-            .join_rev(
-                JoinType::InnerJoin,
-                stores::Entity::belongs_to(MappingProductInStoreToSymbol)
-                    .from(stores::Column::Id)
-                    .to(mapping_product_in_store_to_symbol::Column::Store)
-                    .into(),
-            )
-            .join_rev(
-                JoinType::InnerJoin,
-                store_locations::Entity::belongs_to(MappingProductInStoreToSymbol)
-                    .from(store_locations::Column::Id)
-                    .to(mapping_product_in_store_to_symbol::Column::Location)
-                    .into(),
-            )
-            .filter(mapping_product_in_store_to_symbol::Column::Location.is_not_null())
-            .filter(mapping_product_in_store_to_symbol::Column::Id.gt(after))
-            .filter(product_anchors::Column::Scope.is_in(scopes.clone()))
-            .filter(store_locations::Column::Province.is_in(provinces))
-            .order_by_asc(mapping_product_in_store_to_symbol::Column::Id)
-            .limit(limit)
-            .into_tuple::<(i32, i32, String, String)>()
-            .all(self.dbt(tenant_id))
-            .await?;
+        // Fetch one extra mapping id so callers can tell whether another page
+        // exists without returning an empty trailing page. Each mapping can
+        // appear once per matching province, hence the province multiplier.
+        let per_province = provinces.len().max(1) as u64;
+        let fetch_limit = limit.saturating_add(1).saturating_mul(per_province);
+        let mut raw_rows: Vec<(i32, i32, String, String)> = Vec::new();
 
-        raw_rows.extend(
-            mapping_product_in_store_to_symbol::Entity::find()
+        // Case 1: mapping is pinned to one exact store location.
+        {
+            let mut query = MappingProductInStoreToSymbol::find()
                 .select_only()
                 .column(stores::Column::Id)
                 .column(mapping_product_in_store_to_symbol::Column::Id)
                 .column(stores::Column::Name)
                 .column(store_locations::Column::Province)
+                .distinct()
                 .join_rev(
                     JoinType::InnerJoin,
-                    product_anchors::Entity::belongs_to(MappingProductInStoreToSymbol)
-                        .from(product_anchors::Column::Id)
-                        .to(mapping_product_in_store_to_symbol::Column::Id)
+                    stores::Entity::belongs_to(MappingProductInStoreToSymbol)
+                        .from(stores::Column::Id)
+                        .to(mapping_product_in_store_to_symbol::Column::Store)
                         .into(),
                 )
+                .join_rev(
+                    JoinType::InnerJoin,
+                    store_locations::Entity::belongs_to(MappingProductInStoreToSymbol)
+                        .from(store_locations::Column::Id)
+                        .to(mapping_product_in_store_to_symbol::Column::Location)
+                        .into(),
+                );
+            // Optional anchor/scope filter: legacy algorithm rows carry
+            // product_anchors, while mono/dev datasets may not. An empty
+            // SCOPES_FOR_FILTERING_BY_PROVINCES (or unset env) means no filter.
+            if !scopes.is_empty() {
+                query = query
+                    .join_rev(
+                        JoinType::InnerJoin,
+                        product_anchors::Entity::belongs_to(MappingProductInStoreToSymbol)
+                            .from(product_anchors::Column::Id)
+                            .to(mapping_product_in_store_to_symbol::Column::Id)
+                            .into(),
+                    )
+                    .filter(product_anchors::Column::Scope.is_in(scopes.clone()));
+            }
+            raw_rows.extend(
+                query
+                    .filter(mapping_product_in_store_to_symbol::Column::Location.is_not_null())
+                    .filter(mapping_product_in_store_to_symbol::Column::Id.gt(after))
+                    .filter(store_locations::Column::Province.is_in(provinces.to_vec()))
+                    .order_by_asc(mapping_product_in_store_to_symbol::Column::Id)
+                    .limit(fetch_limit)
+                    .into_tuple::<(i32, i32, String, String)>()
+                    .all(self.dbt(tenant_id))
+                    .await?,
+            );
+        }
+
+        // Case 2: mapping has no location pin, so it applies to every location
+        // of its store that belongs to one of the requested provinces.
+        {
+            let mut query = MappingProductInStoreToSymbol::find()
+                .select_only()
+                .column(stores::Column::Id)
+                .column(mapping_product_in_store_to_symbol::Column::Id)
+                .column(stores::Column::Name)
+                .column(store_locations::Column::Province)
+                .distinct()
                 .join_rev(
                     JoinType::InnerJoin,
                     stores::Entity::belongs_to(MappingProductInStoreToSymbol)
@@ -1775,43 +1791,59 @@ impl Investing {
                         .from(store_locations::Column::Store)
                         .to(stores::Column::Id)
                         .into(),
-                )
-                .filter(mapping_product_in_store_to_symbol::Column::Location.is_null())
-                .filter(stores::Column::Id.gt(after))
-                .filter(product_anchors::Column::Scope.is_in(scopes))
-                .filter(store_locations::Column::Province.is_in(provinces))
-                .group_by(mapping_product_in_store_to_symbol::Column::Id)
-                .group_by(store_locations::Column::Province)
-                .group_by(stores::Column::Name)
-                .group_by(stores::Column::Id)
-                .order_by_asc(stores::Column::Id)
-                .limit(limit)
-                .into_tuple::<(i32, i32, String, String)>()
-                .all(self.dbt(tenant_id))
-                .await?,
-        );
+                );
+            if !scopes.is_empty() {
+                query = query
+                    .join_rev(
+                        JoinType::InnerJoin,
+                        product_anchors::Entity::belongs_to(MappingProductInStoreToSymbol)
+                            .from(product_anchors::Column::Id)
+                            .to(mapping_product_in_store_to_symbol::Column::Id)
+                            .into(),
+                    )
+                    .filter(product_anchors::Column::Scope.is_in(scopes.clone()));
+            }
+            raw_rows.extend(
+                query
+                    .filter(mapping_product_in_store_to_symbol::Column::Location.is_null())
+                    .filter(mapping_product_in_store_to_symbol::Column::Id.gt(after))
+                    .filter(store_locations::Column::Province.is_in(provinces.to_vec()))
+                    .order_by_asc(mapping_product_in_store_to_symbol::Column::Id)
+                    .limit(fetch_limit)
+                    .into_tuple::<(i32, i32, String, String)>()
+                    .all(self.dbt(tenant_id))
+                    .await?,
+            );
+        }
 
-        raw_rows.sort_unstable_by_key(|(id, _, _, _)| *id);
+        // (store_id, mapping_id, store_name, province); pagination cursor is
+        // the mapping id (`after` in the next request).
+        raw_rows.sort_unstable_by_key(|(_, mapping_id, _, _)| *mapping_id);
         raw_rows.dedup();
-        raw_rows.truncate(limit as usize);
+        let mut mapping_ids: Vec<i32> = raw_rows.iter().map(|row| row.1).collect();
+        mapping_ids.dedup();
+        let keep: std::collections::HashSet<i32> =
+            mapping_ids.iter().copied().take(limit as usize).collect();
+        let next_after = if mapping_ids.len() as u64 > limit {
+            keep.iter().copied().max()
+        } else {
+            None
+        };
+        raw_rows.retain(|row| keep.contains(&row.1));
 
         Ok(PaginatedProductIdsByProvince {
             province_products_map: raw_rows.iter().fold(
                 HashMap::new(),
-                |mut acc, (product_id, store_id, store, province)| {
+                |mut acc, (store_id, mapping_id, store, province)| {
                     acc.entry(province.to_string()).or_default().push((
-                        *product_id,
                         *store_id,
+                        *mapping_id,
                         store.to_string(),
                     ));
                     acc
                 },
             ),
-            next_after: if raw_rows.len() == (limit as usize) {
-                raw_rows.last().map(|(id, _, _, _)| *id)
-            } else {
-                None
-            },
+            next_after,
         })
     }
 }

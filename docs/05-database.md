@@ -420,6 +420,16 @@ Tenant-facing `GET /api/<slug>/v2/investing/api-map/{name}` performs a `sys_api_
 and `investing/src/ohcl.rs` converts canonical resolutions to SimpleFX `cPeriod`
 seconds. Findaily home SSR uses `XAUUSD` daily candles plus VCB USD sell rate
 for the world card; the browser keeps it live through the SSE bridge.
+Regional gold prices (`GET /api/<slug>/v2/investing/prices/by-province/{provinces}`)
+mirror algorithm's contract: a JSON array with one `{ prices: { data, next_after } }`
+entry per requested province, `data` keyed by store name (`buy`/`sell` divided by
+optional `degree`), `limit` 1–10, at most 5 provinces, and `after` paginating by
+`ohcl_mapping_product_in_store_to_symbol.id`. Mappings with an explicit `location` or
+`location IS NULL` (joined through all store locations in the province) are matched;
+`SCOPES_FOR_FILTERING_BY_PROVINCES` optionally enables the legacy
+`ohcl_product_anchors.scope` filter (unset/empty skips the anchor join). Findaily
+home's “Giá vàng theo vùng miền” table calls this endpoint on mount and on region
+change (`degree=10000000` converts VND/lượng to triệu đồng/chỉ).
 Investing GraphQL legacy-compatible (`goldMarketList`/`storeList`/`storeDetail`/
 `storeStatusList`/`locationList`, mutation `upsertStoreProduct`) được merge vào
 GraphQL chung `POST /api/<slug>/v1/graphql` cùng storefront query — yêu cầu auth
