@@ -124,6 +124,7 @@ Because it is a separate listener, it cannot be reached through the public block
 | `~ ^/api/[a-z0-9-]+/v[0-9]+/feedback$` | `backend` | bypass | `limit_req zone=feedback` (§10) | Feedback write; must precede the generic REST regex |
 | `~ ^/api/[a-z0-9-]+/v[0-9]+/ingest/` | `backend` | bypass | `limit_req zone=ingest` + `client_max_body_size 16m`; backend HMAC (§10) | Chunked catalog ingest (producer scripts, `docs/08 §3.8`); must precede the generic REST regex |
 | `~ ^/api/[a-z0-9-]+/v[0-9]+/` | `backend` | bypass | none | Public REST for islands, any API version; never cached |
+| `GET /api/admin/v1/api-map/{id}` | `backend` | bypass | none (static public rule in `map/01-jwt.conf`) | Generic `sys_api_map` executor; tenant resolved from `Host`. `ws://`/`wss://` rows stream SSE (`proxy_buffering off`, long `proxy_read_timeout` on `location /api/`); HTTP rows return `{"query": ...}`. Only numeric-id GET is public; other `/api/admin/*` paths and non-GET methods stay protected |
 | `^~ /img/` | `backend`/S3 | bypass (backend sets cache headers) | none (filemap roles pending, S3.2) | Filemap lookup (exact `src` first, then longest prefix) + tenant S3 prefix whitelist; exact `mode=redirect` rows return `302` (`public, max-age=300`, `nosniff`); default image on miss. Wired in `conf/nginx/vhost/99-assets.conf`; fixtures may still use public `/images/…` |
 | `~ ^/api/webhook/[a-z0-9-]+$` | `backend` | bypass | backend HMAC | Rebuild webhook |
 | `~ ^/api/([a-z0-9-]+)/graphql$` | — | — | `308` → `/api/$1/v1/graphql` | **Temporary** pre-versioning GraphQL alias (remove after the release following 2026-12-13) |
@@ -133,7 +134,7 @@ Because it is a separate listener, it cannot be reached through the public block
 Notes:
 
 - `^~` prefixes (`/staff/`, `/api/staff/`, `/api/admin/`, `/internal/`) stop regex evaluation, so the generic REST/GraphQL regexes cannot capture them.
-- `/api/admin/` is blocked at the edge even though the REST regex would match `/api/admin/v1/*`. The backend also fails closed, so this is defence in depth.
+- `/api/admin/` is blocked at the edge even though the REST regex would match `/api/admin/v1/*`. The backend also fails closed, so this is defence in depth. The single exception is `GET /api/admin/v1/api-map/{id}`: the `$jwt_required` map in `conf/nginx/map/01-jwt.conf` marks only that numeric-id GET (with optional trailing slash) as `0`/public before the admin rule; POST and any other `/api/admin/*` path still require auth. This keeps the generic `sys_api_map` executor in the admin namespace while exposing it publicly only through static nginx routing.
 - `/internal/` is the edge-to-backend control surface (see §8). It must never be reachable publicly.
 - **GraphQL runs on the single public port.** Astro calls `http://127.0.0.1:80/api/<slug>/v1/graphql`. `graphql_gate()` allows the request only when `remote_addr` is in `INTERNAL_GRAPHQL_ALLOW_CIDRS`; otherwise it returns `404` (not `403`, to avoid revealing the endpoint). External Cloudflare traffic is never in the allowlist. **Build machines** (Zalo/Telegram) use the same path from outside with a Bearer token (§6.7): loopback (SSR, no token) and external (token required) are two branches of one location — there is no separate public GraphQL path (`plans/dot-3b-render-graphql.md` RG3). Versioning: all tenant API regexes accept any `v<N>` segment (`docs/architecture.md §4`); an unknown version simply has no backend route (`404`).
 - **Ingest is a producer surface, not a public one.** The dedicated `ingest` location (own rate zone, 16 MB body cap) must precede the generic REST regex; authentication is the backend HMAC (`docs/08 §3.8`), nginx adds no identity headers for it.
@@ -310,6 +311,7 @@ the public Unix socket:
 | `GET /api/admin/v1/tenant/{host}/id` | bare tenant id string | host → tenant id |
 | `GET /api/admin/v1/tenant/{host}/auth-config?name=<oidc>` | `{ "auth": { ...decrypted secrets... } }` | OIDC/JWT config for the edge login/session flow |
 | `POST /api/admin/v1/token/introspect` | `{ "active": bool, "tenant_id"?: int, "user_id"?: string }` | `abt_` base-token resolution (§6.7); wired for `abt_`, not yet called by an nginx location |
+| `GET /api/admin/v1/api-map/{id}` | HTTP row: `{ "query": ... }`; WS row: `text/event-stream` | Generic `sys_api_map` executor, tenant-scoped by `Host`; publicly reachable only for GET numeric ids via the static nginx map rule. Query args are sorted and substituted into `{}`/`:0` placeholders; WS rows require `?symbol=...` when the frame template uses `["{}"]` |
 
 Rules for the lookup namespace:
 

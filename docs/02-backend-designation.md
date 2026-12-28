@@ -195,6 +195,7 @@ Unix socket (`/var/run/backend.sock`):
 | `GET /api/admin/v1/tenant/{host}/id` | bare tenant id string | host → tenant id (slug) |
 | `GET /api/admin/v1/tenant/{host}/auth-config?name=<idp>` | `{ "auth": { ...decrypted secrets... } }` | OIDC/JWT config for the edge login/session flow |
 | `POST /api/admin/v1/token/introspect` | `{ "active": bool, "tenant_id"?: int, "user_id"?: string }` | `abt_` resolution; wired, not yet called by an nginx location |
+| `GET /api/admin/v1/api-map/{id}` | HTTP row: `{ "query": ... }`; `ws://`/`wss://` row: `text/event-stream` SSE | Generic `sys_api_map` executor (tenant from `Host`); only this GET path is exposed publicly by the static rule in `conf/nginx/map/01-jwt.conf` |
 
 Rules for the lookup namespace:
 
@@ -202,4 +203,5 @@ Rules for the lookup namespace:
 - An unknown host gets `404`; an absent provider or unavailable `MASTER_KEY` gets `503`. Fail closed in every case.
 - Answers come from Postgres (`sys_tenant`, `sys_oidc`) with secrets decrypted by `MASTER_KEY` per request. They do not need the in-RAM bundle.
 - Responses expose only the fields the edge needs: no `rules`, `files`, theme, or UI document.
-- These are admin namespace paths, not REST v1 tenant routes, and they are never exposed to browsers.
+- These are admin namespace paths, not REST v1 tenant routes, and they are never exposed to browsers — except the explicit public GET exposure of `/api/admin/v1/api-map/{id}` configured statically in `conf/nginx/map/01-jwt.conf`; all other `/api/admin/*` paths remain protected.
+- `api-map/{id}` resolves the tenant from `Host` and scopes the `sys_api_map` lookup to that tenant. Adding a new feed only needs a `sys_api_map` row (and a static nginx route if a different URL is desired); no Rust route change is required.

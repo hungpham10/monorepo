@@ -181,6 +181,10 @@ ON CONFLICT DO NOTHING;
 SELECT setval(pg_get_serial_sequence('ohcl_symbols', 'id'), COALESCE(MAX(id), 1)) FROM ohcl_symbols;
 
 -- ===== sys_api_map cho tenant findaily (algo 04, tenant_id 1/3 -> 4) =====
+-- Mỗi row được gọi qua executor chung GET /api/admin/v1/api-map/{id} (id do
+-- DB cấp, tenant resolve từ Host) hoặc route tenant-facing
+-- /api/<slug>/v2/investing/api-map/{name}. Row 9 là SimpleFX WS -> SSE
+-- (cần ?symbol=XAUUSD khi gọi vì stream.send dùng placeholder ["{}"]).
 -- Chuyển đổi dữ liệu sang PostgreSQL sử dụng ON CONFLICT để thay thế INSERT IGNORE
 INSERT INTO sys_api_map (id, tenant_id, mode, name, url, parser) VALUES
 (1, 4, 4, 'get-all-symbols-in-vn30', 'https://bgapidatafeed.vps.com.vn/getlistckindex/VN30', '["Iter"]'),

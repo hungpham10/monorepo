@@ -269,6 +269,14 @@ tables (`sys_streams`, `sys_sinks`, `sys_link_streams_to_sinks`) were **not** po
   Optional `keepalive_secs` (default 15) emits `: keepalive\n\n`; optional
   `reconnect_secs` (default 3) controls reconnect after close/error. HTTP rows leave
   `stream` NULL and keep the existing JSON `{"query": ...}` response.
+- Generic executor: `GET /api/admin/v1/api-map/{id}` (admin-owned handler, tenant
+  resolved from `Host`) runs any `sys_api_map` row by `id` with the same HTTP/WS
+  semantics. Only this GET numeric-id path is exposed publicly via the static
+  `$jwt_required` rule in `conf/nginx/map/01-jwt.conf`; the rest of `/api/admin/`
+  stays protected. Nginx `/api/` disables proxy buffering (`proxy_buffering off`,
+  long `proxy_read_timeout`) so SSE events stream immediately. Adding a new feed
+  requires only a `sys_api_map` row (plus a static nginx route if a separate
+  endpoint is wanted), not a backend code change.
 - `sys_table_map(tenant_id, name)` unique; `schema` is `{"columns":[{"name","kind"}]}`
   with `kind` in `i32|i64|string|real`. `backend`: 0 Unknown, 1 Rdbms, 2 Duckdb
   (only Rdbms is implemented).

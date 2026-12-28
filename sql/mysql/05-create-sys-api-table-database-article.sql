@@ -1,6 +1,10 @@
 -- Bảng sys_*: API/table registry + article map, port từ algorithm/sql (trừ streams/sinks).
 -- Logic: crates/features/dynapi + crates/features/dyntables + crates/features/admin/src/content.rs
 -- (xem bản Postgres để biết ngữ nghĩa cột).
+-- sys_api_map executor chung: GET /api/admin/v1/api-map/{id} (tenant từ Host;
+-- HTTP -> {"query": ...}, ws://|wss:// -> SSE qua cột `stream`); thêm nguồn mới
+-- chỉ cần thêm row, không cần code Rust. Chỉ GET numeric id được mở public qua
+-- rule tĩnh trong conf/nginx/map/01-jwt.conf.
 
 CREATE TABLE IF NOT EXISTS `sys_api_map` (
   `id` BIGINT PRIMARY KEY AUTO_INCREMENT,
