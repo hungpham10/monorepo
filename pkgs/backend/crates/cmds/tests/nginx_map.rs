@@ -199,6 +199,24 @@ fn admin_namespace_is_protected() {
     }
 }
 
+#[test]
+fn admin_api_map_executor_is_public_get_only() {
+    let map = JwtMap::load();
+    // Static nginx exposure for the generic DynApi executor. Tenant is
+    // resolved from Host by the backend, so no Bearer is needed.
+    for uri in ["/api/admin/v1/api-map/9", "/api/admin/v1/api-map/9/"] {
+        assert_eq!(map.classify("GET", uri), PUBLIC, "GET {uri} must be public");
+    }
+    // Only GET, only numeric ids under the exact path stay public.
+    assert_eq!(map.classify("POST", "/api/admin/v1/api-map/9"), PROTECTED);
+    assert_eq!(map.classify("GET", "/api/admin/v1/api-map/abc"), PROTECTED);
+    assert_eq!(
+        map.classify("GET", "/api/admin/v1/api-map/9/extra"),
+        PROTECTED
+    );
+    assert_eq!(map.classify("GET", "/api/admin/v1/api-map/"), PROTECTED);
+}
+
 /// Parsed `map $uri $oidc_name` block: first matching regex wins, else default.
 struct OidcNameMap {
     default: String,

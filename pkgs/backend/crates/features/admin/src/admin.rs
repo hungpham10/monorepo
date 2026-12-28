@@ -12,6 +12,9 @@
 //! Both are sensitive: they must stay on the internal unix socket and never
 //! be exposed on the public TCP listener.
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use actix_web::{HttpResponse, web};
 use auth::{Oidc, OidcColumn};
 use crypto::{MasterKey, open};
@@ -242,18 +245,96 @@ pub async fn token_introspect(
     }
 }
 
+fn api_map_error(error: dynapi::DynApiError) -> HttpResponse {
+    match error {
+        dynapi::DynApiError::NotFound(message) => not_found(&message),
+        other => HttpResponse::BadGateway()
+            .json(serde_json::json!({ "error": format!("api-map failed: {other}") })),
+    }
+}
+
+/// Generic `sys_api_map` executor: `GET /api/admin/v1/api-map/{id}`.
+///
+/// The tenant is resolved from `Host` (the same host nginx forwards from the
+/// public request), so a row can only be read by its owning tenant. HTTP rows
+/// return `{ "query": ... }`; rows with a `ws://`/`wss://` URL stream SSE.
+async fn api_map(
+    req: actix_web::HttpRequest,
+    path: web::Path<i64>,
+    query: web::Query<HashMap<String, String>>,
+    db: web::Data<DatabaseConnection>,
+    api: web::Data<Arc<dynapi::DynApiService>>,
+) -> HttpResponse {
+    let id = path.into_inner();
+    let host = match req
+        .headers()
+        .get(actix_web::http::header::HOST)
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.trim().to_ascii_lowercase())
+        .filter(|value| !value.is_empty())
+    {
+        Some(host) => host,
+        None => return not_found("missing Host"),
+    };
+    let tenant_id = match TenantStore::new(db.get_ref().clone())
+        .tenant_id_by_host(&host)
+        .await
+    {
+        Ok(Some(id)) => id,
+        Ok(None) => return not_found(&format!("not found host {host}")),
+        Err(error) => return internal_error(&format!("get tenant id: {error}")),
+    };
+
+    let mut keys: Vec<&String> = query.keys().collect();
+    keys.sort();
+    let args: Vec<String> = keys.iter().filter_map(|k| query.get(*k).cloned()).collect();
+
+    match api
+        .open_stream_by_api_id(tenant_id, id, args.clone(), HashMap::new())
+        .await
+    {
+        Ok(Some(stream)) => {
+            return HttpResponse::Ok()
+                .content_type("text/event-stream")
+                .insert_header(("Cache-Control", "no-cache"))
+                .insert_header(("X-Accel-Buffering", "no"))
+                .streaming(stream);
+        }
+        Ok(None) => {}
+        Err(error) => return api_map_error(error),
+    }
+
+    match api
+        .perform_api_by_api_id(tenant_id, id, vec![], args, HashMap::new(), None)
+        .await
+    {
+        Ok((data, _)) => HttpResponse::Ok().json(serde_json::json!({ "query": data })),
+        Err(error) => api_map_error(error),
+    }
+}
+
 /// Register the admin tenant/helper routes on the public app.
-pub fn configure() -> impl Fn(&mut web::ServiceConfig) + Send + Sync + 'static {
+///
+/// When `api_map` is `Some((db, registry))`, the generic
+/// `GET /api/admin/v1/api-map/{id}` executor is mounted too.
+pub fn configure(
+    api_map_ctx: Option<(DatabaseConnection, Arc<dynapi::DynApiService>)>,
+) -> impl Fn(&mut web::ServiceConfig) + Send + Sync + 'static {
     move |cfg: &mut web::ServiceConfig| {
-        cfg.service(
-            web::scope("/api/admin/v1")
-                .route("/tenant/{host}/id", web::get().to(tenant_id))
-                .route(
-                    "/tenant/{host}/auth-config",
-                    web::get().to(tenant_auth_config),
-                )
-                .route("/token/introspect", web::post().to(token_introspect)),
-        );
+        let mut scope = web::scope("/api/admin/v1")
+            .route("/tenant/{host}/id", web::get().to(tenant_id))
+            .route(
+                "/tenant/{host}/auth-config",
+                web::get().to(tenant_auth_config),
+            )
+            .route("/token/introspect", web::post().to(token_introspect));
+        if let Some((db, api)) = api_map_ctx.clone() {
+            scope = scope
+                .app_data(web::Data::new(db))
+                .app_data(web::Data::new(api))
+                .route("/api-map/{id}", web::get().to(api_map));
+        }
+        cfg.service(scope);
     }
 }
 

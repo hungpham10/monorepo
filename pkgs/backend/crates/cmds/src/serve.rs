@@ -132,12 +132,14 @@ pub async fn run(
 
     // Investing (OHCL/gold) — cần DB + MASTER_KEY (seal DSN/token). Thiếu
     // một trong hai thì không mount route nào (không crash listener).
+    let mut api_map_ctx: Option<(sea_orm::DatabaseConnection, Arc<dynapi::DynApiService>)> = None;
     let investing_svc: Option<Arc<investing::InvestingService>> =
         match (std::env::var("DATABASE_URL"), crypto::MasterKey::from_env()) {
             (Ok(url), Ok(master_key)) => match sea_orm::Database::connect(&url).await {
                 Ok(db) => {
                     let token_store = Arc::new(token::TokenStore::new(db.clone(), master_key, 300));
                     let registry = Arc::new(dynapi::DynApiService::new(db.clone()));
+                    api_map_ctx = Some((db.clone(), registry.clone()));
                     match investing::InvestingService::new(db, registry, token_store) {
                         Ok(svc) => {
                             eprintln!("investing: /api/<slug>/v1|v2/investing enabled");
@@ -176,7 +178,7 @@ pub async fn run(
     // Admin tenant lookup endpoints (/api/admin/v1/tenant/{host}/id and
     // /auth-config) used by nginx to resolve hosts. Registered globally so
     // they exist regardless of which tenants are in the bundle.
-    configures.push(std::sync::Arc::new(admin::configure()));
+    configures.push(std::sync::Arc::new(admin::configure(api_map_ctx)));
 
     let mut bundle_loaded = false;
     // Bundle + its runtimes, kept alive so the X1.5 reload watcher can

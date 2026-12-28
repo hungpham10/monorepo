@@ -396,7 +396,11 @@ SQL: `sql/*/08-create-ohcl-tables.sql`; seed findaily: `sql/postgres/52-seed-fin
 sitemap `/gia-vang`, ...). Logic: crate `features/investing`
 (actix, mount `/api/<slug>/v1|v2/investing/...` khi có `DATABASE_URL`+`MASTER_KEY`):
 v1 candles/brokers/resolutions/products/symbols, v2 stores/prices.
-`GET /api/<slug>/v2/investing/api-map/{name}` performs a `sys_api_map` row
+The generic admin-owned executor `GET /api/admin/v1/api-map/{id}` (tenant from
+`Host`) executes any `sys_api_map` row by id (HTTP → `{"query": ...}`, WS → SSE);
+nginx exposes only this GET path publicly via the static rule in
+`conf/nginx/map/01-jwt.conf`, while the rest of `/api/admin/` stays protected.
+Tenant-facing `GET /api/<slug>/v2/investing/api-map/{name}` performs a `sys_api_map` row
 (tỷ giá: `get-exchange-rate-from-vcb`); URL/parser/ttl nằm trong DB. Rows with a
 `ws://`/`wss://` URL (e.g. `simplefx-xauusd-quotes` → SimpleFX
 `wss://web-quotes-core.simplefx.com/websocket/quotes`) are streamed as

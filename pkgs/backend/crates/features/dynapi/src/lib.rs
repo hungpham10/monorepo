@@ -615,6 +615,28 @@ impl DynApiService {
         let api = self
             .get_api_schema_by_name(tenant_id, name, ApiType::Read)
             .await?;
+        self.open_stream_for_api(api, args, headers)
+    }
+
+    /// Same as [`Self::open_stream_by_api_name`] but addressed by the numeric
+    /// `sys_api_map.id` row (scoped to `tenant_id`).
+    pub async fn open_stream_by_api_id(
+        &self,
+        tenant_id: i64,
+        query_id: i64,
+        args: Vec<String>,
+        headers: HashMap<String, String>,
+    ) -> DynApiResult<Option<ApiStream>> {
+        let api = self.get_api_schema_by_id(tenant_id, query_id).await?;
+        self.open_stream_for_api(api, args, headers)
+    }
+
+    fn open_stream_for_api(
+        &self,
+        api: Api,
+        args: Vec<String>,
+        headers: HashMap<String, String>,
+    ) -> DynApiResult<Option<ApiStream>> {
         let url = substitute_url(
             api.url
                 .as_deref()
