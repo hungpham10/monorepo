@@ -8,15 +8,16 @@
 /**
  * Bật/tắt từng khối của tenant. `false` = ẩn khỏi menu, bỏ khối trên trang
  * chủ và route trả 404. Home hiện bật bảng giá quốc gia + tỷ giá
- * Vietcombank (khối design 2:298 / 2:499); các trang chi tiết đang tắt để
- * chưa mở route.
+ * Vietcombank (khối design 2:298 / 2:499); trang Tiệm Vàng (`/gia-vang`,
+ * `/gia-vang/[store]`) bật để tra cứu giá vàng theo từng tiệm; các trang
+ * chi tiết khác đang tắt để chưa mở route.
  */
 export const findailyFeatures = {
   goldPriceTable: true,
   exchangeRate: true,
   technicalAnalysis: false,
   bankRates: false,
-  storeDirectory: false,
+  storeDirectory: true,
 };
 
 export type FindailyFeature = keyof typeof findailyFeatures;

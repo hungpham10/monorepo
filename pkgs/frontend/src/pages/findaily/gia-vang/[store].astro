@@ -10,8 +10,8 @@ import type { SiteConfig } from '../../../env.d.ts';
 
 // Chi tiết một tiệm vàng (port từ finpathvn `gia-vang/[store]`): SSR theo
 // param store (không getStaticPaths như bản gốc static — route này phải
-// resolve tenant theo Host nên giữ SSR như mọi trang mono). Đang tắt tạm
-// cùng cờ `storeDirectory` trong `sites/findaily/config.ts`.
+// resolve tenant theo Host nên giữ SSR như mọi trang mono). Bật/tắt cùng cờ
+// `storeDirectory` trong `sites/findaily/config.ts`.
 const site = Astro.locals.site as SiteConfig | null;
 if (!site || site.slug !== 'findaily') {
   return new Response('Not found', { status: 404 });
