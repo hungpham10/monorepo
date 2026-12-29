@@ -64,8 +64,9 @@
   }
 
   .lc-chip-active {
-    @apply flex flex-col items-center justify-center gap-[8px] border border-primary bg-primary/5 text-text border-primary rounded-md;
+    @apply flex flex-col items-center justify-center gap-[8px] border border-primary text-text rounded-md min-h-[184px] min-w-[164px];
     padding: 16px 0 16px 0;
+    background: var(--chip-bg, var(--lc-cream, #fcf0dd));
   }
 
   /* Figma: label Lato 600 16px / lh 24px */

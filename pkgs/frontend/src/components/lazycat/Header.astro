@@ -44,7 +44,7 @@ const navigation = await loadNavigation(site, ssrHost);
 
 <header class={homeSearch ? 'lc-header lc-header-home' : 'lc-header'}>
   <div class={homeSearch ? 'lc-chips-bg' : undefined}>
-    <div class="grid grid-cols-[1fr_auto_1fr] items-center w-full px-4">
+    <div class="grid grid-cols-[1fr_auto_1fr] items-center w-full px-4 min-h-[78px]">
       <span aria-hidden="true"></span>
       <!-- Logo: petverse dùng SVG vector chính thức 54×62; tenant khác fallback text -->
       <a href="/" class="lc-logo justify-self-center" aria-label={site?.brand ?? 'Lazy Cat Petverse'}>

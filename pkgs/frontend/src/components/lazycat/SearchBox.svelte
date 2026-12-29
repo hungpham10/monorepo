@@ -344,20 +344,20 @@
   <div class="lc-search-field-wrap">
     <div class="lc-search-input-wrap">
       <svg
-        width="16"
-        height="16"
-        viewBox="0 0 16 16"
+        width="20"
+        height="20"
+        viewBox="0 0 20 20"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
       >
-        <circle cx="7" cy="7" r="5" stroke="#6B7280" stroke-width="1.2" />
+        <circle cx="9" cy="9" r="6" stroke="#6B7280" stroke-width="1.4" />
         <line
-          x1="11"
-          y1="11"
-          x2="14"
-          y2="14"
+          x1="13.5"
+          y1="13.5"
+          x2="17"
+          y2="17"
           stroke="#6B7280"
-          stroke-width="1.2"
+          stroke-width="1.4"
           stroke-linecap="round"
         />
       </svg>

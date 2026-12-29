@@ -63,13 +63,25 @@ body {
 
 /* Wrapper toàn bộ nội dung home header (logo + search) khi homeSearch. */
 .lc-chips-bg {
+  position: relative;
+  isolation: isolate;
   width: 100%;
+}
+
+/* Figma: nền kem + minh hoạ dừng trước đáy nút "Tìm Kiếm" 10px; phần dưới
+   nút nằm trên nền trắng. Dùng lớp ::before để không phủ kín nút. */
+.lc-chips-bg::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 10px 0;
+  z-index: -1;
   border-radius: 0 0 16px 16px;
   background-color: #fcf6e3;
   background-image: url('/img/products/41413422_8902308-1.svg');
   background-position: center center;
   background-repeat: no-repeat;
   background-size: cover;
+  pointer-events: none;
 }
 
 .lc-logo {
@@ -106,24 +118,31 @@ body {
 
 /* Search - Figma: field 259×40, default container 345×40, Outline button 80×40 */
 .lc-search-wrap {
-  @apply w-full max-w-[393px] mx-auto px-4 mt-4;
+  @apply w-full max-w-[393px] mx-auto;
+  padding: 0 24px;
+  margin-top: 16px;
 }
 
 .lc-search-heading {
-  @apply text-[24px] font-semibold leading-[31.2px] text-text text-center mb-2;
+  @apply text-[24px] font-semibold leading-[31.2px] text-text text-center;
   font-family: Lato, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  margin-bottom: 16px;
 }
 
 .lc-search-field-wrap {
-  @apply w-[345px] flex items-center justify-between gap-1.5 mt-1;
+  @apply w-full flex items-center justify-between gap-1.5;
 }
 
 .lc-search-input-wrap {
-  @apply flex-1 min-w-0 flex items-center gap-2 border border-gray-200 rounded-md px-3 py-1.5 h-[40px];
+  @apply flex-1 min-w-0 flex items-center gap-1 h-[40px] px-3;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
 }
 
 .lc-search-input {
   @apply w-full outline-none;
+  background: transparent;
   font-family: var(--font-lato);
   font-weight: 400;
   font-size: 14px;
@@ -133,7 +152,7 @@ body {
 .lc-search-outline-btn {
   @apply w-[80px] h-[40px] shrink-0;
   border: 1px solid #cbd5e1;
-  border-radius: 4px;
+  border-radius: 6px;
   color: var(--lc-ink);
   background: #ffffff;
   font-family: var(--font-lato);
@@ -143,7 +162,8 @@ body {
 }
 
 .lc-search-main-btn {
-  @apply w-[345px] h-[37px] rounded-md mt-2 mx-auto;
+  @apply w-full h-[40px] rounded-md mx-auto;
+  margin-top: 16px;
   background: var(--lc-cta);
   color: var(--lc-ink);
   font-family: var(--font-lato);
@@ -184,7 +204,7 @@ body {
 
 /* Chips - Figma: Chip 224×24, các chip con 80×24 / 136×24 */
 .lc-chips-wrap {
-  @apply w-full max-w-[393px] mx-auto px-4 mt-4;
+  @apply w-full max-w-[393px] mx-auto px-4 mt-6;
 }
 
 .lc-chip {
@@ -241,7 +261,8 @@ body {
 
 /* Product Grid - Figma: 345 rộng = 2 card 164 + gap 17; card 164×342 */
 .lc-product-grid-wrap {
-  @apply w-full max-w-[393px] mx-auto px-4 mt-4;
+  @apply w-full max-w-[393px] mx-auto mt-4;
+  padding: 0 24px;
 }
 
 .lc-product-grid {
