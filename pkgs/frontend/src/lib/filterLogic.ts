@@ -24,6 +24,32 @@ export function labelFor(value: string, cats: FilterCategory[] = []): string {
 }
 
 /**
+ * Chip lọc Figma (Lazy cat design system): nền/chữ theo từng value. Dùng chung
+ * cho chip lọc đang chọn trên /search và chip loại/độ tuổi ở trang detail.
+ */
+export const CHIP_TONES: Record<string, { bg: string; fg: string }> = {
+  dry: { bg: '#E8F0FE', fg: '#2456A6' },
+  wet: { bg: '#FCE8D5', fg: '#9A4D16' },
+  treat: { bg: '#F9E2E7', fg: '#A83252' },
+  kitten: { bg: '#E4F2E8', fg: '#315D43' },
+  adult: { bg: '#EDF3EE', fg: '#315D43' },
+  senior: { bg: '#E8EDE7', fg: '#526357' },
+  all: { bg: '#F0F3F0', fg: '#526357' },
+  kidney: { bg: '#F0ECF8', fg: '#68518D' },
+  urinary: { bg: '#E8F0FE', fg: '#2456A6' },
+  weight: { bg: '#FBF0DF', fg: '#89652E' },
+  hairball: { bg: '#F7EBEF', fg: '#92536A' },
+  digestive: { bg: '#EAF3EF', fg: '#416B59' },
+  skin: { bg: '#FCE8D5', fg: '#9A4D16' },
+  neutered: { bg: '#F9E2E7', fg: '#A83252' },
+};
+
+/** Figma chỉ định nghĩa màu cho 3 nhóm trên; nhóm khác (giá, thương hiệu) giữ trung tính. */
+export function chipTone(value: string | undefined): { bg: string; fg: string } {
+  return (value && CHIP_TONES[value]) || { bg: '#F3F4F6', fg: '#2A4659' };
+}
+
+/**
  * Khoảng giá Figma là nhãn UI; API chỉ nhận `price_min`/`price_max` số (VND).
  * `max` hiểu là cận trên (demo lọc `min ≤ giá < max`).
  */

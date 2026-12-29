@@ -3,6 +3,7 @@
   import { imageUrl } from '../../lib/images';
   import CdnImage from '../shared/CdnImage.svelte';
   import { dmb } from '../../lib/demoSnapshot';
+  import { chipTone } from '../../lib/filterLogic';
   import type { Product } from '../../lib/mocks/products';
 
   /** Id sản phẩm từ route `/product/[id]` (CSR: island tự fetch detail). */
@@ -118,13 +119,17 @@
     <p class="lc-detail-note">Sản phẩm không tồn tại hoặc đã bị gỡ.</p>
     <a class="lc-detail-btn" href="/">Quay lại trang chủ</a>
   {:else}
-    <!-- Breadcrumb -->
+    <!-- Breadcrumb: Figma 3957:12212 — Lato 400 14/21, chevron 20×20 -->
     <nav class="lc-breadcrumb" aria-label="Breadcrumb">
       <a href="/">Trang Chủ</a>
-      <span aria-hidden="true">›</span>
+      <svg class="lc-breadcrumb-chevron" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <path d="M7.5 5l5 5-5 5" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
       {#if product.brand}
         <a href={`/search?brand=${encodeURIComponent(product.brand)}`}>{product.brand}</a>
-        <span aria-hidden="true">›</span>
+        <svg class="lc-breadcrumb-chevron" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <path d="M7.5 5l5 5-5 5" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
       {/if}
       <span class="lc-breadcrumb-current">{product.name}</span>
     </nav>
@@ -133,21 +138,34 @@
       <CdnImage src={imageUrl(product.image_url)} alt={product.name} class="lc-detail-img" />
     {/if}
 
+    <!-- Brand and name: Figma 3949:11865 — brand 12/18, tên 16/24 600, giá 14/21, chip -->
     <div class="lc-detail-head">
       {#if product.brand}<p class="lc-detail-brand">{product.brand}</p>{/if}
       <h1 class="lc-detail-title">{product.name}</h1>
       <p class="lc-detail-price">{product.price}</p>
-      <div class="lc-detail-chips">
-        <span class="lc-chip lc-chip-type">{TYPE_LABELS[product.product_type] ?? product.product_type}</span>
-        <span class="lc-chip lc-chip-stage">{STAGE_LABELS[product.life_stage] ?? product.life_stage}</span>
-      </div>
-      <div class="lc-detail-meta">
-        {#if dmbProtein != null}<span>🥩 ĐẠM (DMB) {dmbProtein}%</span>{/if}
-        {#if dmbCarb != null}<span>🌾 CARB (DMB) {dmbCarb}%</span>{/if}
-      </div>
+      {#if product.product_type || product.life_stage}
+        <div class="lc-detail-chips">
+          {#if product.product_type}
+            <span
+              class="lc-detail-tag"
+              style={`--tag-bg: ${chipTone(product.product_type).bg}; --tag-fg: ${chipTone(product.product_type).fg}`}
+            >
+              {TYPE_LABELS[product.product_type] ?? product.product_type}
+            </span>
+          {/if}
+          {#if product.life_stage}
+            <span
+              class="lc-detail-tag"
+              style={`--tag-bg: ${chipTone(product.life_stage).bg}; --tag-fg: ${chipTone(product.life_stage).fg}`}
+            >
+              {STAGE_LABELS[product.life_stage] ?? product.life_stage}
+            </span>
+          {/if}
+        </div>
+      {/if}
     </div>
 
-    <!-- Tabs -->
+    <!-- Tabs: Figma 3949:12041 — cao 42px, Lato 16/24, active cam 600 + gạch 2px #FBAB45 -->
     <div class="lc-tabs" role="tablist" aria-label="Thông tin sản phẩm">
       <button
         class="lc-tab"
@@ -181,10 +199,20 @@
     {#if tab === 'noi-bat'}
       <div class="lc-tab-panel">
         {#each product.highlights ?? [] as h}
-          <p class="lc-callout lc-callout-good">{h}</p>
+          <div class="lc-callout lc-callout-good">
+            <svg class="lc-callout-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M4.5 12.5l5 4.5 10-10.5" stroke="#00A52F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <p>{h}</p>
+          </div>
         {/each}
         {#each product.warnings ?? [] as w}
-          <p class="lc-callout lc-callout-warn">{w}</p>
+          <div class="lc-callout lc-callout-warn">
+            <svg class="lc-callout-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" stroke="#E31134" stroke-width="2" stroke-linecap="round" />
+            </svg>
+            <p>{w}</p>
+          </div>
         {/each}
         {#if !(product.highlights?.length) && !(product.warnings?.length)}
           <p class="lc-detail-note">Chưa có điểm nổi bật cho sản phẩm này.</p>
@@ -231,7 +259,6 @@
               {/if}
               <p class="lc-related-brand">{p.brand}</p>
               <p class="lc-related-name">{p.name}</p>
-              <p class="lc-related-price">{p.price}</p>
             </a>
           {/each}
         </div>
@@ -252,12 +279,11 @@
     font-size: 14px;
     line-height: 21px;
   }
+  .lc-breadcrumb-chevron {
+    flex-shrink: 0;
+  }
   .lc-breadcrumb-current {
     color: var(--lc-ink, #2a4659);
-  }
-  .lc-detail-img {
-    @apply w-full rounded-md object-cover;
-    aspect-ratio: 1 / 1;
   }
   .lc-detail-brand {
     @apply text-xs;
@@ -273,62 +299,76 @@
     font-family: var(--font-lato);
     font-size: 16px;
     line-height: 24px;
-    margin-top: 2px;
   }
   .lc-detail-price {
-    @apply text-sm mt-1;
+    @apply text-sm;
     color: var(--lc-ink, #2a4659);
     font-family: var(--font-lato);
     font-size: 14px;
     line-height: 21px;
   }
+  /* Figma: chip 24px cao, padding 3/12, Lato 400 12/18, màu theo value */
   .lc-detail-chips {
-    @apply flex flex-wrap gap-2 mt-2;
+    @apply flex flex-wrap justify-center gap-2 mt-2;
   }
-  .lc-chip {
-    @apply h-[24px] inline-flex items-center px-2 rounded-full text-xs;
+  .lc-detail-tag {
+    @apply h-[24px] inline-flex items-center rounded-full;
+    padding: 3px 12px;
+    background: var(--tag-bg, #f3f4f6);
+    color: var(--tag-fg, #2a4659);
     font-family: var(--font-lato);
     font-weight: 400;
     font-size: 12px;
     line-height: 18px;
-    color: var(--lc-ink, #2a4659);
   }
-  .lc-chip-type {
-    background: #e8f0fe;
-  }
-  .lc-chip-stage {
-    background: #edf3ee;
-  }
-  .lc-detail-meta {
-    @apply flex gap-3 mt-1 text-sm text-gray-600;
-    font-family: var(--font-lato);
-    font-size: 14px;
-    line-height: 21px;
-  }
+  /* Figma 3949:12041: tab cao 42px, cách nhau 32px, viền đáy #EEEEEE.
+     Tab dài hơn khung 345px nên hàng tab cuộn ngang (Figma cắt ở mép phải). */
   .lc-tabs {
-    @apply flex gap-6 border-b border-gray-200;
+    @apply flex items-stretch;
+    gap: 32px;
+    border-bottom: 1px solid #eeeeee;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .lc-tabs::-webkit-scrollbar {
+    display: none;
   }
   .lc-tab {
-    @apply pb-2 text-sm;
+    @apply flex items-center flex-none;
+    height: 42px;
+    border: 0;
+    background: transparent;
+    color: var(--lc-ink, #2a4659);
     font-family: var(--font-lato);
     font-weight: 400;
     font-size: 16px;
     line-height: 24px;
-    color: var(--lc-muted, #94a3b8);
+    white-space: nowrap;
   }
   .lc-tab-active {
     color: #e0830d;
-    border-bottom: 2px solid #e0830d;
+    font-weight: 600;
+    box-shadow: inset 0 -2px 0 #fbab45;
   }
   .lc-tab-panel {
     @apply flex flex-col gap-2;
   }
+  /* Figma 3949:12087: callout 345×48/66, padding 12/16, cách nhau 8px, icon 24 */
   .lc-callout {
-    @apply rounded-md px-3 py-2 text-sm;
+    @apply flex items-start gap-2 rounded-md;
+    padding: 12px 16px;
+  }
+  .lc-callout p {
+    flex: 1;
+    margin: 0;
     font-family: var(--font-lato);
+    font-weight: 400;
     font-size: 14px;
     line-height: 21px;
     color: var(--lc-ink, #2a4659);
+  }
+  .lc-callout-icon {
+    flex-shrink: 0;
   }
   .lc-callout-good {
     background: #e1fbee;
@@ -362,10 +402,12 @@
     font-family: var(--font-lato);
     font-weight: 500;
   }
+  /* Figma: tiêu đề 20/26 và lưới card cách nhau 16px; "Xem thêm" cách 10px */
   .lc-related-head {
-    @apply flex items-center justify-between mb-3;
+    @apply flex items-center justify-between gap-[10px] mb-4;
   }
   .lc-related-title {
+    @apply flex-1 min-w-0;
     font-family: var(--font-lato);
     font-weight: 600;
     font-size: 20px;
@@ -383,26 +425,33 @@
   .lc-related-grid {
     @apply flex gap-2 overflow-x-auto pb-1;
   }
+  /* Figma 3964:12503: card 144×226, padding 12/8, viền #ECF2F4 */
   .lc-related-card {
-    @apply flex flex-col gap-1 bg-white border border-gray-100 rounded-md p-2;
+    @apply flex flex-col gap-2 bg-white rounded-md;
     width: 144px;
+    height: 226px;
     flex: 0 0 144px;
-  }
-  .lc-related-img {
-    @apply w-[126px] h-[126px] rounded object-cover mx-auto;
+    padding: 12px 8px;
+    border: 1px solid #ecf2f4;
   }
   .lc-related-brand {
-    @apply text-xs text-gray-400 truncate;
+    color: var(--lc-muted, #94a3b8);
     font-family: var(--font-lato);
+    font-weight: 400;
+    font-size: 12px;
+    line-height: 18px;
     text-transform: uppercase;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
+  /* Figma: tên sản phẩm Lato 600 16px / lh 24px */
   .lc-related-name {
-    @apply text-sm font-medium line-clamp-2;
-    font-family: var(--font-lato);
+    @apply line-clamp-2;
     color: var(--lc-ink, #2a4659);
-  }
-  .lc-related-price {
-    @apply text-xs text-gray-500;
     font-family: var(--font-lato);
+    font-weight: 600;
+    font-size: 16px;
+    line-height: 24px;
   }
 </style>

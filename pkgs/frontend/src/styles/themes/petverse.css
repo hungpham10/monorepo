@@ -101,7 +101,8 @@ body {
 }
 
 .lc-header-icon {
-  @apply p-2 text-text hover:bg-gray-100 rounded-md;
+  /* 44×44 vùng chạm tối thiểu (Zalo/iOS); icon vẫn 24×24 */
+  @apply p-[10px] text-text hover:bg-gray-100 rounded-md;
 }
 
 /* Removed nav - not in Figma header */
@@ -124,7 +125,8 @@ body {
 }
 
 .lc-search-heading {
-  @apply text-[24px] font-semibold leading-[31.2px] text-text text-center;
+  @apply text-[24px] font-semibold leading-[31.2px] text-center;
+  color: var(--lc-ink);
   font-family: Lato, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   margin-bottom: 16px;
 }
@@ -150,9 +152,9 @@ body {
 }
 
 .lc-search-outline-btn {
-  @apply w-[80px] h-[40px] shrink-0;
+  @apply w-[80px] h-[40px] shrink-0 inline-flex items-center justify-center gap-1;
   border: 1px solid #cbd5e1;
-  border-radius: 6px;
+  border-radius: 4px;
   color: var(--lc-ink);
   background: #ffffff;
   font-family: var(--font-lato);
@@ -187,7 +189,7 @@ body {
 }
 
 .lc-section-title {
-  @apply text-text;
+  color: var(--lc-ink);
   font-family: var(--font-lato);
   font-weight: 600;
   font-size: 20px;
@@ -202,36 +204,51 @@ body {
   line-height: 21px;
 }
 
-/* Chips - Figma: Chip 224×24, các chip con 80×24 / 136×24 */
+/* Chips Home - Figma 3826:864: tile 164×144, ảnh 80×80, label 16/24 600;
+   cột cách 17px, hàng cách 16px, khối rộng 345px (lề 24px). */
 .lc-chips-wrap {
-  @apply w-full max-w-[393px] mx-auto px-4 mt-6;
-}
-
-.lc-chip {
-  @apply px-2 py-1.5 text-sm rounded-full border border-gray-200 text-text h-[24px] inline-flex items-center gap-2;
-}
-
-.lc-chip-active {
-  @apply px-2 py-1.5 text-sm rounded-full bg-primary text-white border-primary h-[24px] inline-flex items-center gap-2;
+  @apply w-full max-w-[393px] mx-auto mt-6;
+  padding: 0 24px;
 }
 
 .lc-chips-grid {
-  @apply grid grid-cols-2 gap-2;
+  display: grid;
+  grid-template-columns: repeat(2, 164px);
+  gap: 16px 17px;
+  justify-content: center;
+}
+
+.lc-chip-tile,
+.lc-chip-tile-active {
+  @apply flex flex-col items-center justify-center gap-[8px] rounded-md;
+  height: 144px;
+  padding: 16px 0;
+  background: var(--chip-bg, var(--lc-cream, #fcf0dd));
+}
+
+.lc-chip-tile-active {
+  outline: 1px solid var(--lc-ink);
+  outline-offset: -1px;
 }
 
 .lc-chip-img {
   /* Dùng cho <img> bên trong CdnImage (component con) nên phải khai báo
      global, không chỉ trong <style> của FilterChips. */
-  @apply w-[120px] h-[120px] rounded object-cover;
+  @apply rounded object-contain;
+  width: 80px;
+  height: 80px;
   margin: 0 auto;
 }
 
 .lc-chip-label {
-  @apply text-text;
+  color: var(--lc-ink);
   font-family: var(--font-lato);
   font-weight: 600;
   font-size: 16px;
   line-height: 24px;
+  text-align: center;
+  max-width: 132px;
+  margin: 0 16px;
 }
 
 /* FilterCheckbox - Figma: Checkbox instance 21×21, size-keeper 16×16, cách nhau 33px */
@@ -271,6 +288,59 @@ body {
   gap: 17px;
   justify-content: center;
   margin-top: 12px;
+}
+
+/* Ảnh nằm trong CdnImage: class truyền qua component nên <style> scoped của
+   cha bị Svelte loại khi build — khai báo global để giữ đúng kích thước Figma. */
+.lc-product-card-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Figma detail 3947:12251: ảnh 345×345 (ô vuông, ảnh contain). */
+.lc-detail-img {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: contain;
+  background: #ffffff;
+  border-radius: 6px;
+}
+
+/* Figma "Sản phẩm khác": ảnh 126×126 trong card 144×226. */
+.lc-related-img {
+  width: 126px;
+  height: 126px;
+  object-fit: contain;
+  margin: 0 auto;
+}
+
+/* Thumbnail thanh so sánh (Figma 3847:4497): 64×64, viền #D6D8D9. */
+.lc-compare-thumb {
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+  background: #ffffff;
+  border: 1px solid #d6d8d9;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+/* Ảnh trong popup "Chọn sản phẩm" (ComparePicker) 48×48. */
+.lc-picker-img {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  background: #ffffff;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+/* Logo thương hiệu trong FilterPanel: lấp đầy ô, giữ tỉ lệ. */
+.lc-brand-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 /* Filter Panel */
@@ -478,7 +548,7 @@ body {
 .lc-footer-divider {
   margin: 16px 0;
   border: 0;
-  border-top: 1px solid #d8c8ad;
+  border-top: 1px solid #f0d3a5;
 }
 
 /* Figma: copyright + disclaimer Lato 400 14px / lh 21px */

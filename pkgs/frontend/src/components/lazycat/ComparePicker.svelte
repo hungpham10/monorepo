@@ -133,9 +133,6 @@
   .lc-picker-row {
     @apply flex items-center gap-3 border border-gray-100 rounded-md p-2;
   }
-  .lc-picker-img {
-    @apply w-12 h-12 rounded object-cover flex-shrink-0;
-  }
   .lc-picker-info {
     @apply flex-1 min-w-0;
   }

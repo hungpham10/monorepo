@@ -32,14 +32,14 @@ if (apiClient) {
 <html lang="vi">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <ThemeVars site={site} />
     <title>Chi tiết sản phẩm | {site?.brand ?? 'Lazy Cat Petverse'}</title>
     <meta name="lc-api-base" content={site ? tenantApiBase(site.slug) : ''} />
   </head>
   <body class="bg-background text-text">
     <Header site={site} />
-    <main class="lc-page px-4 mt-4">
+    <main class="lc-page px-6 mt-4">
       <ProductDetail
         client:load
         id={id}

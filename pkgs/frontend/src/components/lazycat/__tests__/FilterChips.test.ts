@@ -22,7 +22,7 @@ describe('FilterChips', () => {
 
   it('mỗi chip có màu nền riêng theo Figma', () => {
     const { container } = render(FilterChips);
-    const buttons = Array.from(container.querySelectorAll('.lc-chip'));
+    const buttons = Array.from(container.querySelectorAll('.lc-chip-tile'));
     const colors = buttons.map((btn) => (btn as HTMLElement).style.getPropertyValue('--chip-bg').trim().toUpperCase());
     expect(colors).toEqual(['#FCF0DD', '#DDFCEB', '#F2DDFC', '#E7E9FF', '#FFE7E7', '#FFEFE7']);
   });
@@ -31,7 +31,7 @@ describe('FilterChips', () => {
     const { container } = render(FilterChips, {
       props: { items: [{ label: 'Ngừa sỏi thận', value: 'kidney' }] },
     });
-    const button = container.querySelector('.lc-chip') as HTMLElement;
+    const button = container.querySelector('.lc-chip-tile') as HTMLElement;
     expect(button.style.getPropertyValue('--chip-bg').trim().toUpperCase()).toBe('#E7E9FF');
   });
 
@@ -52,7 +52,7 @@ describe('FilterChips', () => {
     });
 
     await fireEvent.click(getByText('Hạt khô giòn rụm'));
-    const chip = container.querySelector('.lc-chip-active');
+    const chip = container.querySelector('.lc-chip-tile-active');
     expect(chip).toBeInTheDocument();
   });
 });

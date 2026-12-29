@@ -223,12 +223,6 @@
     @apply text-primary;
   }
 
-  .lc-brand-img {
-    @apply object-contain;
-    width: 100%;
-    height: 100%;
-  }
-
   .lc-filter-error {
     @apply flex flex-col items-start;
     gap: 8px;

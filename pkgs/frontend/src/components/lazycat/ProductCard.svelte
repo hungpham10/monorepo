@@ -59,24 +59,30 @@
       </div>
     </div>
   </a>
-  <!-- Nút So sánh: Figma Outline 106×21 at rel(29,304) -->
+  <!-- Nút So sánh: Figma Outline 106×21 at rel(29,304), icon plus 20×20 + chữ -->
   <button
     class="lc-compare-btn"
     class:lc-compare-btn-selected={selected}
     on:click={handleCompare}
     aria-pressed={selected}
   >
+    {#if !selected}
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <rect x="9" y="4" width="2" height="13" rx="1" fill="#E0830D" />
+        <rect x="3" y="10" width="13" height="2" rx="1" fill="#E0830D" />
+      </svg>
+    {/if}
     {selected ? 'Đã chọn' : 'So sánh'}
   </button>
 </div>
 
 <style>
-  /* Figma: card 164×342 */
+  /* Figma: card 164×342, viền #ECF2F4 */
   .lc-product-card-wrap {
     @apply flex flex-col bg-white;
     width: 164px;
     height: 342px;
-    border: 1px solid #e5e7eb;
+    border: 1px solid #ecf2f4;
     border-radius: 6px;
     overflow: hidden;
   }
@@ -100,14 +106,15 @@
     line-height: 18px;
     text-transform: uppercase;
   }
-  /* Thông tin sản phẩm: lề trái 16px, cách ảnh 8px */
+  /* Thông tin sản phẩm: Figma body 132×141, lề 16px hai bên, cách ảnh 8px */
   .lc-product-card-body {
     @apply space-y-1;
-    margin: 8px 0 0 16px;
+    margin: 8px 16px 0;
   }
   /* Figma: Lato 600 16px / lh 24px */
   .lc-product-card-title {
-    @apply line-clamp-2 text-text;
+    @apply line-clamp-2;
+    color: var(--lc-ink, #2a4659);
     font-family: var(--font-lato);
     font-weight: 600;
     font-size: 16px;
@@ -115,23 +122,26 @@
   }
   /* Figma: Lato 400 14px / lh 21px */
   .lc-product-card-price {
-    @apply text-text;
+    color: var(--lc-ink, #2a4659);
     font-family: var(--font-lato);
     font-weight: 400;
     font-size: 14px;
     line-height: 21px;
   }
-  /* Figma: Lato 400 14px / lh 21px, hai dòng ĐẠM/CARB xếp dọc */
+  /* Figma: Lato 400 14px / lh 21px ink, hai dòng ĐẠM/CARB xếp dọc. Mỗi dòng
+     giữ một hàng: emoji + "ĐẠM (DMB) x%" dài hơn khung 132px của Figma. */
   .lc-product-card-meta {
-    @apply flex flex-col text-gray-600;
+    @apply flex flex-col;
+    color: var(--lc-ink, #2a4659);
     font-family: var(--font-lato);
     font-weight: 400;
     font-size: 14px;
     line-height: 21px;
+    white-space: nowrap;
   }
-  /* Nút So sánh: Figma Outline 106×21, không border, chữ cam #E0830D */
+  /* Nút So sánh: Figma Outline 106×21, icon plus 20×20 cách chữ 4px, chữ cam #E0830D */
   .lc-compare-btn {
-    @apply w-[106px] h-[21px] rounded text-center transition-colors self-center;
+    @apply inline-flex items-center justify-center gap-1 h-[21px] rounded self-center;
     border: 0;
     background: transparent;
     color: #e0830d;

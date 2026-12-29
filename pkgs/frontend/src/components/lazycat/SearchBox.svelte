@@ -22,6 +22,7 @@
     mergeUrlFilters,
     activeSelectionForDisplay,
     paramsFromSelection,
+    chipTone,
   } from '../../lib/filterLogic';
   import FilterPanel from './FilterPanel.svelte';
 
@@ -372,8 +373,16 @@
       />
     </div>
     {#if showFilter}
-      <!-- Nút Lọc (Outline 80×40) bên phải field -->
+      <!-- Nút Lọc (Figma Outline 80×40): icon signal-high 24×24 + chữ 14/21 -->
       <button class="lc-search-outline-btn" on:click={toggleFilterPanel} disabled={loading}>
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="M10 17.5h4M8 12.5h8M6 7.5h12"
+            stroke="#2A4659"
+            stroke-width="2"
+            stroke-linecap="round"
+          />
+        </svg>
         Lọc
       </button>
     {/if}
@@ -383,12 +392,24 @@
   {#if showFilter && activeChips.length > 0}
     <div class="lc-chip-row">
       {#each activeChips as value}
-        <span class="lc-chip-active">
+        <span
+          class="lc-chip-active"
+          style={`--chip-bg: ${chipTone(value).bg}; --chip-fg: ${chipTone(value).fg}`}
+        >
           {labelFor(value, $filterCatalog.categories)}
-          <button class="lc-chip-remove" on:click={() => removeActiveFilter(value)} aria-label="Bỏ lọc">×</button>
+          <button class="lc-chip-remove" on:click={() => removeActiveFilter(value)} aria-label="Bỏ lọc">
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+              <path
+                d="M1.5 1.5l9 9M10.5 1.5l-9 9"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
         </span>
       {/each}
-      <span class="lc-chip-clear" on:click={clearAll}>Xoá lọc</span>
+      <span class="lc-chip-clear" on:click={clearAll} role="button" tabindex="0" on:keydown={(e) => e.key === 'Enter' && clearAll()}>Xoá lọc</span>
     </div>
   {/if}
 
@@ -425,32 +446,36 @@
 </div>
 
 <style>
+  /* Figma 3844:4072: hàng chip cách field 16px, chip 24px cao, cách nhau 12px */
   .lc-chip-row {
-    @apply flex flex-wrap items-center gap-2 py-2 border-t border-gray-100;
+    @apply flex flex-wrap items-center gap-x-3 gap-y-2;
+    margin-top: 16px;
   }
 
-  /* Figma: chip lọc Lato 400 12px / lh 18px */
+  /* Figma chip lọc: nền/chữ theo category, Lato 400 12px / lh 18px, padding 3/12 */
   .lc-chip-active {
-    @apply inline-flex items-center gap-1 px-2.5 bg-primary/10 text-primary border border-primary/20 rounded-full;
+    @apply inline-flex items-center gap-[2px] h-[24px] rounded-full;
+    padding: 3px 12px;
+    background: var(--chip-bg, #f3f4f6);
+    color: var(--chip-fg, #2a4659);
     font-family: var(--font-lato);
     font-weight: 400;
     font-size: 12px;
     line-height: 18px;
-    padding-top: 2px;
-    padding-bottom: 2px;
   }
 
   .lc-chip-remove {
-    @apply text-primary bg-transparent p-0;
-    font-family: var(--font-lato);
-    font-weight: 400;
-    font-size: 12px;
-    line-height: 18px;
+    @apply inline-flex items-center justify-center bg-transparent p-0;
+    width: 12px;
+    height: 12px;
+    border: 0;
+    color: inherit;
   }
 
-  /* Figma: "Xoá lọc" Lato 500 14px / lh 21px */
+  /* Figma: "Xoá lọc" Lato 500 14px / lh 21px cam #E0830D, không gạch chân */
   .lc-chip-clear {
-    @apply ml-auto text-gray-500 underline cursor-pointer hover:text-gray-700;
+    @apply ml-auto cursor-pointer;
+    color: #e0830d;
     font-family: var(--font-lato);
     font-weight: 500;
     font-size: 14px;

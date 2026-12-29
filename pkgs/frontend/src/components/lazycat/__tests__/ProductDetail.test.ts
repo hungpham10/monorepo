@@ -92,8 +92,10 @@ describe('ProductDetail (SSR initialProduct)', () => {
     // Tên xuất hiện ở breadcrumb và h1 → dùng getAllByText.
     expect(screen.getAllByText('Whiskas Adult Tuna').length).toBeGreaterThanOrEqual(2);
     expect(getByText('150.000đ')).toBeInTheDocument();
-    expect(getByText(/ĐẠM \(DMB\) 33\.3%/)).toBeInTheDocument();
-    expect(getByText(/CARB \(DMB\) 42\.2%/)).toBeInTheDocument();
+    // Figma 3957:12247: brand/tên/giá + chip, không có dòng DMB ở đầu trang.
+    expect(queryByText(/ĐẠM \(DMB\)/)).toBeNull();
+    expect(getByText('Hạt khô')).toBeInTheDocument();
+    expect(getByText('Mèo trưởng thành')).toBeInTheDocument();
     expect(getByText('⭐️ Nổi bật')).toBeInTheDocument();
     expect(getByText('Thành Phần')).toBeInTheDocument();
     expect(getByText('Thông tin sản phẩm')).toBeInTheDocument();
@@ -107,6 +109,6 @@ describe('ProductDetail (SSR initialProduct)', () => {
     });
     expect(getByText('Sản phẩm khác từ Whiskas')).toBeInTheDocument();
     expect(getByText('Kitten Whiskas Junior Milk')).toBeInTheDocument();
-    expect(getByText('28.000đ')).toBeInTheDocument();
+    expect(getByText('Xem thêm')).toBeInTheDocument();
   });
 });

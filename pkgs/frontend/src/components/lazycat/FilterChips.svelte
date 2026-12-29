@@ -27,11 +27,11 @@
 </script>
 
 <div class="lc-chips-wrap">
-  <p class="lc-section-title mb-2">Hôm nay Boss nhà bạn cần gì?</p>
+  <p class="lc-section-title mb-4">Hôm nay Boss nhà bạn cần gì?</p>
   <div class="lc-chips-grid">
     {#each chips as chip}
     <button
-      class={active === chip.value ? 'lc-chip-active' : 'lc-chip'}
+      class={active === chip.value ? 'lc-chip-tile-active' : 'lc-chip-tile'}
       style={`--chip-bg: ${homeChipColor(chip)}`}
       on:click={() => select(chip.value)}
     >
@@ -39,8 +39,8 @@
         <CdnImage
           src={imageUrl(chip.image_url)}
           alt={chip.label}
-          width={120}
-          height={120}
+          width={80}
+          height={80}
           class="lc-chip-img"
         />
       {/if}
@@ -49,33 +49,3 @@
   {/each}
   </div>
 </div>
-
-<style>
-  .lc-chips-grid {
-    @apply grid grid-cols-2 gap-3;
-    /* Padding thay cho margin để không collapse với mb-2 của tiêu đề. */
-    padding: 16px 0;
-  }
-
-  .lc-chip {
-    @apply flex flex-col items-center justify-center gap-[8px] border border-gray-200 rounded-md text-text min-h-[184px] min-w-[164px];
-    padding: 16px 0 16px 0;
-    background: var(--chip-bg, var(--lc-cream, #fcf0dd));
-  }
-
-  .lc-chip-active {
-    @apply flex flex-col items-center justify-center gap-[8px] border border-primary text-text rounded-md min-h-[184px] min-w-[164px];
-    padding: 16px 0 16px 0;
-    background: var(--chip-bg, var(--lc-cream, #fcf0dd));
-  }
-
-  /* Figma: label Lato 600 16px / lh 24px */
-  .lc-chip-label {
-    @apply text-center text-text max-w-[132px];
-    margin: 0 16px;
-    font-family: var(--font-lato);
-    font-weight: 600;
-    font-size: 16px;
-    line-height: 24px;
-  }
-</style>
