@@ -41,11 +41,7 @@
 
   /** Đủ 2 sản phẩm thì đi so sánh; chưa đủ thì mở popup chọn thêm. */
   function startCompare() {
-    if ($compareStore.length >= 2) {
-      window.location.assign('/compare');
-      return;
-    }
-    openComparePicker();
+    if ($compareStore.length >= 2) window.location.assign('/compare');
   }
 </script>
 
@@ -73,8 +69,25 @@
       {#if items.length === 0}
         <span class="lc-compare-count">{$compareStore.length} sản phẩm</span>
       {/if}
+      <!-- Figma 3847:4721: còn thiếu 1 sản phẩm → "&" + ô trống "+ Thêm" mở popup chọn -->
+      {#if $compareStore.length < 2}
+        {#if items.length > 0}
+          <span class="lc-compare-amp">&amp;</span>
+        {/if}
+        <button
+          class="lc-compare-add"
+          aria-label="Thêm sản phẩm để so sánh"
+          on:click={openComparePicker}
+        >
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <rect x="9" y="4" width="2" height="13" rx="1" fill="#E0830D" />
+            <rect x="3" y="10" width="13" height="2" rx="1" fill="#E0830D" />
+          </svg>
+          <span>Thêm</span>
+        </button>
+      {/if}
     </div>
-    <button class="lc-compare-now" on:click={startCompare}>So Sánh Ngay</button>
+    <button class="lc-compare-now" disabled={$compareStore.length < 2} on:click={startCompare}>So Sánh Ngay</button>
   </div>
 {/if}
 
@@ -107,6 +120,21 @@
     border: 0;
     background: transparent;
   }
+  /* Figma 3847:4850: ô trống 64×64 viền #D6D8D9, icon plus 20 + "Thêm" 14/500
+     xếp dọc (gap 0), căn giữa, chữ cam #E0830D. */
+  .lc-compare-add {
+    @apply flex flex-col items-center justify-center flex-shrink-0;
+    width: 64px;
+    height: 64px;
+    border: 1px solid #d6d8d9;
+    border-radius: 6px;
+    background: #ffffff;
+    color: #e0830d;
+    font-family: var(--font-lato);
+    font-weight: 500;
+    font-size: 14px;
+    line-height: 21px;
+  }
   .lc-compare-count {
     @apply text-sm text-gray-500;
     font-family: var(--font-lato);
@@ -118,6 +146,10 @@
     font-weight: 400;
     font-size: 14px;
     line-height: 21px;
+  }
+  .lc-compare-now:disabled {
+    background: #e4e4e4;
+    color: #828282;
   }
   .lc-compare-now {
     @apply w-[148px] h-[40px] rounded-md flex-shrink-0 ml-auto;
