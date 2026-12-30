@@ -1,6 +1,6 @@
 import { writable, get } from 'svelte/store';
 
-const MAX_COMPARE = 4;
+const MAX_COMPARE = 2;
 /** Key cũ trước khi tách theo tenant — migrate một lần sang key theo slug. */
 const LEGACY_KEY = 'lazycat:compare';
 
@@ -89,13 +89,13 @@ export function createCompareStore(slug: string = 'default') {
 
   const store = {
     subscribe,
-    /** Thêm entry (hoặc id thuần cho tương thích test cũ). */
+    /** Thêm entry (hoặc id thuần cho tương thích test cũ). Đã đủ 2 thì thay mục cũ nhất. */
     add: (input: string | CompareEntry) => {
       const entry = toEntry(input);
       if (!entry) return;
       update((entries) => {
-        if (entries.some((e) => e.id === entry.id) || entries.length >= MAX_COMPARE) return entries;
-        const next = [...entries, entry];
+        if (entries.some((e) => e.id === entry.id)) return entries;
+        const next = [...entries, entry].slice(-MAX_COMPARE);
         persist(next);
         return next;
       });

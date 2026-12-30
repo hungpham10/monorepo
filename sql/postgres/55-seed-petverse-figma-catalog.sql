@@ -7,7 +7,7 @@
 -- (petverse/catalog/) and served through the /img/products/ filemap.
 --
 -- Dev-only: guarded by the dev marker written by 50-init-tenant.sql.
--- Idempotent: skips when the figma-2026-12-28 version already exists.
+-- Idempotent: skips when the figma-2026-12-29 version already exists.
 DO $seed$
 DECLARE
     v_id bigint;
@@ -29,9 +29,9 @@ BEGIN
 
     IF EXISTS (
         SELECT 1 FROM sys_catalog_version
-        WHERE tenant_id = 2 AND data_version = 'figma-2026-12-28'
+        WHERE tenant_id = 2 AND data_version = 'figma-2026-12-29'
     ) THEN
-        RAISE NOTICE '55-seed-petverse-figma-catalog: figma-2026-12-28 already published; skipping';
+        RAISE NOTICE '55-seed-petverse-figma-catalog: figma-2026-12-29 already published; skipping';
         RETURN;
     END IF;
 
@@ -39,7 +39,7 @@ BEGIN
 
     INSERT INTO sys_catalog_version
         (tenant_id, data_version, generated_at, doc_count, avg_doc_len, index_format, active)
-    VALUES (2, 'figma-2026-12-28', NOW(), 6, 0, 1, 1)
+    VALUES (2, 'figma-2026-12-29', NOW(), 6, 0, 1, 1)
     RETURNING id INTO v_id;
 
     INSERT INTO sys_catalog_doc
@@ -52,16 +52,16 @@ BEGIN
          $json${"id":"prod_002","name":"Pate cho mèo Royal Canin Adult Instinctive Loaf in Sauce","image_url":"/img/products/rc-adult-instinctive.png","price":"~ 41.000đ/1 lon","brand":"Royal Canin","product_type":"wet","life_stage":"adult","species":"cat","health_needs":[],"nutrition":{"protein":9.0,"fat":6.0,"fiber":1.0,"moisture":81.0,"calcium":0.3,"phosphorus":0.4,"carb":3.0},"description":"Pate mềm","ingredients":"","highlights":[],"warnings":[]}$json$,
          ''),
         (v_id, 2, 'prod_003', 32000,
-         $json${"id":"prod_003","name":"Thức ăn ướt cho mèo Royal Canin Aging 12+ Thin Slices","image_url":"/img/products/rc-aging-12.png","price":"~ 32.000đ/1 lon","brand":"Royal Canin","product_type":"wet","life_stage":"senior","species":"cat","health_needs":[],"description":"Thức ăn ướt cho mèo từ 12 tuổi trở lên.","ingredients":"","highlights":[],"warnings":[]}$json$,
+         $json${"id":"prod_003","name":"Thức ăn ướt cho mèo Royal Canin Aging 12+ Thin Slices","image_url":"/img/products/rc-aging-12.png","price":"~ 32.000đ/1 lon","brand":"Royal Canin","product_type":"wet","life_stage":"senior","species":"cat","health_needs":[],"nutrition":{"protein":9.5,"fat":4.5,"fiber":1.5,"moisture":80.0,"calcium":0.25,"phosphorus":0.2,"carb":3.0},"description":"Thức ăn ướt cho mèo từ 12 tuổi trở lên.","ingredients":"","highlights":[],"warnings":[]}$json$,
          ''),
         (v_id, 3, 'prod_004', 80000,
-         $json${"id":"prod_004","name":"Catsrang All Stages","image_url":"/img/products/catsrang-all-stages.png","price":"~ 80.000đ/1kg","brand":"Catsrang","product_type":"dry","life_stage":"adult","species":"cat","health_needs":["hairball","urinary"],"description":"Thức ăn hạt cho mèo mọi lứa tuổi.","ingredients":"Bột thịt gà, Bột ngô, Bột cá ngừ, Dầu gà, Protein thực vật, Bột củ cải đường, Hạt lanh, Men bia, Muối, L-lysine, DL-methionine, L-threonine, Taurine, Keo ong, Fructooligosacarit, Chiết xuất Yucca, Chất chống oxy hóa tự nhiên (Tocopherol a, B, 7, 8, dầu hương thảo), Vitamin bổ sung (Vitamin A, Vitamin D, Vitamin E, Vitamin K, Thiamin (B1), Riboflavin ( B2), Pyridoxine (B6), Pantothenic acid (B5), Biotin (B8), Folic acid (B9), Niacin (B3), Cyanocobalamin (B12), Ascorbic acid (C)), Choline chloride, Khoáng chất bổ sung (Sắt (Fe), Đồng (Cu), Kẽm (Zn), Selen (Se), Mangan (Mn), lodine (I), Coban (Co)), Kali clorua","highlights":["Tiêu búi lông","Ngừa sỏi nhẹ"],"warnings":["Tro rất cao (12%), nguy cơ đọng sỏi nếu lười uống nước"]}$json$,
+         $json${"id":"prod_004","name":"Catsrang All Stages","image_url":"/img/products/catsrang-all-stages.png","price":"~ 80.000đ/1kg","brand":"Catsrang","product_type":"dry","life_stage":"adult","species":"cat","health_needs":["hairball","urinary"],"nutrition":{"protein":30.0,"fat":12.0,"fiber":4.0,"moisture":10.0,"calcium":1.0,"phosphorus":0.9,"carb":32.0},"description":"Thức ăn hạt cho mèo mọi lứa tuổi.","ingredients":"Bột thịt gà, Bột ngô, Bột cá ngừ, Dầu gà, Protein thực vật, Bột củ cải đường, Hạt lanh, Men bia, Muối, L-lysine, DL-methionine, L-threonine, Taurine, Keo ong, Fructooligosacarit, Chiết xuất Yucca, Chất chống oxy hóa tự nhiên (Tocopherol a, B, 7, 8, dầu hương thảo), Vitamin bổ sung (Vitamin A, Vitamin D, Vitamin E, Vitamin K, Thiamin (B1), Riboflavin ( B2), Pyridoxine (B6), Pantothenic acid (B5), Biotin (B8), Folic acid (B9), Niacin (B3), Cyanocobalamin (B12), Ascorbic acid (C)), Choline chloride, Khoáng chất bổ sung (Sắt (Fe), Đồng (Cu), Kẽm (Zn), Selen (Se), Mangan (Mn), lodine (I), Coban (Co)), Kali clorua","highlights":["Tiêu búi lông","Ngừa sỏi nhẹ"],"warnings":["Tro rất cao (12%), nguy cơ đọng sỏi nếu lười uống nước"]}$json$,
          ''),
         (v_id, 4, 'prod_005', NULL,
-         $json${"id":"prod_005","name":"Thức ăn hạt cho mèo trưởng thành","image_url":"/img/products/catsrang-adult.png","price":"","brand":"Catsrang","product_type":"dry","life_stage":"adult","species":"cat","health_needs":[],"description":"Thức ăn hạt cho mèo trưởng thành.","ingredients":"","highlights":[],"warnings":[]}$json$,
+         $json${"id":"prod_005","name":"Thức ăn hạt cho mèo trưởng thành","image_url":"/img/products/catsrang-adult.png","price":"","brand":"Catsrang","product_type":"dry","life_stage":"adult","species":"cat","health_needs":[],"nutrition":{"protein":30.0,"fat":12.0,"fiber":5.0,"moisture":10.0,"calcium":1.1,"phosphorus":0.9,"carb":33.0},"description":"Thức ăn hạt cho mèo trưởng thành.","ingredients":"","highlights":[],"warnings":[]}$json$,
          ''),
         (v_id, 5, 'prod_006', NULL,
-         $json${"id":"prod_006","name":"Thức ăn hạt cho mèo nhỏ","image_url":"/img/products/catsrang-kitten.png","price":"","brand":"Catsrang","product_type":"dry","life_stage":"kitten","species":"cat","health_needs":[],"description":"Thức ăn hạt cho mèo con.","ingredients":"","highlights":[],"warnings":[]}$json$,
+         $json${"id":"prod_006","name":"Thức ăn hạt cho mèo nhỏ","image_url":"/img/products/catsrang-kitten.png","price":"","brand":"Catsrang","product_type":"dry","life_stage":"kitten","species":"cat","health_needs":[],"nutrition":{"protein":33.0,"fat":15.0,"fiber":4.0,"moisture":10.0,"calcium":1.2,"phosphorus":1.0,"carb":29.0},"description":"Thức ăn hạt cho mèo con.","ingredients":"","highlights":[],"warnings":[]}$json$,
          '');
 
     INSERT INTO sys_catalog_meta (version_id, kind, payload) VALUES

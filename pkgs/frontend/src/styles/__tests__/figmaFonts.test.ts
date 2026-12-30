@@ -99,8 +99,8 @@ describe('Figma font tokens — ProductCard', () => {
     expectFont(productCard, '.lc-product-card-price', { size: 14, weight: 400, lineHeight: 21 });
   });
 
-  it('meta ĐẠM/CARB: Lato 400 14px/21px', () => {
-    expectFont(productCard, '.lc-product-card-meta', { size: 14, weight: 400, lineHeight: 21 });
+  it('meta ĐẠM/CARB: 12px/18px để mỗi dòng nằm trên một hàng', () => {
+    expectFont(productCard, '.lc-product-card-meta', { size: 12, weight: 400, lineHeight: 18 });
   });
 
   it('nút "So sánh": Lato 500 14px/21px', () => {

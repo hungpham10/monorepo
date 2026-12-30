@@ -38,6 +38,15 @@
   function remove(id: string, productType: CompareItem['product_type']) {
     compareStore.toggle({ id, product_type: productType });
   }
+
+  /** Đủ 2 sản phẩm thì đi so sánh; chưa đủ thì mở popup chọn thêm. */
+  function startCompare() {
+    if ($compareStore.length >= 2) {
+      window.location.assign('/compare');
+      return;
+    }
+    openComparePicker();
+  }
 </script>
 
 {#if $compareStore.length > 0}
@@ -65,7 +74,7 @@
         <span class="lc-compare-count">{$compareStore.length} sản phẩm</span>
       {/if}
     </div>
-    <button class="lc-compare-now" on:click={openComparePicker}>So Sánh Ngay</button>
+    <button class="lc-compare-now" on:click={startCompare}>So Sánh Ngay</button>
   </div>
 {/if}
 
@@ -73,13 +82,14 @@
 <ComparePicker {apiBase} />
 
 <style>
-  /* Figma: thanh cố định đáy 393×97, padding 16/24, cách nhau 16px.
-     Thêm safe-area để không chạm home indicator khi mở trong Zalo/webview. */
+  /* Figma 3847:4655: thanh cố định đáy 393×97, padding 16/24, cách nhau 16px,
+     viền trên #F0F0F0 (không đổ bóng). Thêm safe-area để không chạm home
+     indicator khi mở trong Zalo/webview. */
   .lc-compare-bar {
-    @apply fixed bottom-0 left-1/2 -translate-x-1/2 z-50 w-full max-w-[393px] bg-white border-t border-gray-200 flex items-center gap-4;
+    @apply fixed bottom-0 left-1/2 -translate-x-1/2 z-50 w-full max-w-[393px] bg-white flex items-center gap-4;
     height: calc(97px + env(safe-area-inset-bottom, 0px));
     padding: 16px 24px calc(16px + env(safe-area-inset-bottom, 0px));
-    box-shadow: 0 -6px 20px rgb(0 0 0 / 10%);
+    border-top: 1px solid #f0f0f0;
   }
   .lc-compare-thumbs {
     @apply flex items-center gap-2 flex-1 min-w-0 overflow-hidden;
@@ -88,13 +98,14 @@
     @apply relative flex-shrink-0;
   }
   .lc-compare-remove {
-    @apply absolute rounded-full bg-white flex items-center justify-center;
-    top: 2px;
-    right: 2px;
+    @apply absolute flex items-center justify-center;
+    top: 0;
+    right: 0;
     width: 16px;
     height: 16px;
     padding: 2px;
     border: 0;
+    background: transparent;
   }
   .lc-compare-count {
     @apply text-sm text-gray-500;

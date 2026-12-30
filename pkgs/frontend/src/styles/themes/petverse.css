@@ -326,13 +326,12 @@ body {
   flex-shrink: 0;
 }
 
-/* Ảnh trong popup "Chọn sản phẩm" (ComparePicker) 48×48. */
+/* Ảnh trong popup "Chọn sản phẩm" (Figma 3904:10528): thẻ 144, ảnh 126×126. */
 .lc-picker-img {
-  width: 48px;
-  height: 48px;
+  width: 126px;
+  height: 126px;
   object-fit: contain;
   background: #ffffff;
-  border-radius: 4px;
   flex-shrink: 0;
 }
 

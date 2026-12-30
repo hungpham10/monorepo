@@ -34,18 +34,16 @@ describe('compareStore', () => {
     localStorage.clear();
   });
 
-  it('adds up to 4 ids and ignores duplicates', () => {
+  it('adds up to 2 ids and ignores duplicates', () => {
     const store = createCompareStore('petverse');
     store.add('p1');
     store.add('p1');
     store.add('p2');
-    store.add('p3');
-    store.add('p4');
-    store.add('p5'); // vượt quá 4 → bỏ
-    expect(store.ids()).toEqual(['p1', 'p2', 'p3', 'p4']);
-    expect(store.count()).toBe(4);
+    store.add('p3'); // đủ 2 → thay mục cũ nhất
+    expect(store.ids()).toEqual(['p2', 'p3']);
+    expect(store.count()).toBe(2);
+    expect(store.has('p1')).toBe(false);
     expect(store.has('p3')).toBe(true);
-    expect(store.has('p5')).toBe(false);
   });
 
   it('lưu kèm product_type và phát hiện xung đột loại', () => {

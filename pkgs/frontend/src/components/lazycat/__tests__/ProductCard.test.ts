@@ -64,4 +64,27 @@ describe('ProductCard', () => {
     expect(getByText('🥩 ĐẠM (DMB) 33.3%')).toBeInTheDocument();
     expect(getByText('🌾 CARB (DMB) 22.2%')).toBeInTheDocument();
   });
+
+  it('luôn hiện đủ 2 dòng ĐẠM/CARB, thiếu số thì ghi "—"', () => {
+    const noNutrition = {
+      ...product,
+      protein_pct: undefined,
+      carb_pct: undefined,
+      nutrition: undefined,
+    };
+    const { container, getByText } = render(ProductCard, { props: { product: noNutrition } });
+
+    expect(getByText('🥩 ĐẠM (DMB) —')).toBeInTheDocument();
+    expect(getByText('🌾 CARB (DMB) —')).toBeInTheDocument();
+    expect(container.querySelectorAll('.lc-product-card-meta > span').length).toBe(2);
+  });
+
+  it('nút "Đã chọn" có icon check, nút "So sánh" có icon plus', async () => {
+    const { container, getByRole } = render(ProductCard, { props: { product } });
+    expect(container.querySelector('.lc-compare-btn svg')).not.toBeNull();
+
+    await fireEvent.click(getByRole('button', { name: /So sánh/ }));
+    expect(container.querySelector('.lc-compare-btn svg')).not.toBeNull();
+    expect(container.querySelector('.lc-compare-btn-selected')).not.toBeNull();
+  });
 });

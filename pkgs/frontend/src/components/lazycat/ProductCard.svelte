@@ -50,23 +50,24 @@
       <p class="lc-product-card-title">{product.name}</p>
       <p class="lc-product-card-price">{product.price}</p>
       <div class="lc-product-card-meta">
-        {#if proteinPct}
-          <span>🥩 ĐẠM (DMB) {proteinPct}%</span>
-        {/if}
-        {#if carbPct}
-          <span>🌾 CARB (DMB) {carbPct}%</span>
-        {/if}
+        <span>🥩 ĐẠM (DMB) {proteinPct != null ? `${proteinPct}%` : '—'}</span>
+        <span>🌾 CARB (DMB) {carbPct != null ? `${carbPct}%` : '—'}</span>
       </div>
     </div>
   </a>
-  <!-- Nút So sánh: Figma Outline 106×21 at rel(29,304), icon plus 20×20 + chữ -->
+  <!-- Nút So sánh: Figma Outline 106×21 at rel(29,304), icon plus/check 20×20 + chữ -->
   <button
     class="lc-compare-btn"
     class:lc-compare-btn-selected={selected}
     on:click={handleCompare}
     aria-pressed={selected}
   >
-    {#if !selected}
+    {#if selected}
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <circle cx="10" cy="10" r="8.5" stroke="#00A52F" stroke-width="1.67" />
+        <path d="M6.5 10.2l2.4 2.4 4.6-4.8" stroke="#00A52F" stroke-width="1.67" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    {:else}
       <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
         <rect x="9" y="4" width="2" height="13" rx="1" fill="#E0830D" />
         <rect x="3" y="10" width="13" height="2" rx="1" fill="#E0830D" />
@@ -128,15 +129,15 @@
     font-size: 14px;
     line-height: 21px;
   }
-  /* Figma: Lato 400 14px / lh 21px ink, hai dòng ĐẠM/CARB xếp dọc. Mỗi dòng
-     giữ một hàng: emoji + "ĐẠM (DMB) x%" dài hơn khung 132px của Figma. */
+  /* Figma: Lato 400 14px/21px ink, hai dòng ĐẠM/CARB xếp dọc. Giảm còn 12px/18px
+     để "🥩 ĐẠM (DMB) 71.4%" luôn nằm một dòng trong khung 130px của thẻ 164px. */
   .lc-product-card-meta {
     @apply flex flex-col;
     color: var(--lc-ink, #2a4659);
     font-family: var(--font-lato);
     font-weight: 400;
-    font-size: 14px;
-    line-height: 21px;
+    font-size: 12px;
+    line-height: 18px;
     white-space: nowrap;
   }
   /* Nút So sánh: Figma Outline 106×21, icon plus 20×20 cách chữ 4px, chữ cam #E0830D */
