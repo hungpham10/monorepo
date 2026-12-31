@@ -200,7 +200,7 @@ image:
 
     # supervisor + alloy configs (opsense uses supervisord.conf with app/nginx/alloy)
     COPY conf/supervisord.conf /etc/supervisor/conf.d/lazycat.conf
-    COPY conf/alloy/config.alloy /etc/alloy/config.alloy
+    COPY conf/alloy/ /etc/alloy/
 
     # runtime dirs (nginx cache, logs, data)
     RUN mkdir -p /var/log/lazycat \

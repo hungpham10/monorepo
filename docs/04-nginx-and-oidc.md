@@ -97,17 +97,19 @@ server {
   `$lc_user_id`, `$lc_user_email`, `$lc_user_roles`, `$lc_tenant_slug`.
 - Astro middleware resolves the site from Host and returns `404` for unknown hosts. The edge does **not** own the host list; the bundle does (`docs/06-tenant-bundle.md`).
 
-### 4.2 Internal `127.0.0.1:8081`
+### 4.2 Operations locations on the public listener
 
-Separate loopback listener for operations:
+These are served by the same `:80` listener, gated to loopback so Alloy and the
+container healthcheck can use them without exposing them publicly:
 
 | Location | Purpose |
 |---|---|
 | `= /healthz` | container `HEALTHCHECK`, independent of tenants/Astro |
-| `= /metrics` | Prometheus scrape by Alloy (`allow 127.0.0.1; deny all;`) |
-| `= /nginx_status` | `stub_status` for Alloy (`allow 127.0.0.1; deny all;`) |
+| `= /metrics` | Prometheus scrape by Alloy; loopback (127.0.0.1/::1) allowed, other clients need `Authorization: Bearer …` |
+| `= /nginx_status` | `stub_status` for Alloy; loopback allowed, other clients need a bearer token |
 
-Because it is a separate listener, it cannot be reached through the public block.
+`$remote_addr` is the real client IP (the Cloudflare ranges are in
+`set_real_ip_from`), so external requests never match the loopback check.
 
 ## 5. Locations
 

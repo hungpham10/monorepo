@@ -1,0 +1,30 @@
+// Lazy Cat Petverse — logs của supervisor (nginx / api / astro / alloy)
+// → Grafana Cloud Loki.
+//
+// Chỉ nạp file này khi GRAFANA_CLOUD_LOKI_URL có giá trị (xem scripts/alloy.sh);
+// thiếu URL/credential thì collector không chạy để khỏi retry vô hạn.
+//
+// Credentials qua env của container (scripts/alloy.sh map từ secret prod):
+//   GRAFANA_CLOUD_LOKI_URL / GRAFANA_CLOUD_LOKI_USER / GRAFANA_CLOUD_LOKI_KEY
+
+local.file_match "supervisor_logs" {
+    path_targets = [
+        { "__path__" = "/var/log/lazycat/*.log", "service" = "lazycat", "job" = "monoserver" },
+    ]
+}
+
+loki.source.file "supervisor_logs" {
+    targets    = local.file_match.supervisor_logs.targets
+    forward_to = [loki.write.grafana_cloud.receiver]
+}
+
+loki.write "grafana_cloud" {
+    endpoint {
+        url = sys.env("GRAFANA_CLOUD_LOKI_URL")
+
+        basic_auth {
+            username = sys.env("GRAFANA_CLOUD_LOKI_USER")
+            password = sys.env("GRAFANA_CLOUD_LOKI_KEY")
+        }
+    }
+}

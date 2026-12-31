@@ -1,0 +1,38 @@
+// Lazy Cat Petverse — metrics của backend (/metrics) và nginx stub_status
+// → Grafana Cloud Prometheus (remote_write).
+//
+// Chỉ nạp file này khi GRAFANA_CLOUD_PROM_URL có giá trị (xem scripts/alloy.sh);
+// thiếu URL thì collector không chạy để khỏi "unsupported protocol scheme" mỗi batch.
+//
+// Credentials qua env của container (scripts/alloy.sh map từ secret prod):
+//   GRAFANA_CLOUD_PROM_URL / GRAFANA_CLOUD_PROM_USER / GRAFANA_CLOUD_PROM_KEY
+
+// Backend bind unix socket → scrape qua nginx :80 (location /metrics; nginx chỉ
+// yêu cầu bearer với nguồn ngoài loopback).
+prometheus.scrape "lazycat_api" {
+    targets = [
+        { "__address__" = "127.0.0.1:80", "job" = "backend" },
+    ]
+    metrics_path = "/metrics"
+    forward_to   = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+// nginx stub_status
+prometheus.scrape "nginx" {
+    targets = [
+        { "__address__" = "127.0.0.1:80", "job" = "nginx" },
+    ]
+    metrics_path = "/nginx_status"
+    forward_to   = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+prometheus.remote_write "grafana_cloud" {
+    endpoint {
+        url = sys.env("GRAFANA_CLOUD_PROM_URL")
+
+        basic_auth {
+            username = sys.env("GRAFANA_CLOUD_PROM_USER")
+            password = sys.env("GRAFANA_CLOUD_PROM_KEY")
+        }
+    }
+}
