@@ -2,6 +2,9 @@ import { products, filters } from './mocks';
 import { graphqlUrl } from './api';
 
 import { isDemoMode } from './demoSnapshot';
+import { parsePriceValue } from './filterLogic';
+import type { FilterCategory } from './filterTypes';
+import type { Product } from './mocks/products';
 
 // GraphQL chỉ phục vụ Astro SSR → gọi thẳng backend trong cùng image (bỏ qua nginx).
 // BASE_URL là base-only (không chứa slug); slug suy ra từ Astro.locals.site lúc SSR.
@@ -60,13 +63,100 @@ export async function graphqlFetch(
       return { data };
     }
 
+    // Filters-only query (SSR catalog): map camelCase như live GraphQL.
+    if (query.includes('filters') && !query.includes('products')) {
+      const cats = snap?.filters ?? filters;
+      return {
+        data: {
+          filters: cats.map((c) => ({
+            category: c.category,
+            title: c.title ?? null,
+            param: c.param ?? null,
+            control: c.control ?? null,
+            options: c.options.map((o) => ({
+              label: o.label,
+              value: o.value,
+              imageUrl: o.image_url ?? null,
+              min: o.min ?? null,
+              max: o.max ?? null,
+              bg: o.bg ?? null,
+              fg: o.fg ?? null,
+            })),
+          })),
+        },
+      };
+    }
+
+    const applyMockFilter = (items: Product[]) => {
+      const f = (variables?.filter ?? {}) as Record<string, unknown>;
+      const list = (k: string) =>
+        (Array.isArray(f[k]) ? (f[k] as string[]) : []).filter(Boolean);
+      return items.filter((prod) => {
+        const types = list('type');
+        if (types.length && !types.includes(prod.product_type)) return false;
+        const stages = list('life_stage');
+        if (stages.length && !stages.includes(prod.life_stage)) return false;
+        const healths = list('health_need');
+        if (healths.length && !healths.some((h) => (prod.health_needs ?? []).includes(h))) return false;
+        const species = list('species');
+        if (species.length && !species.some((v) => v === prod.species || prod.species === 'all')) return false;
+        const brands = list('brand');
+        if (brands.length && !brands.includes(prod.brand)) return false;
+        const min = f.price_min as number | undefined;
+        const max = f.price_max as number | undefined;
+        if (min != null || max != null) {
+          const v = parsePriceValue(prod.price);
+          if (v == null || v < (min ?? 0) || (max != null && v >= max)) return false;
+        }
+        return true;
+      });
+    };
+    const summary = (prod: Product) => ({
+      id: prod.id,
+      name: prod.name,
+      imageUrl: prod.image_url,
+      price: prod.price,
+      proteinPct: prod.protein_pct ?? null,
+      carbPct: prod.carb_pct ?? null,
+      brand: prod.brand,
+      productType: prod.product_type,
+      lifeStage: prod.life_stage,
+      species: prod.species ?? null,
+      healthNeeds: prod.health_needs,
+    });
+
+    // Search query (SSR): token match như demo filter + facet filter.
+    if (query.includes('search(')) {
+      const limit = Number(variables?.limit ?? 20);
+      const offset = Number(variables?.offset ?? 0);
+      const tokens = String(variables?.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+      let matched = applyMockFilter(all);
+      if (tokens.length) {
+        matched = matched.filter((prod) => {
+          const hay = `${prod.name} ${prod.brand} ${(prod.health_needs ?? []).join(' ')} ${prod.description ?? ''}`.toLowerCase();
+          return tokens.every((t) => hay.includes(t));
+        });
+      }
+      return {
+        data: {
+          search: {
+            items: matched.slice(offset, offset + limit).map(summary),
+            total: matched.length,
+            limit,
+            offset,
+          },
+        },
+      };
+    }
+
     if (query.includes('HomePage') || query.includes('products')) {
       const limit = Number(variables?.limit ?? 20);
       const offset = Number(variables?.offset ?? 0);
+      const filtered = applyMockFilter(all);
       return {
         data: {
           products: {
-            items: all.slice(offset, offset + limit).map((p) => ({
+            items: filtered.slice(offset, offset + limit).map((p) => ({
               id: p.id,
               name: p.name,
               imageUrl: p.image_url,
@@ -78,7 +168,7 @@ export async function graphqlFetch(
               lifeStage: p.life_stage,
               healthNeeds: p.health_needs,
             })),
-            total: all.length,
+            total: filtered.length,
             limit,
             offset,
           },
@@ -173,4 +263,148 @@ export async function graphqlFetch(
   });
 
   return res.json();
+}
+
+/* ========== SSR helpers (Astro render qua GraphQL; CSR dùng REST ở lib/api) ========== */
+
+export interface SsrFilterInput {
+  type?: string[];
+  life_stage?: string[];
+  health_need?: string[];
+  species?: string[];
+  brand?: string[];
+  price_min?: number;
+  price_max?: number;
+}
+
+interface GqlSummary {
+  id: string;
+  name: string;
+  imageUrl: string;
+  price: string;
+  brand: string;
+  productType: string;
+  lifeStage: string;
+  species?: string | null;
+  healthNeeds: string[];
+  proteinPct?: number | null;
+  carbPct?: number | null;
+}
+
+function summaryToProduct(s: GqlSummary): Product {
+  return {
+    id: s.id,
+    name: s.name,
+    image_url: s.imageUrl,
+    price: s.price,
+    brand: s.brand,
+    product_type: s.productType as Product['product_type'],
+    life_stage: s.lifeStage as Product['life_stage'],
+    species: s.species ?? undefined,
+    health_needs: s.healthNeeds ?? [],
+    protein_pct: s.proteinPct ?? undefined,
+    carb_pct: s.carbPct ?? undefined,
+    description: '',
+  };
+}
+
+const SUMMARY_FIELDS = `
+  id name imageUrl price brand productType lifeStage species healthNeeds proteinPct carbPct
+`;
+
+export async function fetchSsrProducts(
+  ctx: GraphQLContext,
+  filter: SsrFilterInput = {},
+  limit = 50,
+  offset = 0,
+): Promise<{ items: Product[]; total: number }> {
+  const query = `
+    query SsrProducts($filter: ProductFilterInput, $limit: Int, $offset: Int) {
+      products(filter: $filter, limit: $limit, offset: $offset) {
+        items { ${SUMMARY_FIELDS} }
+        total limit offset
+      }
+    }`;
+  const res = await graphqlFetch(query, { filter, limit, offset }, ctx);
+  const conn = res?.data?.products;
+  return {
+    items: (conn?.items ?? []).map(summaryToProduct),
+    total: conn?.total ?? 0,
+  };
+}
+
+export async function fetchSsrSearch(
+  ctx: GraphQLContext,
+  q: string,
+  filter: SsrFilterInput = {},
+  limit = 50,
+  offset = 0,
+): Promise<{ items: Product[]; total: number }> {
+  const query = `
+    query SsrSearch($q: String!, $filter: ProductFilterInput, $limit: Int, $offset: Int) {
+      search(q: $q, filter: $filter, limit: $limit, offset: $offset) {
+        items { ${SUMMARY_FIELDS} }
+        total limit offset
+      }
+    }`;
+  const res = await graphqlFetch(query, { q, filter, limit, offset }, ctx);
+  const conn = res?.data?.search;
+  return {
+    items: (conn?.items ?? []).map(summaryToProduct),
+    total: conn?.total ?? 0,
+  };
+}
+
+export async function fetchSsrProduct(
+  ctx: GraphQLContext,
+  id: string,
+): Promise<Product | null> {
+  const query = `
+    query SsrProduct($id: ID!) {
+      product(id: $id) {
+        id name description ingredients highlights warnings
+        imageUrl price brand productType lifeStage species healthNeeds proteinPct carbPct
+        nutrition { protein fat fiber moisture calcium phosphorus carb }
+      }
+    }`;
+  const res = await graphqlFetch(query, { id }, ctx);
+  const p = res?.data?.product;
+  if (!p) return null;
+  return {
+    ...summaryToProduct(p),
+    description: p.description ?? '',
+    ingredients: p.ingredients ?? undefined,
+    highlights: p.highlights ?? undefined,
+    warnings: p.warnings ?? undefined,
+    nutrition: p.nutrition ?? undefined,
+  };
+}
+
+export async function fetchSsrFilters(
+  ctx: GraphQLContext,
+): Promise<FilterCategory[]> {
+  const query = `
+    query SsrFilters {
+      filters {
+        category title param control
+        options { label value imageUrl min max bg fg }
+      }
+    }`;
+  const res = await graphqlFetch(query, undefined, ctx);
+  const cats = res?.data?.filters ?? [];
+  return cats.map((c: any) => ({
+    category: c.category,
+    title: c.title ?? undefined,
+    param: c.param ?? undefined,
+    control: c.control ?? undefined,
+    options: (c.options ?? []).map((o: any) => ({
+      label: o.label,
+      value: o.value,
+      image_url: o.imageUrl ?? undefined,
+      min: o.min ?? undefined,
+      max: o.max ?? undefined,
+      bg: o.bg ?? undefined,
+      fg: o.fg ?? undefined,
+    })),
+  }));
 }

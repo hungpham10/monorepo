@@ -138,6 +138,62 @@ impl Query {
         }
     }
 
+    /// Full-text search qua search index (cùng logic screen `products` source
+    /// khi có `q`): SSR render dùng query này thay REST `/search`; CSR vẫn
+    /// dùng REST trực tiếp.
+    async fn search(
+        &self,
+        ctx: &Context<'_>,
+        q: String,
+        filter: Option<ProductFilterInput>,
+        limit: Option<i32>,
+        offset: Option<i32>,
+    ) -> ProductConnectionGql {
+        let rt = runtime(ctx);
+        let limit = limit.unwrap_or(20).clamp(0, 50);
+        let offset = offset.unwrap_or(0).max(0);
+        let empty = ProductFilterInput::default();
+        let f = filter.as_ref().unwrap_or(&empty);
+        let Some(snap) = rt.snapshot() else {
+            return ProductConnectionGql {
+                items: vec![],
+                total: 0,
+                limit,
+                offset,
+            };
+        };
+        let result = snap.search.search(&search::SearchRequest {
+            query: q,
+            types: f.r#type.clone().unwrap_or_default(),
+            life_stages: f.life_stage.clone().unwrap_or_default(),
+            health_needs: f.health_need.clone().unwrap_or_default(),
+            species: f.species.clone().unwrap_or_default(),
+            brands: f.brand.clone().unwrap_or_default(),
+            price_min: f.price_min,
+            price_max: f.price_max,
+            limit: usize::MAX,
+            offset: 0,
+        });
+        let filtered: Vec<&catalog::Product> = result
+            .hits
+            .iter()
+            .filter_map(|h| snap.get(&h.key))
+            .collect();
+        let total = filtered.len() as i32;
+        let items: Vec<ProductSummaryGql> = filtered
+            .iter()
+            .skip(offset as usize)
+            .take(limit as usize)
+            .map(|p| ProductSummaryGql::from(*p))
+            .collect();
+        ProductConnectionGql {
+            items,
+            total,
+            limit,
+            offset,
+        }
+    }
+
     /// Full product by id; unknown id → `null` (never an error).
     async fn product(&self, ctx: &Context<'_>, id: ID) -> Option<ProductGql> {
         let rt = runtime(ctx);

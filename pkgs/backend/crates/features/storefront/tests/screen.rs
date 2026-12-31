@@ -104,12 +104,22 @@ async fn data_surface_shapes() {
     assert!(data["products"]["items"][0].get("description").is_none());
 
     let missing = exec(
-        rt,
+        rt.clone(),
         "query($id: ID!) { product(id: $id) { id } }",
         serde_json::json!({"id": "nope"}),
     )
     .await;
     assert!(missing["product"].is_null());
+
+    // GraphQL search (SSR render thay REST /search): khớp search index.
+    let found = exec(
+        rt,
+        "query($q: String!, $f: ProductFilterInput) { search(q: $q, filter: $f) { total items { id productType } } }",
+        serde_json::json!({"q": "prod_001", "f": {}}),
+    )
+    .await;
+    assert_eq!(found["search"]["total"], 1);
+    assert_eq!(found["search"]["items"][0]["id"], "prod_001");
 }
 
 #[tokio::test]

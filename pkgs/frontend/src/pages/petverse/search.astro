@@ -7,7 +7,8 @@ import Footer from '../../components/lazycat/Footer.astro';
 import SearchBox from '../../components/lazycat/SearchBox.svelte';
 import ProductGrid from '../../components/lazycat/ProductGrid.svelte';
 import CompareBar from '../../components/lazycat/CompareBar.svelte';
-import { createApiClient, fetchFilters, fetchSearch, tenantApiBase } from '../../lib/api';
+import { tenantApiBase } from '../../lib/api';
+import { fetchSsrFilters, fetchSsrProducts, fetchSsrSearch, type SsrFilterInput } from '../../lib/graphql';
 import type { Product } from '../../lib/mocks/products';
 import { priceRangeFor } from '../../lib/filterLogic';
 import { paramForCategory, isPriceCategory, KNOWN_FILTER_PARAMS } from '../../lib/filterTypes';
@@ -18,8 +19,9 @@ import type { SiteConfig } from '../../env.d.ts';
 const site = Astro.locals.site as SiteConfig | null;
 const apiBase = site ? tenantApiBase(site.slug) : '';
 
-// Layer 0 (docs/10): screen `search` với params từ URL (q + filters).
-// Generic theo catalog backend: param/price range suy từ `/filters`, không
+// Layer 0 (docs/10): render SSR qua GraphQL (`filters` + `search`/`products`);
+// CSR island (SearchBox/ProductGrid) tương tác REST trực tiếp sau hydrate.
+// Generic theo catalog GraphQL: param/price range suy từ catalog, không
 // liệt kê cứng từng category ở trang.
 const sp = Astro.url.searchParams;
 const list = (k: string) => {
@@ -31,11 +33,9 @@ const list = (k: string) => {
 // không lộ header) → fallback host đã khai báo của tenant (bundle) để vẫn
 // resolve đúng tenant và render grid thật thay vì rơi về bundle rỗng.
 const ssrHost = Astro.request.headers.host ?? site?.hosts?.[0] ?? 'localhost';
-const ssrClient = site
-  ? createApiClient(new URL(tenantApiBase(site.slug), `http://${ssrHost}`).href)
-  : undefined;
-const cats = ssrClient ? await fetchFilters(ssrClient).catch(() => []) : [];
-const params: ScreenParams = { q: sp.get('q') ?? undefined, limit: 50 };
+const gqlCtx = site ? { slug: site.slug, host: ssrHost } : undefined;
+const cats = gqlCtx ? await fetchSsrFilters(gqlCtx).catch(() => []) : [];
+const params: ScreenParams & SsrFilterInput = { q: sp.get('q') ?? undefined, limit: 50 };
 if (cats.length) {
   for (const cat of cats) {
     const param = paramForCategory(cat);
@@ -56,17 +56,19 @@ if (cats.length) {
     if (vals) params[param] = vals;
   }
 }
-// Luôn gọi API search để SSR grid; GraphQL screen có thể null/chưa hỗ trợ
-// ở backend, không nên render màn hình rỗng.
+// SSR grid qua GraphQL: có q → `search`, chỉ filter → `products`.
 let initialProducts: Product[] = [];
 let initialTotal = 0;
-if (site) {
+if (gqlCtx) {
   try {
-    const res = await fetchSearch(params, ssrClient);
-    initialProducts = res.items ?? [];
-    initialTotal = res.total ?? initialProducts.length;
+    const { q, limit, ...filter } = params;
+    const res = q
+      ? await fetchSsrSearch(gqlCtx, q, filter, 50)
+      : await fetchSsrProducts(gqlCtx, filter, 50);
+    initialProducts = res.items;
+    initialTotal = res.total;
   } catch (e) {
-    console.warn('[search] fetch failed', e);
+    console.warn('[search] graphql fetch failed', e);
   }
 }
 ---

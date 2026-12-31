@@ -7,7 +7,8 @@ import Footer from '../../../components/lazycat/Footer.astro';
 import ProductGrid from '../../../components/lazycat/ProductGrid.svelte';
 import CompareBar from '../../../components/lazycat/CompareBar.svelte';
 import { categoryLabels } from '../../../sites/petverse/config';
-import { createApiClient, fetchProducts, tenantApiBase } from '../../../lib/api';
+import { tenantApiBase } from '../../../lib/api';
+import { fetchSsrProducts } from '../../../lib/graphql';
 import type { Product } from '../../../lib/mocks/products';
 import type { SiteConfig } from '../../../env.d.ts';
 
@@ -23,22 +24,24 @@ const apiBase = site ? tenantApiBase(site.slug) : '';
 // Nhãn danh mục
 const categoryLabel = categoryLabels[slug] ?? slug;
 
-// SSR: gọi API thật theo species (meo → cat, cho → dog) và truyền cho grid.
-// Tránh phụ thuộc demo snapshot; không có snapshot thì vẫn render data thật.
+// SSR render qua GraphQL theo species (meo → cat, cho → dog); grid CSR
+// refresh qua REST trực tiếp sau hydrate.
 const speciesBySlug: Record<string, string> = { meo: 'cat', cho: 'dog' };
 const species = speciesBySlug[slug ?? ''];
 const ssrHost = Astro.request.headers.host ?? site?.hosts?.[0] ?? 'localhost';
-const apiBaseAbs = site ? new URL(tenantApiBase(site.slug), `http://${ssrHost}`).href : '';
-const apiClient = site ? createApiClient(apiBaseAbs) : undefined;
 let initialProducts: Product[] = [];
 let initialTotal = 0;
-if (apiClient) {
+if (site) {
   try {
-    const res = await fetchProducts({ species, limit: 50 }, apiClient);
-    initialProducts = res.items ?? [];
-    initialTotal = res.total ?? initialProducts.length;
+    const res = await fetchSsrProducts(
+      { slug: site.slug, host: ssrHost },
+      species ? { species: [species] } : {},
+      50,
+    );
+    initialProducts = res.items;
+    initialTotal = res.total;
   } catch (e) {
-    console.warn('[category] fetch products failed', e);
+    console.warn('[category] graphql products failed', e);
   }
 }
 

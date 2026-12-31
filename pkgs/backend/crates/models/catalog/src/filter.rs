@@ -104,22 +104,23 @@ pub fn enrich_filters(filters: &mut [FilterCategory]) {
             cat.control = Some(canonical_control(&cat.category).to_string());
         }
         for opt in cat.options.iter_mut() {
-            if cat.category == "price" && opt.min.is_none() {
-                if let Some((min, max)) = canonical_price_range(&opt.value) {
-                    opt.min = Some(min);
-                    if opt.max.is_none() {
-                        opt.max = max;
-                    }
+            if cat.category == "price"
+                && opt.min.is_none()
+                && let Some((min, max)) = canonical_price_range(&opt.value)
+            {
+                opt.min = Some(min);
+                if opt.max.is_none() {
+                    opt.max = max;
                 }
             }
-            if opt.bg.is_none() || opt.fg.is_none() {
-                if let Some((bg, fg)) = canonical_tone(&opt.value) {
-                    if opt.bg.is_none() {
-                        opt.bg = Some(bg.to_string());
-                    }
-                    if opt.fg.is_none() {
-                        opt.fg = Some(fg.to_string());
-                    }
+            if (opt.bg.is_none() || opt.fg.is_none())
+                && let Some((bg, fg)) = canonical_tone(&opt.value)
+            {
+                if opt.bg.is_none() {
+                    opt.bg = Some(bg.to_string());
+                }
+                if opt.fg.is_none() {
+                    opt.fg = Some(fg.to_string());
                 }
             }
         }

@@ -5,26 +5,25 @@ import Header from '../../../components/lazycat/Header.astro';
 import ThemeVars from '../../../components/shared/ThemeVars.astro';
 import Footer from '../../../components/lazycat/Footer.astro';
 import ProductDetail from '../../../components/lazycat/ProductDetail.svelte';
-import { createApiClient, fetchProduct, tenantApiBase } from '../../../lib/api';
+import { tenantApiBase } from '../../../lib/api';
+import { fetchSsrProduct } from '../../../lib/graphql';
 import type { Product } from '../../../lib/mocks/products';
 import type { SiteConfig } from '../../../env.d.ts';
 
 // Site theo Host (middleware); slug quyết định tenant cho API.
 const site = Astro.locals.site as SiteConfig | null;
 
-// Dynamic route (output: 'server'). Detail lấy dữ liệu ở server qua API
-// thật; SSR có sản phẩm trong HTML, island chỉ fetch lại nếu thiếu initial.
+// Dynamic route (output: 'server'). Render qua GraphQL SSR; island CSR
+// (ProductDetail) tương tác REST trực tiếp khi cần refresh/dữ liệu tương tự.
 const { id } = Astro.params;
 
 const ssrHost = Astro.request.headers.host ?? site?.hosts?.[0] ?? 'localhost';
-const apiBaseAbs = site ? new URL(tenantApiBase(site.slug), `http://${ssrHost}`).href : '';
-const apiClient = site ? createApiClient(apiBaseAbs) : undefined;
 let initialProduct: Product | null = null;
-if (apiClient) {
+if (site && id) {
   try {
-    initialProduct = await fetchProduct(id, apiClient);
+    initialProduct = await fetchSsrProduct({ slug: site.slug, host: ssrHost }, id);
   } catch (e) {
-    console.warn(`[product] fetch ${id} failed`, e);
+    console.warn(`[product] graphql ${id} failed`, e);
   }
 }
 ---

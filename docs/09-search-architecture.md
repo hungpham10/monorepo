@@ -629,10 +629,10 @@ would be breaking, so lists start without them:
 
 ### 9.2 GraphQL
 
-`search` is **not mounted** in Dot-3 (REST serves the islands). If SSR needs
-it: `search(query: String!, first: Int!, filter: ProductFilterInput): SearchResult`
-— same `Index`, same scoring, different transport. Mount only when a real SSR
-route consumes it (see `docs/architecture.md §4.2`).
+Mounted: `search(q: String!, filter: ProductFilterInput, limit: Int, offset: Int): ProductConnection`
+— same `Index`, same scoring, different transport. SSR pages (`/search` first-page
+results) consume it via GraphQL; CSR islands (`SearchBox`/`ProductGrid`) keep using
+REST `/v1/search` + `/v1/products` directly (see `docs/architecture.md §4.2`).
 
 ### 9.3 Headers & cache
 
