@@ -61,7 +61,7 @@
             on:click={() => remove(item.id, item.product_type)}
           >
             <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-              <path d="M1 1l10 10M11 1L1 11" stroke="#2A4659" stroke-width="1.5" stroke-linecap="round" />
+              <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="#2A4659" stroke-width="2" stroke-linecap="round" />
             </svg>
           </button>
         </span>

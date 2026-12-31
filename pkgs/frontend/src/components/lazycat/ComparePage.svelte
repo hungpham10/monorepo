@@ -149,7 +149,7 @@
             window.location.href = '/';
           }}
         >
-          Xóa tất cả & quay lại
+          Xóa tất cả &amp; quay lại
         </button>
       </div>
     {/if}
@@ -161,18 +161,35 @@
     @apply text-center py-10;
   }
   .lc-empty-btn {
-    @apply mt-4 w-full py-2 bg-primary text-white text-sm rounded-md min-h-[44px];
+    @apply mt-4 w-full py-2 text-sm rounded-md min-h-[44px];
+    background: var(--lc-cta, #fbab45);
+    color: var(--lc-ink, #2a4659);
+    font-family: var(--font-lato);
+    font-weight: 500;
   }
   .lc-compare-table-wrap {
     @apply mt-4;
   }
+  /* Khung so sánh: cột thuộc tính hẹp (80px) để 2 sản phẩm đủ chỗ trên 393px. */
+  .lc-compare-th,
+  .lc-compare-td {
+    border: 1px solid #e5e7eb;
+  }
   .lc-compare-th {
-    @apply p-2 text-xs font-medium text-gray-600 border border-gray-200 bg-gray-50;
+    @apply text-[11px] font-medium text-gray-600 bg-gray-50;
+    padding: 6px 8px;
+    line-height: 15px;
   }
   .lc-compare-td {
-    @apply p-2 text-sm text-text border border-gray-200 bg-white;
+    @apply text-[12px] text-text bg-white;
+    padding: 6px 8px;
+    line-height: 17px;
+  }
+  .lc-compare-table th:first-child,
+  .lc-compare-table td:first-child {
+    width: 80px;
   }
   .lc-compare-remove {
-    @apply px-1;
+    @apply text-[11px] px-1;
   }
 </style>

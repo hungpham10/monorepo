@@ -419,9 +419,9 @@
           <button class="lc-chip-remove" on:click={() => removeActiveFilter(value)} aria-label="Bỏ lọc">
             <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
               <path
-                d="M1.5 1.5l9 9M10.5 1.5l-9 9"
+                d="M2.5 2.5l7 7M9.5 2.5l-7 7"
                 stroke="currentColor"
-                stroke-width="1.5"
+                stroke-width="2"
                 stroke-linecap="round"
               />
             </svg>
@@ -491,7 +491,7 @@
     color: inherit;
   }
 
-  /* Figma: "Xoá lọc" Lato 500 14px / lh 21px cam #E0830D, không gạch chân */
+  /* Figma: "Xoá lọc" Lato 500 14px / lh 21px cam #E0830D, gạch chân */
   .lc-chip-clear {
     @apply ml-auto cursor-pointer;
     color: #e0830d;
@@ -499,5 +499,7 @@
     font-weight: 500;
     font-size: 14px;
     line-height: 21px;
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
 </style>

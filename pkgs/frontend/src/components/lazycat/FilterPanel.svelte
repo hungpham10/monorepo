@@ -177,9 +177,12 @@
     min-height: 21px;
   }
 
+  /* Figma Checkbox Selected: 16×16, bo 2, nền cam #FBAB45, dấu #2A4659.
+     accent-color tô nền khi chọn (trước đây kế thừa màu xanh mặc định). */
   .lc-filter-checkbox {
-    @apply w-4 h-4 rounded text-primary border-gray-300 focus:ring-primary;
+    @apply w-4 h-4 rounded;
     flex: 0 0 16px;
+    accent-color: var(--lc-cta, #fbab45);
   }
 
   /* Figma: label Lato 400 14px / lh 21px */
