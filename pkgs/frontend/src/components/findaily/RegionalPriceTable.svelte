@@ -4,7 +4,10 @@
     clientInvestingApiFetch,
     formatGoldUnit,
     getGoldPricesByRegion,
+    goldBrandCode,
     goldUnitPrice,
+    pickStoreFlagshipProduct,
+    regionalBrandCode,
     type RegionalGoldPriceItem,
     type Store,
   } from '../../lib/investing';
@@ -34,29 +37,29 @@
       : (regions.find((r) => r.toLowerCase().includes('hồ chí minh')) ?? regions[0] ?? '');
   }
 
-  // Fallback SSR: dựng items ban đầu từ stores (key theo tên tiệm giống API)
-  // để bảng có dữ liệu ngay; onMount vẫn gọi API by-province để đồng bộ.
+  // Fallback SSR: một dòng mỗi tiệm trong vùng với sản phẩm vàng chủ lực
+  // (cùng quy tắc với API by-province) để bảng có dữ liệu ngay; onMount vẫn
+  // gọi API để đồng bộ.
   function itemsFromStores(stores: Store[], region: string): RegionalGoldPriceItem[] {
-    const byStore = new Map<string, RegionalGoldPriceItem>();
+    const items: RegionalGoldPriceItem[] = [];
     for (const store of stores) {
       const provinces = (store.locations ?? [])
         .map((l) => l.province)
         .filter(Boolean) as string[];
       if (!provinces.includes(region)) continue;
       const storeName = store.name ?? '';
-      for (const product of store.products?.data ?? []) {
-        const buy = Number(product.price?.buy ?? 0);
-        const sell = Number(product.price?.sell ?? 0);
-        if (buy <= 0 && sell <= 0) continue;
-        byStore.set(storeName, {
-          product: storeName,
-          buy: goldUnitPrice(buy),
-          sell: goldUnitPrice(sell),
-          store: storeName,
-        });
-      }
+      const flagship = pickStoreFlagshipProduct(store.products?.data ?? []);
+      if (!flagship) continue;
+      const product = String(flagship.name ?? '').trim() || storeName;
+      items.push({
+        product,
+        brandCode: regionalBrandCode(storeName, product),
+        buy: goldUnitPrice(flagship.price?.buy),
+        sell: goldUnitPrice(flagship.price?.sell),
+        store: storeName,
+      });
     }
-    return [...byStore.values()];
+    return items;
   }
 
   let selectedRegion = defaultRegion();
@@ -205,9 +208,9 @@
       <table class="w-full border-collapse">
         <thead>
           <tr class="bg-slate-50/40 text-xs font-semibold border-b border-slate-100">
-            <th class="px-4 md:px-6 py-3 text-left font-medium tracking-wide w-[40%] md:w-1/3">THƯƠNG HIỆU</th>
-            <th class="px-4 md:px-6 py-3 text-right font-medium tracking-wide w-[30%] md:w-1/3">MUA VÀO</th>
-            <th class="px-4 md:px-6 py-3 text-right font-medium tracking-wide w-[30%] md:w-1/3">BÁN RA</th>
+            <th class="px-2 md:px-6 py-3 text-left font-medium tracking-wide w-[48%] md:w-1/3 whitespace-nowrap">THƯƠNG HIỆU</th>
+            <th class="px-2 md:px-6 py-3 text-right font-medium tracking-wide w-[26%] md:w-1/3 whitespace-nowrap">MUA VÀO</th>
+            <th class="px-2 md:px-6 py-3 text-right font-medium tracking-wide w-[26%] md:w-1/3 whitespace-nowrap">BÁN RA</th>
           </tr>
         </thead>
 
@@ -223,28 +226,33 @@
           {:else if items.length > 0}
             {#each items as item}
               <tr class="hover:bg-slate-50/60 transition-colors group">
-                <td class="p-2 md:p-4 pl-3 md:pl-6 align-middle w-[40%] md:w-1/3">
-                  <div class="flex flex-col min-w-0">
-                    {#if linkStorePages}
-                      <a
-                        href={`/gia-vang/${item.store ? encodeURIComponent(item.store) : ''}`}
-                        class="inline-flex items-start gap-1 hover:text-amber-600 font-semibold text-slate-800 transition-colors"
-                      >
-                        <span class="text-[14px] md:text-[17px] leading-tight break-words font-semibold text-gray-800 group-hover:text-amber-600 transition-colors">
-                          {item.product}
+                <td class="p-2 md:p-4 pl-3 md:pl-6 align-middle w-[48%] md:w-1/3">
+                  <div class="flex items-start gap-1.5 md:gap-3 min-w-0">
+                    <div class="mt-0.5 w-6 h-6 md:w-10 md:h-10 rounded-full bg-sky-100 text-sky-700 flex items-center justify-center font-bold text-[9px] md:text-xs tracking-tight shrink-0">
+                      {item.brandCode}
+                    </div>
+                    <div class="flex flex-col min-w-0">
+                      {#if linkStorePages}
+                        <a
+                          href={`/gia-vang/${item.store ? encodeURIComponent(item.store) : ''}`}
+                          class="inline-flex items-start gap-1 hover:text-amber-600 font-semibold text-slate-800 transition-colors"
+                        >
+                          <span class="text-[13px] md:text-[17px] leading-tight break-words font-semibold text-gray-800 group-hover:text-amber-600 transition-colors">
+                            {item.store}
+                          </span>
+                          <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 mt-0.5 opacity-0 group-hover:opacity-100 text-amber-500 transition-all transform translate-x-[-4px] group-hover:translate-x-0 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7" />
+                          </svg>
+                        </a>
+                      {:else}
+                        <span class="text-[13px] md:text-[17px] leading-tight break-words font-semibold text-gray-800">
+                          {item.store}
                         </span>
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 mt-0.5 opacity-0 group-hover:opacity-100 text-amber-500 transition-all transform translate-x-[-4px] group-hover:translate-x-0 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7" />
-                        </svg>
-                      </a>
-                    {:else}
-                      <span class="text-[14px] md:text-[17px] leading-tight break-words font-semibold text-gray-800">
+                      {/if}
+                      <span class="text-[10px] md:text-xs text-gray-400 mt-0.5 break-words">
                         {item.product}
                       </span>
-                    {/if}
-                    <span class="text-[10px] md:text-xs text-gray-400 mt-0.5 whitespace-nowrap">
-                      Triệu đồng/chỉ
-                    </span>
+                    </div>
                   </div>
                 </td>
 

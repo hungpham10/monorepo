@@ -11,6 +11,7 @@
 import {
   formatGoldUnit,
   formatMoney,
+  goldBrandCode,
   goldUnitPrice,
   type GoldMarketItem,
   type ExchangeRateRow,
@@ -74,7 +75,7 @@ export interface ExchangeRateItem {
 
 /** Nhóm ưu tiên hiển thị trên bảng giá quốc gia (theo thiết kế): các thương
  *  hiệu quốc gia / sản phẩm chính trước, sau đó theo tên. */
-const PRIORITY = ['sjc', 'doji', 'phú quý', 'mi hồng', 'bảo tín', 'ancarat'];
+const PRIORITY = ['sjc', 'doji', 'phú quý', 'mi hồng', 'bảo tín', 'ancarat', 'pnj', 'ajc'];
 
 function brandRank(name: string): number {
   const l = String(name ?? '').toLowerCase();
@@ -84,19 +85,7 @@ function brandRank(name: string): number {
 
 /** Mã nhãn hiển thị trên ô tương tác (ví dụ SJC, PQ, DOJI, Ag). */
 function brandCodeFor(description: string): string {
-  const l = String(description ?? '').toLowerCase();
-  const map: Record<string, string> = {
-    'vàng miếng sjc': 'SJC',
-    'vàng miếng phú quý': 'PQ',
-    'vàng nguyên liệu doji': 'DOJI',
-    'bạc thỏi phú quý': 'Ag',
-    'trang sức vàng 18k': 'TS',
-  };
-  if (map[l]) return map[l];
-  if (l.includes('sjc')) return 'SJC';
-  if (l.includes('doji')) return 'DOJI';
-  if (l.includes('phú quý')) return 'PQ';
-  return 'AU';
+  return goldBrandCode(description);
 }
 
 /** Chỉ lấy sản phẩm có giá mua/bán dương; dedupe theo tên sản phẩm (khác
@@ -131,6 +120,194 @@ export function selectNationalProducts(
     if (rows.length >= limit) break;
   }
   return rows;
+}
+
+/** Thương hiệu vàng quốc gia: nhãn hiển thị trên tiệm và mã trên ô badge.
+ *  Tiệm không khớp danh sách này (AJC, Huy Thanh, Kim Tín…) không lên bảng
+ *  quốc gia vì sản phẩm SJC/9999 của họ trùng với giá của chính thương hiệu. */
+const NATIONAL_STORE_BRANDS: { label: string; test: (name: string) => boolean }[] = [
+  { label: 'SJC', test: (n) => n.includes('sjc') || n.includes('sài gòn') },
+  { label: 'DOJI', test: (n) => n.includes('doji') },
+  { label: 'Phú Quý', test: (n) => n.includes('phú quý') },
+  { label: 'Mi Hồng', test: (n) => n.includes('mi hồng') },
+  { label: 'Bảo Tín', test: (n) => n.includes('bảo tín') },
+  { label: 'PNJ', test: (n) => n.includes('pnj') },
+  { label: 'ANCARAT', test: (n) => n.includes('ancarat') },
+];
+
+/** Trang sức/nữ trang/mỹ nghệ/tượng/set quà không phải giá vàng niêm yết. */
+const JEWELLERY_RE = /trang sức|nữ trang|mỹ nghệ|thần tài|kim tt|tượng|\bset |combo/;
+
+/** Vàng tây/trang sức (10K–18K, 585/610/750…) không phải vàng thương hiệu. */
+const KARAT_RE = /\b([89]|1[0-9])k\b|\b(750|680|610|585|580|416|410|375)\b/;
+
+/** Sản phẩm bán theo chỉ/phân có giá trị theo trọng lượng, không quy được về
+ *  "triệu đồng/chỉ" của bảng (khác thang với vàng 1 lượng). */
+const WEIGHT_RE = /\d+([.,]\d+)?\s*(chỉ|phân)/;
+
+/** Tên thương hiệu ngắn từ tên tiệm ('' nếu tiệm không thuộc thương hiệu quốc gia). */
+export function brandShortName(storeName: string): string {
+  const l = String(storeName ?? '').toLowerCase();
+  return NATIONAL_STORE_BRANDS.find((brand) => brand.test(l))?.label ?? '';
+}
+
+/** Thương hiệu được nêu ngay trong tên sản phẩm ("Vàng miếng SJC",
+ *  "Nhẫn tròn Phú Quý 999.9"), tính cả tiệm khác bán hàng thương hiệu đó. */
+function brandInProductName(name: string): string {
+  const l = String(name ?? '').toLowerCase();
+  if (l.includes('phi sjc')) return '';
+  return NATIONAL_STORE_BRANDS.find((brand) => brand.test(l))?.label ?? '';
+}
+
+/** Tên hiển thị quốc gia: gắn thương hiệu khi tên sản phẩm chưa chứa nó
+ *  (vd "Vàng miếng 9999" của Phú Quý → "Vàng miếng 9999 Phú Quý"). */
+export function nationalDisplayName(productName: string, storeName: string): string {
+  const name = String(productName ?? '').trim();
+  if (!name || brandInProductName(name)) return name;
+  const brand = brandShortName(storeName);
+  return brand ? `${name} ${brand}` : name;
+}
+
+/** Một dòng cho mỗi tiệm × loại vàng: vàng miếng SJC, vàng miếng 9999,
+ *  nhẫn, nguyên liệu, bạc thỏi, còn lại gộp vào 'khac'. */
+function nationalCategory(name: string): string {
+  const l = String(name ?? '').toLowerCase();
+  if (l.includes('bạc')) return 'bac';
+  if (l.includes('nhẫn')) return 'nhan';
+  if (l.includes('nguyên liệu')) return 'nguyenlieu';
+  // "VÀNG MIẾNG SJC" và "SJC -Bán Lẻ" là cùng một loại vàng SJC của tiệm.
+  if (l.includes('sjc') && !l.includes('phi sjc')) return 'sjc';
+  if (l.includes('miếng') || l.includes('1 lượng')) return 'mieng';
+  return 'khac';
+}
+
+const NATIONAL_CATEGORY_RANK: Record<string, number> = {
+  sjc: 0,
+  mieng: 1,
+  nhan: 2,
+  nguyenlieu: 3,
+  bac: 4,
+  khac: 5,
+};
+
+/** Độ tinh khiết càng cao (9999) điểm càng thấp; 0 khi không ghi tuổi vàng. */
+function goldPurityScore(name: string): number {
+  const l = String(name ?? '').toLowerCase();
+  if (l.includes('9999') || l.includes('999.9') || l.includes('99,99')) return 0;
+  const threeDigits = l.match(/\b(9\d{2})\b/);
+  if (threeDigits) {
+    const fineness = Number(threeDigits[1]);
+    return fineness >= 999 ? 2 : fineness >= 980 ? 5 : 7;
+  }
+  if (/\b99\b/.test(l)) return 6;
+  if (/\b98\b/.test(l)) return 8;
+  if (/\b9[0-7]\b/.test(l)) return 9;
+  return 1;
+}
+
+/** Điểm càng thấp càng được chọn làm dòng đại diện của tiệm/loại. */
+function nationalProductScore(name: string): number {
+  const l = String(name ?? '').toLowerCase();
+  let score = goldPurityScore(name);
+  if (l.includes('miếng') || l.includes('1 lượng') || l.includes('1l')) score -= 2;
+  if (l.includes('bán lẻ')) score += 5; // giá bán lẻ, không phải giá niêm yết
+  if (l.includes('kg') || l.includes('kilo')) score += 4; // giá theo kg, lệch thang
+  if (JEWELLERY_RE.test(l)) score += 20;
+  return score;
+}
+
+/** Sản phẩm chủ lực của các thương hiệu quốc gia từ `storeDetail` — dùng để
+ *  bổ sung bảng quốc gia khi `goldMarketList` (anchor scope 1/2 trong DB cũ)
+ *  chỉ còn vài dòng SJC/DOJI/bạc. Chỉ giữ tiệm thuộc thương hiệu quốc gia,
+ *  bỏ trang sức/nữ trang, gộp sản phẩm cùng thương hiệu bán ở nhiều tiệm và
+ *  chọn sản phẩm tốt nhất cho mỗi (thương hiệu/tiệm × loại vàng). Giá lệch
+ *  thang quá xa mặt bằng (sản phẩm tính theo kg, theo chỉ…) bị loại để bảng
+ *  không trộn đơn vị. */
+export function selectNationalStoreProducts(
+  stores: Store[],
+  limit = 10,
+): { product: StoreProduct; store: Store }[] {
+  type Candidate = {
+    product: StoreProduct;
+    store: Store;
+    displayName: string;
+    category: string;
+    score: number;
+    key: string;
+    buy: number;
+    silver: boolean;
+  };
+  const candidates: Candidate[] = [];
+  for (const store of stores) {
+    const storeBrand = brandShortName(store.name ?? '');
+    if (!storeBrand) continue;
+    for (const product of store.products?.data ?? []) {
+      const name = String(product.name ?? '').trim();
+      const lowerName = name.toLowerCase();
+      // Bỏ trang sức/vàng tây và vàng "phi SJC" (không phải thương hiệu).
+      if (
+        !name ||
+        JEWELLERY_RE.test(lowerName) ||
+        KARAT_RE.test(lowerName) ||
+        WEIGHT_RE.test(lowerName) ||
+        lowerName.includes('phi sjc')
+      ) {
+        continue;
+      }
+      const buy = Number(product.price?.buy ?? 0);
+      const sell = Number(product.price?.sell ?? 0);
+      if (!isPositive(buy) || !isPositive(sell)) continue;
+      const productBrand = brandInProductName(name);
+      const category = nationalCategory(name);
+      // Cùng một sản phẩm thương hiệu bán ở nhiều tiệm → một dòng, ưu tiên
+      // tiệm của chính thương hiệu.
+      const score =
+        nationalProductScore(name) + (productBrand && productBrand !== storeBrand ? 1 : 0);
+      candidates.push({
+        product: { ...product, name: nationalDisplayName(name, store.name ?? '') },
+        store,
+        displayName: nationalDisplayName(name, store.name ?? ''),
+        category,
+        score,
+        key: productBrand ? `${productBrand}|${category}` : `${store.name ?? ''}|${category}`,
+        buy,
+        silver: name.toLowerCase().includes('bạc'),
+      });
+    }
+  }
+
+  // Giá vàng trong DB có thể theo lượng hoặc theo chỉ tuỳ nguồn; so với
+  // trung vị để loại dòng lệch thang (kg, chỉ) thay vì chặn bằng ngưỡng cứng.
+  const goldBuys = candidates.filter((c) => !c.silver).map((c) => c.buy).sort((a, b) => a - b);
+  const median = goldBuys.length > 0 ? goldBuys[(goldBuys.length - 1) >> 1] : 0;
+  const plausible = (c: Candidate) =>
+    c.silver || median === 0 || (c.buy >= median / 4 && c.buy <= median * 4);
+
+  const picked = new Map<string, Candidate>();
+  for (const candidate of candidates) {
+    if (!plausible(candidate)) continue;
+    const current = picked.get(candidate.key);
+    if (
+      !current ||
+      candidate.score < current.score ||
+      (candidate.score === current.score &&
+        candidate.displayName.localeCompare(current.displayName, 'vi') < 0)
+    ) {
+      picked.set(candidate.key, candidate);
+    }
+  }
+
+  return [...picked.values()]
+    .sort((a, b) => {
+      const ra = brandRank(`${a.store.name ?? ''} ${a.displayName}`);
+      const rb = brandRank(`${b.store.name ?? ''} ${b.displayName}`);
+      if (ra !== rb) return ra - rb;
+      const ca = NATIONAL_CATEGORY_RANK[a.category] ?? 5;
+      const cb = NATIONAL_CATEGORY_RANK[b.category] ?? 5;
+      return ca - cb || a.displayName.localeCompare(b.displayName, 'vi');
+    })
+    .slice(0, limit)
+    .map(({ product, store }) => ({ product, store }));
 }
 
 interface StoreProduct {

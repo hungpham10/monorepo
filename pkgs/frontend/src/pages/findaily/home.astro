@@ -15,6 +15,7 @@ import {
 } from '../../lib/investing';
 import {
   selectNationalProducts,
+  selectNationalStoreProducts,
   buildGoldRows,
   buildSummary,
   buildGoldRowsFromMarket,
@@ -59,24 +60,46 @@ const [market, stores, exchangeRates] = await Promise.all([
 let goldRows: HomeGoldRow[] = market.length > 0
   ? buildGoldRowsFromMarket(market, 10)
   : [];
+// `goldMarketList` đi theo anchor scope 1/2, trong DB cũ chỉ còn vài dòng
+// (SJC/DOJI/bạc) nên bổ sung sản phẩm chủ lực của các thương hiệu quốc gia
+// từ dữ liệu tiệm (SJC, Phú Quý, DOJI, Mi Hồng, Bảo Tín, ANCARAT...) cho đủ bảng.
+let storeItems: ReturnType<typeof selectNationalStoreProducts> = [];
+let storeHistory = new Map<number, Array<{ t: number; buy: number; sell: number }>>();
 let summary: HomeSummary;
-if (goldRows.length > 0) {
+if (market.length > 0) {
   summary = buildSummaryFromMarket(market);
-} else {
-  // Fallback storefront GraphQL (goldStores + goldPriceHistory).
-  const items = selectNationalProducts(stores, 10);
-  const productIds = items
-    .map((i) => Number(i.product.id ?? 0))
-    .filter((id) => Number.isFinite(id));
-  const historyRows = await fetchPriceHistory(site.slug, host, productIds, 7);
-  const history = new Map(
-    historyRows.map((r) => [
-      r.product,
-      r.points as Array<{ t: number; buy: number; sell: number }>,
-    ]),
+  const marketNames = new Set(goldRows.map((row) => row.name.trim().toLowerCase()));
+  storeItems = selectNationalStoreProducts(stores, 10).filter(
+    (item) => !marketNames.has(String(item.product.name ?? '').trim().toLowerCase()),
   );
-  goldRows = buildGoldRows(items, history);
-  summary = buildSummary(items, history);
+  if (storeItems.length > 0 && goldRows.length < 10) {
+    storeHistory = await fetchPriceHistory(
+      site.slug,
+      host,
+      storeItems.map((i) => Number(i.product.id ?? 0)).filter((id) => id > 0),
+      7,
+    )
+      .then((rows) => new Map(rows.map((r) => [r.product, r.points])))
+      .catch(() => new Map());
+    goldRows = [...goldRows, ...buildGoldRows(storeItems, storeHistory)].slice(0, 10);
+  }
+} else {
+  // Không có anchor: dựng bảng quốc gia từ sản phẩm chủ lực của các thương
+  // hiệu trong dữ liệu tiệm (fallback storefront cũ nếu tiệm cũng trống).
+  storeItems = selectNationalStoreProducts(stores, 10);
+  if (storeItems.length === 0) {
+    storeItems = selectNationalProducts(stores, 10);
+  }
+  storeHistory = await fetchPriceHistory(
+    site.slug,
+    host,
+    storeItems.map((i) => Number(i.product.id ?? 0)).filter((id) => id > 0),
+    7,
+  )
+    .then((rows) => new Map(rows.map((r) => [r.product, r.points])))
+    .catch(() => new Map());
+  goldRows = buildGoldRows(storeItems, storeHistory);
+  summary = buildSummary(storeItems, storeHistory);
 }
 
 // Product ids thật (mapping id) cho poller REST /prices/by-products/{ids}.
@@ -112,6 +135,8 @@ const finalSummary: HomeSummary = {
       host={host}
       rows={goldRows}
       productIds={productIds}
+      today={todayDate}
+      yesterday={yesterdayDate}
       client:load
     />
   )}

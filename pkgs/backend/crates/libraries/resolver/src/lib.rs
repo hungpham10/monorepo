@@ -88,7 +88,7 @@ impl Resolver {
         {
             let mut opt = ConnectOptions::new(dsn.to_string());
 
-            opt.max_connections(10)
+            opt.max_connections(4)
                 .min_connections(1)
                 .connect_timeout(Duration::from_secs(300))
                 .acquire_timeout(Duration::from_secs(30))

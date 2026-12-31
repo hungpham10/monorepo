@@ -12,6 +12,9 @@
   export let productIds: number[] = [];
   export let slug = 'findaily';
   export let host = 'localhost';
+  /** Ngày của cột HÔM NAY / HÔM QUA (d/M/yyyy), SSR truyền vào. */
+  export let today = '';
+  export let yesterday = '';
   let currentPage = 1;
   const pageSize = 5;
 
@@ -83,10 +86,10 @@
               LOẠI VÀNG
             </th>
             <th colspan="2" class="px-4 py-4 text-center font-semibold text-gray-900 border-r border-gray-200">
-              HÔM NAY<br/><span class="text-[10px] md:text-xs font-normal text-gray-500">5/7</span>
+              HÔM NAY<br/><span class="text-[10px] md:text-xs font-normal text-gray-500">{today}</span>
             </th>
             <th colspan="2" class="hidden md:table-cell px-4 py-4 text-center font-semibold text-gray-900 border-r border-gray-200">
-              HÔM QUA<br/><span class="text-[10px] md:text-xs font-normal text-gray-500">4/7</span>
+              HÔM QUA<br/><span class="text-[10px] md:text-xs font-normal text-gray-500">{yesterday}</span>
             </th>
             <th rowspan="2" class="hidden md:table-cell px-6 py-4 text-right font-semibold text-gray-900">
               XU HƯỚNG<br/><span class="text-[10px] md:text-xs font-normal text-gray-500">(7 ngày)</span>

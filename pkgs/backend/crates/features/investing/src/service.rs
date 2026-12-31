@@ -66,9 +66,20 @@ pub struct Investing {
     cache_real_broker: Arc<std::sync::RwLock<SimpleCache<String, String>>>,
 }
 
+/// Giá đại diện của một tiệm trong một tỉnh: sản phẩm vàng chủ lực
+/// (miếng/nhẫn/nguyên liệu, không phải trang sức) và giá mua/bán của nó.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct ProvinceStorePrice {
+    pub store_id: i32,
+    pub store: String,
+    pub product: String,
+    pub buy: f32,
+    pub sell: f32,
+}
+
 #[derive(Serialize, Deserialize)]
-pub struct PaginatedProductIdsByProvince {
-    pub province_products_map: HashMap<String, Vec<(i32, i32, String)>>,
+pub struct PaginatedStorePricesByProvince {
+    pub province_prices_map: HashMap<String, Vec<ProvinceStorePrice>>,
     pub next_after: Option<i32>,
 }
 
@@ -1703,148 +1714,135 @@ impl Investing {
             .all(self.dbt(tenant_id))
             .await
     }
-    pub async fn list_paginated_product_ids_by_provinces(
+    /// Giá đại diện của từng tiệm trong một tỉnh, phân trang theo
+    /// `ohcl_stores.id` (mỗi tiệm một dòng). Bản cũ phân trang theo
+    /// `ohcl_mapping_product_in_store_to_symbol.id` rồi gộp theo tên tiệm nên
+    /// một trang chỉ còn 1 tiệm khi tiệm có nhiều sản phẩm.
+    pub async fn list_paginated_store_prices_by_provinces(
         &self,
         tenant_id: i64,
         provinces: &[String],
         scopes: Vec<i32>,
         after: i32,
         limit: u64,
-    ) -> Result<PaginatedProductIdsByProvince, DbErr> {
-        // Fetch one extra mapping id so callers can tell whether another page
-        // exists without returning an empty trailing page. Each mapping can
-        // appear once per matching province, hence the province multiplier.
-        let per_province = provinces.len().max(1) as u64;
-        let fetch_limit = limit.saturating_add(1).saturating_mul(per_province);
-        let mut raw_rows: Vec<(i32, i32, String, String)> = Vec::new();
-
-        // Case 1: mapping is pinned to one exact store location.
-        {
-            let mut query = MappingProductInStoreToSymbol::find()
-                .select_only()
-                .column(stores::Column::Id)
-                .column(mapping_product_in_store_to_symbol::Column::Id)
-                .column(stores::Column::Name)
-                .column(store_locations::Column::Province)
-                .distinct()
-                .join_rev(
-                    JoinType::InnerJoin,
-                    stores::Entity::belongs_to(MappingProductInStoreToSymbol)
-                        .from(stores::Column::Id)
-                        .to(mapping_product_in_store_to_symbol::Column::Store)
-                        .into(),
-                )
-                .join_rev(
-                    JoinType::InnerJoin,
-                    store_locations::Entity::belongs_to(MappingProductInStoreToSymbol)
-                        .from(store_locations::Column::Id)
-                        .to(mapping_product_in_store_to_symbol::Column::Location)
-                        .into(),
-                );
-            // Optional anchor/scope filter: legacy algorithm rows carry
-            // product_anchors, while mono/dev datasets may not. An empty
-            // SCOPES_FOR_FILTERING_BY_PROVINCES (or unset env) means no filter.
-            if !scopes.is_empty() {
-                query = query
-                    .join_rev(
-                        JoinType::InnerJoin,
-                        product_anchors::Entity::belongs_to(MappingProductInStoreToSymbol)
-                            .from(product_anchors::Column::Id)
-                            .to(mapping_product_in_store_to_symbol::Column::Id)
-                            .into(),
-                    )
-                    .filter(product_anchors::Column::Scope.is_in(scopes.clone()));
+    ) -> Result<PaginatedStorePricesByProvince, DbErr> {
+        let mut province_prices_map: HashMap<String, Vec<ProvinceStorePrice>> = HashMap::new();
+        let mut next_after: Option<i32> = None;
+        for province in provinces {
+            // Lấy thêm 1 dòng để biết còn trang sau mà không trả trang rỗng.
+            let rows = self
+                .list_store_gold_prices_in_province(tenant_id, province, &scopes, after, limit + 1)
+                .await?;
+            let has_more = rows.len() as u64 > limit;
+            let page: Vec<ProvinceStorePrice> = rows.into_iter().take(limit as usize).collect();
+            if has_more && let Some(last) = page.last() {
+                next_after = Some(next_after.map_or(last.store_id, |cur: i32| cur.max(last.store_id)));
             }
-            raw_rows.extend(
-                query
-                    .filter(mapping_product_in_store_to_symbol::Column::Location.is_not_null())
-                    .filter(mapping_product_in_store_to_symbol::Column::Id.gt(after))
-                    .filter(store_locations::Column::Province.is_in(provinces.to_vec()))
-                    .order_by_asc(mapping_product_in_store_to_symbol::Column::Id)
-                    .limit(fetch_limit)
-                    .into_tuple::<(i32, i32, String, String)>()
-                    .all(self.dbt(tenant_id))
-                    .await?,
-            );
+            province_prices_map.insert(province.clone(), page);
         }
-
-        // Case 2: mapping has no location pin, so it applies to every location
-        // of its store that belongs to one of the requested provinces.
-        {
-            let mut query = MappingProductInStoreToSymbol::find()
-                .select_only()
-                .column(stores::Column::Id)
-                .column(mapping_product_in_store_to_symbol::Column::Id)
-                .column(stores::Column::Name)
-                .column(store_locations::Column::Province)
-                .distinct()
-                .join_rev(
-                    JoinType::InnerJoin,
-                    stores::Entity::belongs_to(MappingProductInStoreToSymbol)
-                        .from(stores::Column::Id)
-                        .to(mapping_product_in_store_to_symbol::Column::Store)
-                        .into(),
-                )
-                .join_rev(
-                    JoinType::InnerJoin,
-                    store_locations::Entity::belongs_to(Stores)
-                        .from(store_locations::Column::Store)
-                        .to(stores::Column::Id)
-                        .into(),
-                );
-            if !scopes.is_empty() {
-                query = query
-                    .join_rev(
-                        JoinType::InnerJoin,
-                        product_anchors::Entity::belongs_to(MappingProductInStoreToSymbol)
-                            .from(product_anchors::Column::Id)
-                            .to(mapping_product_in_store_to_symbol::Column::Id)
-                            .into(),
-                    )
-                    .filter(product_anchors::Column::Scope.is_in(scopes.clone()));
-            }
-            raw_rows.extend(
-                query
-                    .filter(mapping_product_in_store_to_symbol::Column::Location.is_null())
-                    .filter(mapping_product_in_store_to_symbol::Column::Id.gt(after))
-                    .filter(store_locations::Column::Province.is_in(provinces.to_vec()))
-                    .order_by_asc(mapping_product_in_store_to_symbol::Column::Id)
-                    .limit(fetch_limit)
-                    .into_tuple::<(i32, i32, String, String)>()
-                    .all(self.dbt(tenant_id))
-                    .await?,
-            );
-        }
-
-        // (store_id, mapping_id, store_name, province); pagination cursor is
-        // the mapping id (`after` in the next request).
-        raw_rows.sort_unstable_by_key(|(_, mapping_id, _, _)| *mapping_id);
-        raw_rows.dedup();
-        let mut mapping_ids: Vec<i32> = raw_rows.iter().map(|row| row.1).collect();
-        mapping_ids.dedup();
-        let keep: std::collections::HashSet<i32> =
-            mapping_ids.iter().copied().take(limit as usize).collect();
-        let next_after = if mapping_ids.len() as u64 > limit {
-            keep.iter().copied().max()
-        } else {
-            None
-        };
-        raw_rows.retain(|row| keep.contains(&row.1));
-
-        Ok(PaginatedProductIdsByProvince {
-            province_products_map: raw_rows.iter().fold(
-                HashMap::new(),
-                |mut acc, (store_id, mapping_id, store, province)| {
-                    acc.entry(province.to_string()).or_default().push((
-                        *store_id,
-                        *mapping_id,
-                        store.to_string(),
-                    ));
-                    acc
-                },
-            ),
+        Ok(PaginatedStorePricesByProvince {
+            province_prices_map,
             next_after,
         })
+    }
+
+    /// Query thô vì cần `ROW_NUMBER()` chọn đúng một sản phẩm chủ lực cho mỗi
+    /// tiệm. Thứ tự ưu tiên: có giá → vàng miếng SJC → vàng miếng → nhẫn →
+    /// nguyên liệu → vàng 9999 khác → bạc thỏi → trang sức (chỉ dùng khi tiệm
+    /// không có sản phẩm nào khác).
+    async fn list_store_gold_prices_in_province(
+        &self,
+        _tenant_id: i64,
+        province: &str,
+        scopes: &[i32],
+        after: i32,
+        limit: u64,
+    ) -> Result<Vec<ProvinceStorePrice>, DbErr> {
+        use sea_orm::{ConnectionTrait, DatabaseBackend, Statement, Value};
+
+        // `scopes` đến từ env đã parse i32 nên nội suy trực tiếp an toàn và
+        // tránh phải bind mảng.
+        let scope_filter = if scopes.is_empty() {
+            String::new()
+        } else {
+            let list = scopes
+                .iter()
+                .map(i32::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(
+                "AND EXISTS (SELECT 1 FROM ohcl_product_anchors a \
+                 WHERE a.id = m.id AND a.scope IN ({list}))"
+            )
+        };
+        let sql = format!(
+            "WITH ranked AS (\
+               SELECT s.id AS store_id, s.name AS store_name, m.product_name, \
+                      pc.buy, pc.sell, \
+                      ROW_NUMBER() OVER (PARTITION BY s.id ORDER BY \
+                        CASE WHEN COALESCE(pc.buy, 0) > 0 OR COALESCE(pc.sell, 0) > 0 \
+                             THEN 0 ELSE 1 END, \
+                        CASE \
+                          WHEN lower(m.product_name) LIKE '%usd%' \
+                            OR lower(m.product_name) LIKE '%combo%' \
+                            OR lower(m.product_name) LIKE '%set %' THEN 95 \
+                          WHEN lower(m.product_name) LIKE '%trang sức%' \
+                            OR lower(m.product_name) LIKE '%nữ trang%' \
+                            OR lower(m.product_name) LIKE '%mỹ nghệ%' THEN 90 \
+                          WHEN lower(m.product_name) LIKE '%bạc%' \
+                           AND (lower(m.product_name) LIKE '%thỏi%' \
+                            OR lower(m.product_name) LIKE '%miếng%') THEN 80 \
+                          WHEN lower(m.product_name) LIKE '%sjc%' \
+                           AND lower(m.product_name) NOT LIKE '%phi sjc%' THEN 0 \
+                          WHEN lower(m.product_name) LIKE '%miếng%' \
+                            OR lower(m.product_name) LIKE '%1 lượng%' THEN 10 \
+                          WHEN lower(m.product_name) LIKE '%nhẫn%' THEN 20 \
+                          WHEN lower(m.product_name) LIKE '%nguyên liệu%' THEN 30 \
+                          WHEN lower(m.product_name) LIKE '%9999%' \
+                            OR lower(m.product_name) LIKE '%999.9%' THEN 40 \
+                          ELSE 60 \
+                        END, \
+                        m.id) AS rn \
+               FROM ohcl_mapping_product_in_store_to_symbol m \
+               JOIN ohcl_stores s ON s.id = m.store \
+               JOIN ohcl_store_locations l ON l.store = s.id \
+               LEFT JOIN ohcl_price_current pc ON pc.id = m.id \
+               WHERE l.province = $1 \
+                 AND (m.location IS NULL OR m.location = l.id) \
+                 AND s.id > $2 \
+                 {scope_filter} \
+             ) \
+             SELECT store_id, store_name, product_name, buy, sell \
+             FROM ranked \
+             WHERE rn = 1 AND (COALESCE(buy, 0) > 0 OR COALESCE(sell, 0) > 0) \
+             ORDER BY store_id \
+             LIMIT $3"
+        );
+        let rows = self
+            .db
+            .query_all(Statement::from_sql_and_values(
+                DatabaseBackend::Postgres,
+                sql,
+                vec![
+                    Value::String(Some(Box::new(province.to_string()))),
+                    Value::Int(Some(after)),
+                    Value::BigInt(Some(limit as i64)),
+                ],
+            ))
+            .await?;
+        rows.iter()
+            .map(|row| {
+                let buy: Option<f32> = row.try_get("", "buy")?;
+                let sell: Option<f32> = row.try_get("", "sell")?;
+                Ok(ProvinceStorePrice {
+                    store_id: row.try_get("", "store_id")?,
+                    store: row.try_get("", "store_name")?,
+                    product: row.try_get("", "product_name")?,
+                    buy: buy.unwrap_or(0.0),
+                    sell: sell.unwrap_or(0.0),
+                })
+            })
+            .collect()
     }
 }
 

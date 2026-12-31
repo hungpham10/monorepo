@@ -15,13 +15,11 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use data::bundle_generate::database_dsn;
-
 use actix_web::{HttpResponse, web};
 use auth::{Oidc, OidcColumn};
 use crypto::{MasterKey, open};
 use sea_orm::{ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter};
-use tenant::{TenantStore, connect};
+use tenant::TenantStore;
 use token::token_map;
 
 /// `auth-config` response shape, matching what the nginx Lua expects:
@@ -52,10 +50,6 @@ pub struct AdminResponse {
     pub auth: Option<AuthConfig>,
 }
 
-fn database_url() -> Option<String> {
-    database_dsn()
-}
-
 fn internal_error(message: &str) -> HttpResponse {
     HttpResponse::InternalServerError().json(serde_json::json!({ "error": message }))
 }
@@ -65,17 +59,12 @@ fn not_found(message: &str) -> HttpResponse {
 }
 
 /// Resolve a host to its tenant id (bare id string, as the Lua stores it).
-pub async fn tenant_id(path: web::Path<String>) -> HttpResponse {
+pub async fn tenant_id(path: web::Path<String>, db: web::Data<DatabaseConnection>) -> HttpResponse {
     let host = path.into_inner();
-    let Some(database_url) = database_url() else {
-        return internal_error("DB_DSN is not set");
-    };
-    let db = match connect(&database_url).await {
-        Ok(db) => db,
-        Err(error) => return internal_error(&format!("connect database: {error}")),
-    };
-
-    match TenantStore::new(db).tenant_id_by_host(&host).await {
+    match TenantStore::new(db.get_ref().clone())
+        .tenant_id_by_host(&host)
+        .await
+    {
         Ok(Some(id)) => HttpResponse::Ok().body(id.to_string()),
         Ok(None) => not_found(&format!("not found host {host}")),
         Err(error) => internal_error(&format!("get tenant id: {error}")),
@@ -97,21 +86,15 @@ pub struct AuthConfigQuery {
 pub async fn tenant_auth_config(
     path: web::Path<HostPath>,
     query: web::Query<AuthConfigQuery>,
+    db: web::Data<DatabaseConnection>,
 ) -> HttpResponse {
     let host = path.into_inner().host;
     let name = query.name.clone();
-    let Some(database_url) = database_url() else {
-        return internal_error("DB_DSN is not set");
-    };
     let master_key = match MasterKey::from_env() {
         Ok(key) => key,
         Err(error) => return internal_error(&format!("MASTER_KEY unavailable: {error}")),
     };
-    let db = match connect(&database_url).await {
-        Ok(db) => db,
-        Err(error) => return internal_error(&format!("connect database: {error}")),
-    };
-    let store = TenantStore::new(db);
+    let store = TenantStore::new(db.get_ref().clone());
 
     let tenant_id = match store.tenant_id_by_host(&host).await {
         Ok(Some(id)) => id,
@@ -206,6 +189,7 @@ pub struct IntrospectBody {
 pub async fn token_introspect(
     req: actix_web::HttpRequest,
     body: web::Json<IntrospectBody>,
+    db: web::Data<DatabaseConnection>,
 ) -> HttpResponse {
     let inactive = || HttpResponse::Ok().json(serde_json::json!({ "active": false }));
     let token = body.token.trim();
@@ -220,16 +204,10 @@ pub async fn token_introspect(
     else {
         return inactive();
     };
-    let Some(database_url) = database_url() else {
-        return inactive();
-    };
     let Ok(master_key) = MasterKey::from_env() else {
         return inactive();
     };
-    let Ok(db) = connect(&database_url).await else {
-        return inactive();
-    };
-    let store = token::TokenStore::new(db, master_key, 0);
+    let store = token::TokenStore::new(db.get_ref().clone(), master_key, 0);
     match store.resolve_user_token(tenant_id, token).await {
         Ok(user_id) => HttpResponse::Ok().json(serde_json::json!({
             "active": true,

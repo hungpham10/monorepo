@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import {
   selectNationalProducts,
+  selectNationalStoreProducts,
   buildGoldRows,
   buildSummary,
   buildGoldRowsFromMarket,
@@ -132,7 +133,7 @@ describe('buildGoldRows', () => {
   it('trả "—" tương ứng khi thiếu lịch sử (diffPct null, trendData rỗng)', () => {
     const items = [
       {
-        product: { id: 2, name: 'Vàng X', price: { buy: 130_000_000, sell: 132_000_000 } },
+        product: { id: 2, name: 'Vàng X', price: { buy: 13_000_000, sell: 132_000_000 } },
         store: { name: 'X' },
       },
     ];
@@ -301,5 +302,122 @@ describe('GraphQL goldMarketList builders', () => {
     const summary = buildSummaryFromMarket([]);
     expect(summary.vn.buy).toBe('—');
     expect(summary.vn.diffSell).toBe('—');
+  });
+});
+
+describe('selectNationalStoreProducts', () => {
+  it('keeps one flagship product per national brand/category', () => {
+    const stores = [
+      store(22, 'TẬP ĐOÀN VÀNG BẠC ĐÁ QUÝ PHÚ QUÝ', 'Hà Nội', [
+        { name: 'Vàng miếng 9999', buy: 12_920_000, sell: 13_280_000 },
+        { name: 'Vàng miếng 9999', buy: 12_920_000, sell: 13_280_000 },
+        { name: 'Nhẫn tròn Phú Quý 999.9', buy: 12_920_000, sell: 13_280_000 },
+        { name: 'Bạc thỏi Phú Quý 999', buy: 1_495_000, sell: 1_541_000 },
+      ]),
+      store(47, 'CÔNG TY TNHH BẢO TÍN MINH CHÂU', 'Hà Nội', [
+        { name: 'Vàng miếng 9999', buy: 12_950_000, sell: 13_350_000 },
+        { name: 'Trang sức 9999', buy: 12_000_000, sell: 13_000_000 },
+      ]),
+      store(9, 'Tiệm vàng thường', 'Hà Nội', [
+        { name: 'Vàng miếng 9999', buy: 12_900_000, sell: 13_300_000 },
+      ]),
+    ];
+    const items = selectNationalStoreProducts(stores as never, 10);
+    const names = items.map((i) => i.product.name);
+    expect(names).toContain('Vàng miếng 9999 Phú Quý');
+    expect(names).toContain('Vàng miếng 9999 Bảo Tín');
+    expect(names).toContain('Bạc thỏi Phú Quý 999');
+    expect(names).not.toContain('Vàng miếng 9999');
+    expect(items).toHaveLength(4);
+    expect(items.find((i) => i.product.name?.includes('Bảo Tín'))?.store.name).toContain('BẢO TÍN');
+  });
+
+  it('bỏ trang sức/nữ trang và ưu tiên giá niêm yết hơn giá bán lẻ', () => {
+    const stores = [
+      store(3, 'TẬP ĐOÀN VÀNG BẠC ĐÁ QUÝ DOJI', 'Hà Nội', [
+        { name: 'NỮ TRANG 9999 - BÁN LẺ', buy: 13_700_000, sell: 14_200_000 },
+        { name: 'SJC -Bán Lẻ', buy: 14_550_000, sell: 14_850_000 },
+        { name: 'VÀNG MIẾNG SJC', buy: 12_920_000, sell: 13_320_000 },
+        { name: 'NHẪN TRÒN 9999 HƯNG THỊNH VƯỢNG', buy: 12_850_000, sell: 13_300_000 },
+      ]),
+      store(1, 'AJC - CÔNG TY CỔ PHẦN VÀNG BẠC ĐÁ QUÝ ASEAN', 'Hà Nội', [
+        { name: 'Miếng SJC Hà Nội', buy: 12_920_000, sell: 13_320_000 },
+      ]),
+    ];
+    const items = selectNationalStoreProducts(stores, 10);
+    const names = items.map((i) => String(i.product.name));
+    expect(names).toEqual(['VÀNG MIẾNG SJC', 'NHẪN TRÒN 9999 HƯNG THỊNH VƯỢNG DOJI']);
+    expect(items.every((i) => !String(i.store.name).includes('AJC'))).toBe(true);
+  });
+
+  it('gộp cùng một sản phẩm thương hiệu bán ở nhiều tiệm, ưu tiên tiệm của thương hiệu', () => {
+    const stores = [
+      store(22, 'TẬP ĐOÀN VÀNG BẠC ĐÁ QUÝ PHÚ QUÝ', 'Hà Nội', [
+        { name: 'Vàng miếng SJC', buy: 12_920_000, sell: 13_320_000 },
+      ]),
+      store(18, 'VÀNG MI HỒNG', 'Hà Nội', [
+        { name: 'SJC', buy: 13_170_000, sell: 13_320_000 },
+      ]),
+      store(23, 'CÔNG TY VÀNG BẠC ĐÁ QUÝ SÀI GÒN - SJC', 'Hà Nội', [
+        { name: 'Vàng SJC 1 lượng', buy: 12_900_000, sell: 13_300_000 },
+      ]),
+    ];
+    const items = selectNationalStoreProducts(stores, 10);
+    const sjcRows = items.filter((i) => String(i.product.name).toLowerCase().includes('sjc'));
+    expect(sjcRows).toHaveLength(1);
+    expect(sjcRows[0].store.name).toContain('SÀI GÒN');
+  });
+
+  it('bảng quốc gia với dữ liệu thật: vàng miếng, nhẫn, nguyên liệu, bạc và tiệm khác', () => {
+    const stores = [
+      store(3, 'TẬP ĐOÀN VÀNG BẠC ĐÁ QUÝ DOJI', 'Hà Nội', [
+        { name: 'SJC -Bán Lẻ', buy: 14_550_000, sell: 14_850_000 },
+        { name: 'VÀNG MIẾNG SJC', buy: 12_920_000, sell: 13_320_000 },
+        { name: 'NHẪN TRÒN 9999 HƯNG THỊNH VƯỢNG', buy: 12_850_000, sell: 13_300_000 },
+        { name: 'GIÁ NGUYÊN LIỆU 10K', buy: 4_450_000, sell: 5_450_000 },
+        { name: 'NỮ TRANG 9999 - BÁN LẺ', buy: 13_700_000, sell: 14_200_000 },
+      ]),
+      store(22, 'TẬP ĐOÀN VÀNG BẠC ĐÁ QUÝ PHÚ QUÝ', 'Hà Nội', [
+        { name: 'Phú Quý 1 Lượng 999.9', buy: 12_920_000, sell: 13_280_000 },
+        { name: 'Bạc miếng Phú Quý 999 1 lượng', buy: 1_495_000, sell: 1_541_000 },
+        { name: 'Vàng 999.9 phi SJC', buy: 11_500_000, sell: 13_050_000 },
+      ]),
+      store(18, 'VÀNG MI HỒNG', 'Hà Nội', [
+        { name: '999', buy: 13_170_000, sell: 13_320_000 },
+      ]),
+    ];
+    const rows = selectNationalStoreProducts(stores, 10);
+    const names = rows.map((r) => String(r.product.name));
+    expect(names).toContain('VÀNG MIẾNG SJC');
+    expect(names.some((n) => n.includes('Bán Lẻ'))).toBe(false);
+    expect(names.some((n) => n.includes('10K'))).toBe(false);
+    expect(names.some((n) => n.includes('phi SJC'))).toBe(false);
+    expect(names).toContain('Bạc miếng Phú Quý 999 1 lượng');
+    expect(names).toContain('999 Mi Hồng');
+    expect(rows.find((r) => String(r.product.name).startsWith('Bạc'))).toBeTruthy();
+  });
+
+  it('loại sản phẩm lệch thang giá (kg/chỉ) nhưng giữ dữ liệu theo lượng', () => {
+    const stores = [
+      store(2, 'ANCARAT', 'Hà Nội', [
+        { name: 'Vàng Bắc Sư Tử 9999 (1 lượng)', buy: 133_400_000, sell: 129_400_000 },
+      ]),
+      store(3, 'TẬP ĐOÀN VÀNG BẠC ĐÁ QUÝ DOJI', 'Hà Nội', [
+        { name: 'VÀNG MIẾNG SJC', buy: 12_920_000, sell: 13_320_000 },
+      ]),
+    ];
+    const names = selectNationalStoreProducts(stores, 10).map((i) => String(i.product.name));
+    expect(names).toEqual(['VÀNG MIẾNG SJC']);
+
+    // Dữ liệu seed theo VND/lượng (~150 triệu) vẫn được giữ nguyên.
+    const perLuong = [
+      store(23, 'CÔNG TY VÀNG BẠC ĐÁ QUÝ SÀI GÒN - SJC', 'Hà Nội', [
+        { name: 'Vàng SJC 1 lượng', buy: 152_800_000, sell: 154_800_000 },
+      ]),
+      store(3, 'TẬP ĐOÀN VÀNG BẠC ĐÁ QUÝ DOJI', 'Hà Nội', [
+        { name: 'Vàng nhẫn DOJI 24K', buy: 151_900_000, sell: 153_700_000 },
+      ]),
+    ];
+    expect(selectNationalStoreProducts(perLuong, 10)).toHaveLength(2);
   });
 });

@@ -11,7 +11,7 @@
 //! - `MAP_INVESTING_API` env (JSON name→sys_api_map name) thay cho secret
 //!   store của algorithm; `BROKER` env cho v2 như bản gốc.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -566,9 +566,10 @@ fn province_scopes() -> Result<Vec<i32>, String> {
 }
 
 /// `GET /prices/by-province/{provinces}?limit=5&degree=10000000[&after=id]`
-/// Mirrors algorithm's response shape: an array with one `{ prices: { data,
-/// next_after } }` entry per requested province. `data` is keyed by store name
-/// and values are `buy`/`sell` divided by `degree` (optional).
+/// Trả về một mảng, mỗi tỉnh một `{ prices: { data, next_after } }`. `data`
+/// key theo tên tiệm, mỗi tiệm một dòng là sản phẩm vàng chủ lực của tiệm
+/// (`buy`/`sell` chia `degree`, kèm `product` để UI hiển thị). `next_after`
+/// là `ohcl_stores.id` của tiệm cuối trang; trang sau truyền lại qua `after`.
 async fn prices_by_province(ctx: Ctx, path: web::Path<String>, q: web::Query<PricePaging>) -> Resp {
     let mut provinces: Vec<String> = path
         .into_inner()
@@ -609,55 +610,32 @@ async fn prices_by_province(ctx: Ctx, path: web::Path<String>, q: web::Query<Pri
 
     let data = match ctx
         .inv()
-        .list_paginated_product_ids_by_provinces(ctx.tenant_id, &provinces, scopes, after, limit)
+        .list_paginated_store_prices_by_provinces(ctx.tenant_id, &provinces, scopes, after, limit)
         .await
     {
         Ok(data) => data,
         Err(e) => return db_err(e),
     };
 
-    let unique_ids: Vec<i32> = data
-        .province_products_map
-        .values()
-        .flat_map(|rows| rows.iter().map(|(_, mapping_id, _)| *mapping_id))
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect();
-    let price_map = if unique_ids.is_empty() {
-        HashMap::new()
-    } else {
-        match ctx.inv().get_price(ctx.tenant_id, &unique_ids, None).await {
-            Ok(map) => map,
-            // Mappings without a current price row are simply omitted rather
-            // than failing the whole page.
-            Err(DbErr::Custom(ref msg)) if msg == "No products found" => HashMap::new(),
-            Err(e) => return db_err(e),
-        }
-    };
-
+    let degree = q.degree.filter(|d| *d > 0.0).map(|d| d as f32);
     let response: Vec<serde_json::Value> = provinces
         .iter()
         .filter_map(|province| {
-            let rows = data.province_products_map.get(province)?;
-            let mut localized: BTreeMap<String, Price> = BTreeMap::new();
-            for (_, mapping_id, store) in rows {
-                if let Some(price) = price_map.get(mapping_id) {
-                    let final_price = match q.degree.filter(|d| *d > 0.0) {
-                        Some(deg) => {
-                            let deg = deg as f32;
-                            Price {
-                                buy: price.buy / deg,
-                                sell: price.sell / deg,
-                                diff: price
-                                    .diff
-                                    .map(|(diff_buy, diff_sell)| (diff_buy / deg, diff_sell / deg)),
-                                ..Default::default()
-                            }
-                        }
-                        None => price.clone(),
-                    };
-                    localized.insert(store.clone(), final_price);
-                }
+            let rows = data.province_prices_map.get(province)?;
+            let mut localized: BTreeMap<String, serde_json::Value> = BTreeMap::new();
+            for row in rows {
+                let (buy, sell) = match degree {
+                    Some(deg) => (row.buy / deg, row.sell / deg),
+                    None => (row.buy, row.sell),
+                };
+                localized.insert(
+                    row.store.clone(),
+                    serde_json::json!({
+                        "buy": buy,
+                        "sell": sell,
+                        "product": row.product,
+                    }),
+                );
             }
             Some(serde_json::json!({
                 "prices": {

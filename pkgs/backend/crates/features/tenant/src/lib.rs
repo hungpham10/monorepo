@@ -3,7 +3,9 @@ mod error;
 mod store;
 mod validation;
 
-use sea_orm::DatabaseConnection;
+use std::time::Duration;
+
+use sea_orm::{ConnectOptions, DatabaseConnection};
 
 pub use entity::host_slug;
 pub use error::{Result, TenantError};
@@ -13,7 +15,16 @@ pub use validation::{
 };
 
 pub async fn connect(database_url: &str) -> Result<DatabaseConnection> {
-    let opt = sea_orm::ConnectOptions::new(database_url.to_string());
+    // Production Postgres (Aiven) has a small connection ceiling (20 total,
+    // 3 reserved for superuser). Keep every app pool bounded and release idle
+    // connections quickly instead of SeaORM's defaults (100 max, long idle).
+    let mut opt = ConnectOptions::new(database_url.to_string());
+    opt.max_connections(4)
+        .min_connections(0)
+        .connect_timeout(Duration::from_secs(10))
+        .acquire_timeout(Duration::from_secs(10))
+        .idle_timeout(Duration::from_secs(30))
+        .max_lifetime(Duration::from_secs(300));
     sea_orm::Database::connect(opt)
         .await
         .map_err(TenantError::Database)

@@ -4,6 +4,7 @@ import StoreDirectory from '../StoreDirectory.svelte';
 import CandleChart from '../CandleChart.svelte';
 import ExchangeRateTable from '../ExchangeRateTable.svelte';
 import RegionalPriceTable from '../RegionalPriceTable.svelte';
+import GoldPriceTable from '../home/GoldPriceTable.svelte';
 
 const stores = [
   {
@@ -104,14 +105,16 @@ describe('RegionalPriceTable', () => {
       json: async () => [
         {
           prices: {
-            data: { SJC: { buy: 15.28, sell: 15.48 } },
+            data: {
+              'VÀNG MI HỒNG': { buy: 1.317, sell: 1.332, product: 'SJC' },
+            },
             next_after: 99002,
           },
         },
       ],
     } as Response);
 
-    const { container, findByText } = render(RegionalPriceTable, {
+    const { container, findByText, findAllByText } = render(RegionalPriceTable, {
       props: {
         slug: 'findaily',
         regions: ['Hà Nội', 'Hồ Chí Minh'],
@@ -119,7 +122,9 @@ describe('RegionalPriceTable', () => {
       },
     });
 
-    expect(await findByText('SJC')).toBeTruthy();
+    expect(await findByText('VÀNG MI HỒNG')).toBeTruthy();
+    expect(await findAllByText('SJC')).not.toHaveLength(0);
+    expect(container.textContent).toContain('1,32');
     const firstUrl = String(vi.mocked(fetch).mock.calls[0][0]);
     expect(firstUrl).toContain(
       `/api/findaily/v2/investing/prices/by-province/${encodeURIComponent('Hồ Chí Minh')}`,
@@ -139,5 +144,36 @@ describe('RegionalPriceTable', () => {
     await fireEvent.click(nextButton);
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.length).toBe(3));
     expect(String(vi.mocked(fetch).mock.calls[2][0])).toContain('after=99002');
+  });
+});
+
+describe('GoldPriceTable', () => {
+  const rows = Array.from({ length: 7 }, (_, i) => ({
+    productId: i + 1,
+    store: 'SJC',
+    brandCode: i === 6 ? 'Ag' : 'SJC',
+    name: `Sản phẩm ${i + 1}`,
+    buy: 13 + i / 10,
+    sell: 13.3 + i / 10,
+    yesterdayBuy: null,
+    yesterdaySell: null,
+    diffBuyPct: null,
+    diffSellPct: null,
+    trendPct: null,
+    trendData: [],
+  }));
+
+  it('phân trang 5 dòng/trang và giữ badge thương hiệu', async () => {
+    const { container, findByText } = render(GoldPriceTable, {
+      props: { slug: 'findaily', rows, productIds: [], host: 'findaily.local' },
+    });
+    expect(await findByText('Sản phẩm 1')).toBeTruthy();
+    expect(container.textContent).toContain('Trang 1 trên 2');
+    expect(container.textContent).not.toContain('Sản phẩm 6');
+
+    await fireEvent.click(await findByText('Sau'));
+    expect(await findByText('Sản phẩm 6')).toBeTruthy();
+    expect(container.textContent).not.toContain('Sản phẩm 1');
+    expect(container.textContent).toContain('Ag');
   });
 });

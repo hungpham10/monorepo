@@ -18,10 +18,18 @@ pub use services::AuthServices;
 pub use store::AuthStore;
 pub use verify::{JwtClaims, JwtVerifier};
 
+use std::time::Duration;
+
 use sea_orm::DatabaseConnection;
 
 pub async fn connect(database_url: &str) -> Result<DatabaseConnection> {
-    let opt = sea_orm::ConnectOptions::new(database_url.to_string());
+    let mut opt = sea_orm::ConnectOptions::new(database_url.to_string());
+    opt.max_connections(4)
+        .min_connections(0)
+        .connect_timeout(Duration::from_secs(10))
+        .acquire_timeout(Duration::from_secs(10))
+        .idle_timeout(Duration::from_secs(30))
+        .max_lifetime(Duration::from_secs(300));
     sea_orm::Database::connect(opt)
         .await
         .map_err(AuthError::Database)

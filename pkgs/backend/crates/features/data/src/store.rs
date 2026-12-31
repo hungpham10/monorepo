@@ -213,7 +213,15 @@ pub struct PgCatalogStore {
 
 impl PgCatalogStore {
     pub async fn connect(url: &str) -> StoreResult<Self> {
-        let db = Database::connect(url).await.map_err(db_err)?;
+        // Bounded pool for the low connection ceiling on production Postgres.
+        let mut opt = sea_orm::ConnectOptions::new(url.to_string());
+        opt.max_connections(4)
+            .min_connections(0)
+            .connect_timeout(Duration::from_secs(10))
+            .acquire_timeout(Duration::from_secs(10))
+            .idle_timeout(Duration::from_secs(30))
+            .max_lifetime(Duration::from_secs(300));
+        let db = Database::connect(opt).await.map_err(db_err)?;
         Ok(Self { db })
     }
 

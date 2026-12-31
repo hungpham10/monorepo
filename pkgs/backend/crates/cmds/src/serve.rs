@@ -30,6 +30,20 @@ use std::sync::Arc;
 
 use library_restapi::{AppState, Binding, Configure, Listener, serve_all};
 
+/// Shared runtime DB pool options kept small for production's connection cap.
+async fn connect_runtime_db(url: &str) -> Result<sea_orm::DatabaseConnection, sea_orm::DbErr> {
+    use std::time::Duration;
+
+    let mut opt = sea_orm::ConnectOptions::new(url.to_string());
+    opt.max_connections(4)
+        .min_connections(0)
+        .connect_timeout(Duration::from_secs(10))
+        .acquire_timeout(Duration::from_secs(10))
+        .idle_timeout(Duration::from_secs(30))
+        .max_lifetime(Duration::from_secs(300));
+    sea_orm::Database::connect(opt).await
+}
+
 fn env_or(key: &str, default: &str) -> String {
     std::env::var(key).unwrap_or_else(|_| default.to_string())
 }
@@ -149,7 +163,7 @@ pub async fn run(
         data::bundle_generate::database_dsn(),
         crypto::MasterKey::from_env(),
     ) {
-        (Some(url), Ok(master_key)) => match sea_orm::Database::connect(&url).await {
+        (Some(url), Ok(master_key)) => match connect_runtime_db(&url).await {
             Ok(db) => {
                 let token_store = Arc::new(token::TokenStore::new(db.clone(), master_key, 300));
                 let registry = Arc::new(dynapi::DynApiService::new(db.clone()));

@@ -85,16 +85,23 @@ export interface ByProductsResponse {
   };
 }
 
-/** Một phần tử của `GET .../prices/by-province/{province}` (contract algorithm). */
+/** Một phần tử của `GET .../prices/by-province/{province}` (contract algorithm).
+ *  `data` key theo tên tiệm; mỗi dòng là sản phẩm vàng chủ lực của tiệm. */
 export interface ProvincePricesResponse {
   prices?: {
-    data?: Record<string, { buy?: number | string; sell?: number | string }>;
+    data?: Record<
+      string,
+      { buy?: number | string; sell?: number | string; product?: string | null }
+    >;
     next_after?: number | string | null;
   };
 }
 
 export interface RegionalGoldPriceItem {
+  /** Sản phẩm vàng đại diện của tiệm (vd "Vàng miếng SJC"). */
   product: string;
+  /** Mã badge thương hiệu (SJC, DOJI, PQ, Ag…). */
+  brandCode: string;
   buy: number;
   sell: number;
   store: string;
@@ -608,6 +615,78 @@ export async function clientInvestingV2Fetch<T = unknown>(
   return clientInvestingFetchVersioned<T>(slug, 'v2', path, init);
 }
 
+/** Mã badge ngắn của thương hiệu vàng (SJC, DOJI, PQ, MH, BT, PNJ, ACR);
+ *  bạc → 'Ag', không rõ thương hiệu → 'AU'. */
+export function goldBrandCode(name: unknown): string {
+  const l = String(name ?? '').toLowerCase();
+  // Chỉ bạc thỏi/miếng/trang sức mới là bạc; "vàng bạc đá quý" là tên tiệm.
+  if (/^\s*bạc\b|bạc (thỏi|miếng|trang sức|mỹ nghệ)|đồng bạc/.test(l)) return 'Ag';
+  if (l.includes('phi sjc')) return 'AU';
+  if (l.includes('sjc') || l.includes('sài gòn')) return 'SJC';
+  if (l.includes('doji')) return 'DOJI';
+  if (l.includes('phú quý')) return 'PQ';
+  if (l.includes('mi hồng')) return 'MH';
+  if (l.includes('bảo tín')) return 'BT';
+  if (l.includes('pnj')) return 'PNJ';
+  if (l.includes('ancarat')) return 'ACR';
+  return 'AU';
+}
+
+/** Badge bảng vùng miền: bạc → 'Ag'; tiệm thuộc thương hiệu quốc gia → mã
+ *  thương hiệu của tiệm; còn lại theo sản phẩm (SJC, DOJI…). */
+export function regionalBrandCode(storeName: unknown, productName: unknown): string {
+  const productCode = goldBrandCode(productName);
+  if (productCode === 'Ag') return 'Ag';
+  return goldStoreBrandCode(storeName) || productCode;
+}
+
+/** Mã badge của tiệm khi tiệm thuộc thương hiệu vàng quốc gia
+ *  (SJC, DOJI, PQ, MH, BT, PNJ, ACR); tiệm khác trả '' để caller dùng
+ *  thương hiệu của sản phẩm. */
+export function goldStoreBrandCode(storeName: unknown): string {
+  const l = String(storeName ?? '').toLowerCase();
+  if (l.includes('sjc') || l.includes('sài gòn')) return 'SJC';
+  if (l.includes('doji')) return 'DOJI';
+  if (l.includes('phú quý')) return 'PQ';
+  if (l.includes('mi hồng')) return 'MH';
+  if (l.includes('bảo tín')) return 'BT';
+  if (l.includes('pnj')) return 'PNJ';
+  if (l.includes('ancarat')) return 'ACR';
+  return '';
+}
+
+/** Hạng sản phẩm vàng của tiệm: có giá → vàng miếng SJC → vàng miếng →
+ *  nhẫn → nguyên liệu → vàng 9999 khác → bạc thỏi → trang sức. Khớp thứ tự
+ *  `CASE` trong backend `prices/by-province` để SSR và API cùng một dòng. */
+export function goldProductRank(name: unknown): number {
+  const l = String(name ?? '').toLowerCase();
+  if (/trang sức|nữ trang|mỹ nghệ/.test(l)) return 90;
+  if (l.includes('bạc') && (l.includes('thỏi') || l.includes('miếng'))) return 80;
+  if (l.includes('sjc') && !l.includes('phi sjc')) return 0;
+  if (l.includes('miếng') || l.includes('1 lượng')) return 10;
+  if (l.includes('nhẫn')) return 20;
+  if (l.includes('nguyên liệu')) return 30;
+  if (l.includes('9999') || l.includes('999.9')) return 40;
+  return 60;
+}
+
+/** Sản phẩm vàng đại diện của tiệm (giá mua/bán phải dương). */
+export function pickStoreFlagshipProduct(products: StoreProduct[]): StoreProduct | null {
+  let best: StoreProduct | null = null;
+  let bestRank = Number.POSITIVE_INFINITY;
+  for (const product of products) {
+    const buy = Number(product.price?.buy ?? 0);
+    const sell = Number(product.price?.sell ?? 0);
+    if (!(buy > 0) && !(sell > 0)) continue;
+    const rank = goldProductRank(product.name);
+    if (rank < bestRank) {
+      best = product;
+      bestRank = rank;
+    }
+  }
+  return best;
+}
+
 const REGIONAL_GOLD_DEGREE = 10_000_000;
 
 /** Chuẩn hoá phản hồi `prices/by-province` về items mà bảng vùng miền dùng. */
@@ -615,12 +694,16 @@ export function parseProvincePrices(raw: unknown): RegionalGoldPricesResult {
   const rows = Array.isArray(raw) ? (raw as ProvincePricesResponse[]) : [];
   const first = rows[0];
   const data = first?.prices?.data ?? {};
-  const items = Object.entries(data).map(([store, price]) => ({
-    product: store,
-    buy: Number(price?.buy ?? 0),
-    sell: Number(price?.sell ?? 0),
-    store,
-  }));
+  const items = Object.entries(data).map(([store, price]) => {
+    const product = String(price?.product ?? '').trim() || store;
+    return {
+      product,
+      brandCode: regionalBrandCode(store, product),
+      buy: Number(price?.buy ?? 0),
+      sell: Number(price?.sell ?? 0),
+      store,
+    };
+  });
   const nextAfter = first?.prices?.next_after;
   return {
     items,

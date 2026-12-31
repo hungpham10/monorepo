@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 
-DEFAULT_RECIPIENT='age1rvflnad6y7qhh8cptsprg4kaag7dal229lgpl33gehtxxyqx2dls94vgsv'
+DEFAULT_RECIPIENT='age1vj3cntemq6gmd4yaqfzwtn7427hd5t0wda8jg50zvpq8wyq88caq5f8jz0'
 RECIPIENT="${SOPS_AGE_RECIPIENT:-$DEFAULT_RECIPIENT}"
 
 usage() {

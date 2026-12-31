@@ -421,15 +421,26 @@ and `investing/src/ohcl.rs` converts canonical resolutions to SimpleFX `cPeriod`
 seconds. Findaily home SSR uses `XAUUSD` daily candles plus VCB USD sell rate
 for the world card; the browser keeps it live through the SSE bridge.
 Regional gold prices (`GET /api/<slug>/v2/investing/prices/by-province/{provinces}`)
-mirror algorithm's contract: a JSON array with one `{ prices: { data, next_after } }`
-entry per requested province, `data` keyed by store name (`buy`/`sell` divided by
-optional `degree`), `limit` 1–10, at most 5 provinces, and `after` paginating by
-`ohcl_mapping_product_in_store_to_symbol.id`. Mappings with an explicit `location` or
-`location IS NULL` (joined through all store locations in the province) are matched;
-`SCOPES_FOR_FILTERING_BY_PROVINCES` optionally enables the legacy
-`ohcl_product_anchors.scope` filter (unset/empty skips the anchor join). Findaily
-home's “Giá vàng theo vùng miền” table calls this endpoint on mount and on region
-change (`degree=10000000` converts VND/lượng to triệu đồng/chỉ).
+return a JSON array with one `{ prices: { data, next_after } }` entry per requested
+province, `data` keyed by store name with that store's flagship bullion product
+(`buy`/`sell` divided by optional `degree`, plus `product` for the UI), `limit` 1–10
+stores per province, at most 5 provinces, and `after` paginating by `ohcl_stores.id`.
+Each store appears once per page: `ROW_NUMBER()` picks one product ordered by
+having a price, then gold-bar/ring/raw-gold/silver-bar before jewellery. Mappings with
+an explicit `location` or `location IS NULL` (joined through all store locations in
+the province) are matched; `SCOPES_FOR_FILTERING_BY_PROVINCES` optionally enables the
+legacy `ohcl_product_anchors.scope` filter (unset/empty skips the anchor check). The
+older shape paginated by `ohcl_mapping_product_in_store_to_symbol.id` and grouped by
+store name, so a store with many products filled a page and only one store showed per
+province. Findaily home's “Giá vàng theo vùng miền” table calls this endpoint on mount
+and on region change (`degree=10000000` converts VND/lượng to triệu đồng/chỉ).
+Bảng “Giá vàng thương hiệu quốc gia” của trang chủ lấy `goldMarketList` (anchor
+scope 1/2) rồi bổ sung sản phẩm chủ lực của các thương hiệu quốc gia trong
+`storeDetail` (SJC, DOJI, Phú Quý, Mi Hồng, Bảo Tín, PNJ, ANCARAT): mỗi tiệm ×
+loại (vàng miếng SJC, vàng miếng 9999, nhẫn, nguyên liệu, bạc thỏi) một dòng,
+bỏ trang sức/nữ trang/vàng tây (dưới 24K, 585/610/750…), sản phẩm bán theo
+chỉ/phân và vàng “phi SJC”; sản phẩm cùng thương hiệu bán ở nhiều tiệm được gộp
+một dòng (ưu tiên tiệm của thương hiệu), dòng lệch thang giá so với trung vị bị loại.
 Investing GraphQL legacy-compatible (`goldMarketList`/`storeList`/`storeDetail`/
 `storeStatusList`/`locationList`, mutation `upsertStoreProduct`) được merge vào
 GraphQL chung `POST /api/<slug>/v1/graphql` cùng storefront query — yêu cầu auth
