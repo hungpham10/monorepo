@@ -6,7 +6,7 @@
     getGoldPricesByRegion,
     goldBrandCode,
     goldUnitPrice,
-    pickStoreFlagshipProduct,
+    aggregateStorePrices,
     regionalBrandCode,
     type RegionalGoldPriceItem,
     type Store,
@@ -42,20 +42,24 @@
   // gọi API để đồng bộ.
   function itemsFromStores(stores: Store[], region: string): RegionalGoldPriceItem[] {
     const items: RegionalGoldPriceItem[] = [];
+    const provinceProducts = stores.flatMap((store) =>
+      (store.locations ?? []).some((l) => l.province === region)
+        ? (store.products?.data ?? [])
+        : [],
+    );
     for (const store of stores) {
       const provinces = (store.locations ?? [])
         .map((l) => l.province)
         .filter(Boolean) as string[];
       if (!provinces.includes(region)) continue;
       const storeName = store.name ?? '';
-      const flagship = pickStoreFlagshipProduct(store.products?.data ?? []);
-      if (!flagship) continue;
-      const product = String(flagship.name ?? '').trim() || storeName;
+      const prices = aggregateStorePrices(store.products?.data ?? [], provinceProducts);
+      if (!prices) continue;
       items.push({
-        product,
-        brandCode: regionalBrandCode(storeName, product),
-        buy: goldUnitPrice(flagship.price?.buy),
-        sell: goldUnitPrice(flagship.price?.sell),
+        product: prices.product,
+        brandCode: regionalBrandCode(storeName, prices.product),
+        buy: goldUnitPrice(prices.buy),
+        sell: goldUnitPrice(prices.sell),
         store: storeName,
       });
     }

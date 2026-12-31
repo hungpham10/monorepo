@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import GoldPriceCell from './GoldPriceCell.svelte';
   import GoldSparkline from './GoldSparkline.svelte';
-  import { clientInvestingV2Fetch } from '../../../lib/investing';
+  import { GOLD_PRICE_DEGREE, clientInvestingV2Fetch } from '../../../lib/investing';
   import { type HomeGoldRow } from '../../../lib/findaily-home';
 
   // Port từ thiết kế Figma (frame 2:310–2:342): bảng giá vàng thương hiệu
@@ -39,7 +39,7 @@
         const ids = productIds.join(',');
         const res = await clientInvestingV2Fetch<ByProductsResponse>(
           slug,
-          `/prices/by-products/${ids}`,
+          `/prices/by-products/${ids}?degree=${GOLD_PRICE_DEGREE}`,
         );
         const data = res?.prices?.data ?? {};
         const updates: Record<number, { buy: number; sell: number; diffBuyPct: number | null; diffSellPct: number | null }> = {};

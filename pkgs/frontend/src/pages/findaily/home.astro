@@ -8,6 +8,7 @@ import FeedbackWidget from '../../components/findaily/FeedbackWidget.svelte';
 import { findailyFeatures } from '../../sites/findaily/config';
 import {
   fetchStores,
+  GOLD_PRICE_DEGREE,
   fetchGoldMarket,
   fetchPriceHistory,
   fetchCandles,
@@ -52,7 +53,7 @@ const yesterdayDate = formatTableDate(new Date(now.getTime() - 24 * 3600 * 1000)
 //    (degree=10^7). Danh sách tiệm cũng qua GraphQL `storeList`+`storeDetail`
 //    (fallback storefront GraphQL khi DB chưa có anchor/GraphQL lỗi).
 const [market, stores, exchangeRates] = await Promise.all([
-  fetchGoldMarket(site.slug, host, [1, 2], 10, 7, 10_000_000),
+  fetchGoldMarket(site.slug, host, [1, 2], 10, 7, GOLD_PRICE_DEGREE),
   fetchStores(site.slug, host),
   fetchExchangeRates(site.slug, host).catch(() => []),
 ]);

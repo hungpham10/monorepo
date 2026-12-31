@@ -6,8 +6,7 @@ import {
   formatRate,
   goldPricesByRegionPath,
   parseProvincePrices,
-  pickStoreFlagshipProduct,
-  goldProductRank,
+  aggregateStorePrices,
   goldBrandCode,
 } from '../investing';
 
@@ -56,7 +55,7 @@ describe('candleLayout', () => {
 describe('regional gold prices API helpers', () => {
   it('builds by-province path with encoded region, pagination and degree', () => {
     expect(goldPricesByRegionPath('Hồ Chí Minh', null, 5)).toBe(
-      '/prices/by-province/H%E1%BB%93%20Ch%C3%AD%20Minh?limit=5&degree=10000000',
+      '/prices/by-province/H%E1%BB%93%20Ch%C3%AD%20Minh?limit=5&degree=1000000',
     );
     expect(goldPricesByRegionPath('Hà Nội', '99002', 5)).toContain('&after=99002');
   });
@@ -109,31 +108,32 @@ describe('regional gold prices API helpers', () => {
   });
 });
 
-describe('gold product ranking', () => {
-  it('prefers bullion over jewellery and silver', () => {
-    expect(goldProductRank('VÀNG MIẾNG SJC')).toBeLessThan(goldProductRank('Vàng 999.9 phi SJC'));
-    expect(goldProductRank('Nhẫn tròn Phú Quý 999.9')).toBeLessThan(
-      goldProductRank('Nguyên liệu 99.99'),
-    );
-    expect(goldProductRank('Bạc miếng Phú Quý 999')).toBeLessThan(
-      goldProductRank('NỮ TRANG 9999'),
-    );
-    expect(goldBrandCode('Bạc thỏi Phú Quý 999')).toBe('Ag');
-    expect(goldBrandCode('Bạc miếng Phú Quý 999 1 lượng')).toBe('Ag');
-    expect(goldBrandCode('Vàng 999.9 phi SJC')).toBe('AU');
-    // Tên tiệm có "vàng bạc đá quý" không phải là bạc.
-    expect(goldBrandCode('CÔNG TY VÀNG BẠC ĐÁ QUÝ SÀI GÒN - SJC')).toBe('SJC');
-    expect(goldBrandCode('TẬP ĐOÀN VÀNG BẠC ĐÁ QUÝ DOJI')).toBe('DOJI');
+describe('store price aggregation', () => {
+  it('lấy giá mua/bán cao nhất trong các sản phẩm của tiệm', () => {
+    const products = [
+      { id: 1, name: 'Vàng miếng SJC', price: { buy: 15_260_000, sell: 15_460_000 } },
+      { id: 2, name: 'SJC -Bán Lẻ', price: { buy: 15_500_000, sell: 15_900_000 } },
+      { id: 3, name: 'NỮ TRANG 9999', price: { buy: 15_200_000, sell: 15_700_000 } },
+    ];
+    expect(aggregateStorePrices(products)).toEqual({
+      buy: 15_500_000,
+      sell: 15_900_000,
+      product: 'SJC -Bán Lẻ',
+    });
+    expect(aggregateStorePrices([])).toBeNull();
   });
 
-  it('picks one flagship product with a positive price', () => {
+  it('bỏ sản phẩm tính theo kg và dòng lệch thang giá quá 3× trung vị', () => {
     const products = [
-      { id: 1, name: 'NỮ TRANG 9999', price: { buy: 12_000_000, sell: 13_000_000 } },
-      { id: 2, name: 'VÀNG MIẾNG SJC', price: { buy: 12_920_000, sell: 13_320_000 } },
-      { id: 3, name: 'Nguyên liệu 99.99', price: { buy: 13_200_000, sell: 13_400_000 } },
-      { id: 4, name: 'Không có giá', price: { buy: 0, sell: 0 } },
+      { id: 1, name: 'Vàng miếng SJC', price: { buy: 15_260_000, sell: 15_460_000 } },
+      { id: 2, name: 'Bạc thỏi 1Kilo', price: { buy: 39_866_568, sell: 41_093_232 } },
+      { id: 3, name: 'Vàng 1KG', price: { buy: 1_290_000_000, sell: 1_320_000_000 } },
+      { id: 4, name: 'NỮ TRANG 2 lượng', price: { buy: 155_000_000, sell: 159_000_000 } },
     ];
-    expect(pickStoreFlagshipProduct(products)?.id).toBe(2);
-    expect(pickStoreFlagshipProduct([])).toBeNull();
+    expect(aggregateStorePrices(products)).toEqual({
+      buy: 15_260_000,
+      sell: 15_460_000,
+      product: 'Vàng miếng SJC',
+    });
   });
 });

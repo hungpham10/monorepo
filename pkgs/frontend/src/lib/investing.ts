@@ -132,11 +132,14 @@ export function formatRate(value?: number | null): string {
   return value === null || value === undefined ? '—' : `${Number(value).toFixed(2)}%`;
 }
 
-/** Giá vàng lưu trong DB là VND/lượng. Bảng FinDaily hiển thị theo
- *  triệu đồng/chỉ (1 lượng = 10 chỉ) nên chia 10.000.000. */
+/** Giá vàng lưu trong DB theo thang đồng/chỉ (ví dụ 12.920.000 → 12,92
+ *  triệu đồng/chỉ), khớp `degree=1000000` của bản algorithm. */
+export const GOLD_PRICE_DEGREE = 1_000_000;
+
+/** Đổi giá thô trong DB sang "triệu đồng/chỉ" (chia `GOLD_PRICE_DEGREE`). */
 export function goldUnitPrice(raw: unknown): number {
   const n = Number(raw);
-  return Number.isFinite(n) ? n / 10_000_000 : 0;
+  return Number.isFinite(n) ? n / GOLD_PRICE_DEGREE : 0;
 }
 
 /** Định dạng giá trị "triệu đồng/chỉ" (tối đa 2 số lẻ, vi-VN). */
@@ -255,7 +258,7 @@ export async function fetchGoldMarket(
   scopes: number[] = [1, 2],
   limit = 10,
   lookback = 7,
-  degree = 10_000_000,
+  degree = GOLD_PRICE_DEGREE,
 ): Promise<GoldMarketItem[]> {
   const scopeList = scopes.join(', ');
   const data = await serverInvestingGraphql<{ goldMarketList?: GoldMarketItem[] }>(
@@ -655,39 +658,54 @@ export function goldStoreBrandCode(storeName: unknown): string {
   return '';
 }
 
-/** Hạng sản phẩm vàng của tiệm: có giá → vàng miếng SJC → vàng miếng →
- *  nhẫn → nguyên liệu → vàng 9999 khác → bạc thỏi → trang sức. Khớp thứ tự
- *  `CASE` trong backend `prices/by-province` để SSR và API cùng một dòng. */
-export function goldProductRank(name: unknown): number {
-  const l = String(name ?? '').toLowerCase();
-  if (/trang sức|nữ trang|mỹ nghệ/.test(l)) return 90;
-  if (l.includes('bạc') && (l.includes('thỏi') || l.includes('miếng'))) return 80;
-  if (l.includes('sjc') && !l.includes('phi sjc')) return 0;
-  if (l.includes('miếng') || l.includes('1 lượng')) return 10;
-  if (l.includes('nhẫn')) return 20;
-  if (l.includes('nguyên liệu')) return 30;
-  if (l.includes('9999') || l.includes('999.9')) return 40;
-  return 60;
-}
-
-/** Sản phẩm vàng đại diện của tiệm (giá mua/bán phải dương). */
-export function pickStoreFlagshipProduct(products: StoreProduct[]): StoreProduct | null {
-  let best: StoreProduct | null = null;
-  let bestRank = Number.POSITIVE_INFINITY;
+/** Giá đại diện của một tiệm: mua cao nhất, bán cao nhất trong các sản phẩm
+ *  có giá (bỏ sản phẩm tính theo kg/kilo và dòng lệch quá 3× trung vị của
+ *  tỉnh — `scaleProducts` là toàn bộ sản phẩm trong tỉnh). `product` là sản
+ *  phẩm ứng với giá bán cao nhất. Cùng quy tắc với backend
+ *  `prices/by-province` để SSR và API hiển thị giống nhau. */
+export function aggregateStorePrices(
+  products: StoreProduct[],
+  scaleProducts: StoreProduct[] = products,
+): { buy: number; sell: number; product: string } | null {
+  const priced: { name: string; buy: number; sell: number }[] = [];
   for (const product of products) {
+    const name = String(product.name ?? '').trim();
+    if (!name || /kg|kilo/i.test(name)) continue;
     const buy = Number(product.price?.buy ?? 0);
     const sell = Number(product.price?.sell ?? 0);
     if (!(buy > 0) && !(sell > 0)) continue;
-    const rank = goldProductRank(product.name);
-    if (rank < bestRank) {
-      best = product;
-      bestRank = rank;
-    }
+    priced.push({ name, buy, sell });
   }
-  return best;
+  if (priced.length === 0) return null;
+
+  const median = (values: number[]) => {
+    const sorted = values.filter((v) => v > 0).sort((a, b) => a - b);
+    return sorted.length > 0 ? sorted[(sorted.length - 1) >> 1] : 0;
+  };
+  const reference = scaleProducts
+    .filter((product) => !/kg|kilo/i.test(String(product.name ?? '')))
+    .map((product) => ({
+      buy: Number(product.price?.buy ?? 0),
+      sell: Number(product.price?.sell ?? 0),
+    }));
+  const medianBuy = median(reference.map((p) => p.buy));
+  const medianSell = median(reference.map((p) => p.sell));
+  const valid = priced.filter(
+    (p) =>
+      (p.sell === 0 || medianSell === 0 || p.sell <= medianSell * 3) &&
+      (p.buy === 0 || medianBuy === 0 || p.buy <= medianBuy * 3),
+  );
+  if (valid.length === 0) return null;
+
+  const top = [...valid].sort((a, b) => b.sell - a.sell || b.buy - a.buy)[0];
+  return {
+    buy: Math.max(...valid.map((p) => p.buy)),
+    sell: Math.max(...valid.map((p) => p.sell)),
+    product: top.name,
+  };
 }
 
-const REGIONAL_GOLD_DEGREE = 10_000_000;
+const REGIONAL_GOLD_DEGREE = GOLD_PRICE_DEGREE;
 
 /** Chuẩn hoá phản hồi `prices/by-province` về items mà bảng vùng miền dùng. */
 export function parseProvincePrices(raw: unknown): RegionalGoldPricesResult {

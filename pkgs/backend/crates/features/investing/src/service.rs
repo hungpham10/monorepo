@@ -1746,10 +1746,11 @@ impl Investing {
         })
     }
 
-    /// Query thô vì cần `ROW_NUMBER()` chọn đúng một sản phẩm chủ lực cho mỗi
-    /// tiệm. Thứ tự ưu tiên: có giá → vàng miếng SJC → vàng miếng → nhẫn →
-    /// nguyên liệu → vàng 9999 khác → bạc thỏi → trang sức (chỉ dùng khi tiệm
-    /// không có sản phẩm nào khác).
+    /// Query thô vì mỗi tiệm cần gộp nhiều sản phẩm: lấy giá mua cao nhất và
+    /// giá bán cao nhất trong các sản phẩm của tiệm (như yêu cầu hiển thị),
+    /// kèm tên sản phẩm ứng với giá bán cao nhất. Loại giá tính theo kg/kilo
+    /// và dòng lệch thang giá so với trung vị của tỉnh (sản phẩm bán theo
+    /// lượng/chỉ trộn đơn vị) để một dòng lỗi không kéo cả bảng.
     async fn list_store_gold_prices_in_province(
         &self,
         _tenant_id: i64,
@@ -1776,33 +1777,9 @@ impl Investing {
             )
         };
         let sql = format!(
-            "WITH ranked AS (\
+            "WITH priced AS (\
                SELECT s.id AS store_id, s.name AS store_name, m.product_name, \
-                      pc.buy, pc.sell, \
-                      ROW_NUMBER() OVER (PARTITION BY s.id ORDER BY \
-                        CASE WHEN COALESCE(pc.buy, 0) > 0 OR COALESCE(pc.sell, 0) > 0 \
-                             THEN 0 ELSE 1 END, \
-                        CASE \
-                          WHEN lower(m.product_name) LIKE '%usd%' \
-                            OR lower(m.product_name) LIKE '%combo%' \
-                            OR lower(m.product_name) LIKE '%set %' THEN 95 \
-                          WHEN lower(m.product_name) LIKE '%trang sức%' \
-                            OR lower(m.product_name) LIKE '%nữ trang%' \
-                            OR lower(m.product_name) LIKE '%mỹ nghệ%' THEN 90 \
-                          WHEN lower(m.product_name) LIKE '%bạc%' \
-                           AND (lower(m.product_name) LIKE '%thỏi%' \
-                            OR lower(m.product_name) LIKE '%miếng%') THEN 80 \
-                          WHEN lower(m.product_name) LIKE '%sjc%' \
-                           AND lower(m.product_name) NOT LIKE '%phi sjc%' THEN 0 \
-                          WHEN lower(m.product_name) LIKE '%miếng%' \
-                            OR lower(m.product_name) LIKE '%1 lượng%' THEN 10 \
-                          WHEN lower(m.product_name) LIKE '%nhẫn%' THEN 20 \
-                          WHEN lower(m.product_name) LIKE '%nguyên liệu%' THEN 30 \
-                          WHEN lower(m.product_name) LIKE '%9999%' \
-                            OR lower(m.product_name) LIKE '%999.9%' THEN 40 \
-                          ELSE 60 \
-                        END, \
-                        m.id) AS rn \
+                      COALESCE(pc.buy, 0) AS buy, COALESCE(pc.sell, 0) AS sell \
                FROM ohcl_mapping_product_in_store_to_symbol m \
                JOIN ohcl_stores s ON s.id = m.store \
                JOIN ohcl_store_locations l ON l.store = s.id \
@@ -1810,11 +1787,31 @@ impl Investing {
                WHERE l.province = $1 \
                  AND (m.location IS NULL OR m.location = l.id) \
                  AND s.id > $2 \
+                 AND (COALESCE(pc.buy, 0) > 0 OR COALESCE(pc.sell, 0) > 0) \
+                 AND lower(m.product_name) NOT LIKE '%kg%' \
+                 AND lower(m.product_name) NOT LIKE '%kilo%' \
                  {scope_filter} \
+             ), province_scale AS (\
+               SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY NULLIF(sell, 0)) \
+                        AS median_sell, \
+                      percentile_cont(0.5) WITHIN GROUP (ORDER BY NULLIF(buy, 0)) \
+                        AS median_buy \
+               FROM priced \
+             ), valid AS (\
+               SELECT p.* \
+               FROM priced p, province_scale sc \
+               WHERE (COALESCE(sc.median_sell, 0) = 0 OR p.sell = 0 \
+                        OR p.sell <= sc.median_sell * 3) \
+                 AND (COALESCE(sc.median_buy, 0) = 0 OR p.buy = 0 \
+                        OR p.buy <= sc.median_buy * 3) \
              ) \
-             SELECT store_id, store_name, product_name, buy, sell \
-             FROM ranked \
-             WHERE rn = 1 AND (COALESCE(buy, 0) > 0 OR COALESCE(sell, 0) > 0) \
+             SELECT store_id, store_name, \
+                    MAX(buy) AS buy, MAX(sell) AS sell, \
+                    (ARRAY_AGG(product_name \
+                       ORDER BY sell DESC NULLS LAST, buy DESC))[1] AS product_name \
+             FROM valid \
+             GROUP BY store_id, store_name \
+             HAVING MAX(buy) > 0 OR MAX(sell) > 0 \
              ORDER BY store_id \
              LIMIT $3"
         );

@@ -661,9 +661,23 @@ async fn prices_by_product_id(
         .collect();
     match ctx.inv().get_price(ctx.tenant_id, &ids, None).await {
         Ok(map) => {
+            // Poller của bảng quốc gia gửi `degree` để giá cập nhật cùng thang
+            // với giá SSR (`degree=1000000` → triệu đồng/chỉ).
+            let degree = q.degree.filter(|d| *d > 0.0).map(|d| d as f32);
             let data: serde_json::Map<String, serde_json::Value> = map
                 .into_iter()
-                .map(|(k, v)| (k.to_string(), serde_json::json!(v)))
+                .map(|(k, v)| {
+                    let value = match degree {
+                        Some(deg) => serde_json::json!({
+                            "buy": v.buy / deg,
+                            "sell": v.sell / deg,
+                            "diff": v.diff.map(|(buy, sell)| (buy / deg, sell / deg)),
+                            "timestamp": v.timestamp,
+                        }),
+                        None => serde_json::json!(v),
+                    };
+                    (k.to_string(), value)
+                })
                 .collect();
             let next_after = if data.len() as u64 == q.limit.unwrap_or(0) {
                 ids.last().copied()

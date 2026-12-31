@@ -130,7 +130,7 @@ describe('RegionalPriceTable', () => {
       `/api/findaily/v2/investing/prices/by-province/${encodeURIComponent('Hồ Chí Minh')}`,
     );
     expect(firstUrl).toContain('limit=5');
-    expect(firstUrl).toContain('degree=10000000');
+    expect(firstUrl).toContain('degree=1000000');
 
     const select = container.querySelector('select') as HTMLSelectElement;
     await fireEvent.change(select, { target: { value: 'Hà Nội' } });

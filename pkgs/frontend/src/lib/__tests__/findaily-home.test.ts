@@ -58,14 +58,14 @@ describe('selectNationalProducts', () => {
   it('dedeps by product name and keeps priority brands first', () => {
     const stores = [
       store(1, 'SJC', 'Hà Nội', [
-        { name: 'Vàng miếng SJC', buy: 152_000_000, sell: 154_000_000 },
+        { name: 'Vàng miếng SJC', buy: 15_200_000, sell: 15_400_000 },
       ]),
       store(2, 'DOJI', 'Hồ Chí Minh', [
-        { name: 'Vàng miếng SJC', buy: 151_000_000, sell: 153_000_000 },
-        { name: 'Vàng nhẫn DOJI 24K', buy: 151_000_000, sell: 153_000_000 },
+        { name: 'Vàng miếng SJC', buy: 15_100_000, sell: 15_300_000 },
+        { name: 'Vàng nhẫn DOJI 24K', buy: 15_100_000, sell: 15_300_000 },
       ]),
       store(3, 'Lẻ', 'Hà Nội', [
-        { name: 'Vàng lẻ không uy tín', buy: 100_000_000, sell: 101_000_000 },
+        { name: 'Vàng lẻ không uy tín', buy: 10_000_000, sell: 10_100_000 },
       ]),
     ];
     const rows = selectNationalProducts(stores);
@@ -82,9 +82,9 @@ describe('selectNationalProducts', () => {
   it('bỏ qua sản phẩm không có giá dương', () => {
     const stores = [
       store(1, 'SJC', 'Hà Nội', [
-        { name: 'Vàng SJC', buy: 0, sell: 154_000_000 },
-        { name: 'Vàng SJC 2', buy: 152_000_000, sell: 0 },
-        { name: 'Vàng SJC 3', buy: 152_000_000, sell: 154_000_000 },
+        { name: 'Vàng SJC', buy: 0, sell: 15_400_000 },
+        { name: 'Vàng SJC 2', buy: 15_200_000, sell: 0 },
+        { name: 'Vàng SJC 3', buy: 15_200_000, sell: 15_400_000 },
       ]),
     ];
     const rows = selectNationalProducts(stores);
@@ -101,10 +101,10 @@ describe('selectNationalProducts', () => {
 });
 
 describe('buildGoldRows', () => {
-  it('đổi đơn vị VND/lượng sang triệu đồng/chỉ và tính diff/trend', () => {
+  it('đổi giá thô (đồng/chỉ) sang triệu đồng/chỉ và tính diff/trend', () => {
     const items = [
       {
-        product: { id: 1, name: 'Vàng miếng SJC', price: { buy: 142_500_000, sell: 146_500_000 } },
+        product: { id: 1, name: 'Vàng miếng SJC', price: { buy: 14_250_000, sell: 14_650_000 } },
         store: { name: 'SJC' },
       },
     ];
@@ -112,9 +112,9 @@ describe('buildGoldRows', () => {
       [
         1,
         [
-          { t: NOW - 6 * DAY, buy: 140_000_000, sell: 142_000_000 }, // 6 ngày trước
-          { t: NOW - DAY, buy: 141_000_000, sell: 145_000_000 }, // hôm qua
-          { t: NOW, buy: 142_500_000, sell: 146_500_000 }, // hôm nay
+          { t: NOW - 6 * DAY, buy: 14_000_000, sell: 14_200_000 }, // 6 ngày trước
+          { t: NOW - DAY, buy: 14_100_000, sell: 14_500_000 }, // hôm qua
+          { t: NOW, buy: 14_250_000, sell: 14_650_000 }, // hôm nay
         ],
       ],
     ]);
@@ -149,14 +149,14 @@ describe('buildSummary', () => {
   it('lấy sản phẩm SJC làm thẻ VN và tính diff từ lịch sử', () => {
     const items = [
       {
-        product: { id: 1, name: 'Vàng miếng SJC', price: { buy: 142_500_000, sell: 146_500_000 } },
+        product: { id: 1, name: 'Vàng miếng SJC', price: { buy: 14_250_000, sell: 14_650_000 } },
         store: { name: 'SJC' },
       },
     ];
     const history = new Map([
       [
         1,
-        [{ t: NOW - DAY, buy: 141_000_000, sell: 145_000_000 }],
+        [{ t: NOW - DAY, buy: 14_100_000, sell: 14_500_000 }],
       ],
     ]);
     const summary = buildSummary(items, history);
@@ -178,8 +178,8 @@ describe('buildSummary', () => {
 describe('buildRegionRows', () => {
   it('nhóm theo tỉnh và sắp xếp theo ưu tiên thương hiệu', () => {
     const stores = [
-      store(1, 'DOJI', 'Hà Nội', [{ name: 'Vàng nhẫn DOJI 24K', buy: 151_000_000, sell: 153_000_000 }]),
-      store(2, 'SJC', 'Hà Nội', [{ name: 'Vàng miếng SJC', buy: 152_000_000, sell: 154_000_000 }]),
+      store(1, 'DOJI', 'Hà Nội', [{ name: 'Vàng nhẫn DOJI 24K', buy: 15_100_000, sell: 15_300_000 }]),
+      store(2, 'SJC', 'Hà Nội', [{ name: 'Vàng miếng SJC', buy: 15_200_000, sell: 15_400_000 }]),
     ];
     const byProvince = buildRegionRows(stores);
     const rows = byProvince.get('Hà Nội')!;
