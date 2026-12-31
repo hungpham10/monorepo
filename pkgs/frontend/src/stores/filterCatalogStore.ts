@@ -1,5 +1,5 @@
 import { writable, get } from 'svelte/store';
-import type { FilterCategory } from '../lib/mocks/filters';
+import type { FilterCategory } from '../lib/filterTypes';
 import { fetchFilters, type ApiClient } from '../lib/api';
 
 export interface FilterCatalogState {

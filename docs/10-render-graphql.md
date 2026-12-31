@@ -120,7 +120,7 @@ Example (`ui.home` in the demo bundle):
           "component": "FilterChips",
           "hydration": "load",
           "props": {
-            "content": { "items": [], "selected": [] },
+            "content": { "items": [{ "label": "Ngừa sỏi thận", "value": "kidney", "image_url": "/img/products/chip-kidney.svg", "bg": "#E7E9FF", "query": "health_need=kidney" }], "selected": [] },
             "style": { "variant": "default", "tokens": {} },
             "layout": {}
           },

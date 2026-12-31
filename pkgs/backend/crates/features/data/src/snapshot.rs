@@ -72,10 +72,12 @@ impl Snapshot {
         data_version: String,
         generated_at: DateTime<Utc>,
         mut products: Vec<Product>,
-        filters: Vec<FilterCategory>,
+        mut filters: Vec<FilterCategory>,
         navigation: Vec<NavigationItem>,
         site_info: SiteInfo,
     ) -> Self {
+        // Backend là nguồn metadata filter duy nhất: điền param/control/min/max/tone còn thiếu.
+        catalog::enrich_filters(&mut filters);
         products.sort_by(|a, b| a.id.cmp(&b.id));
         let by_id = products
             .iter()

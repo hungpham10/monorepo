@@ -4,7 +4,6 @@ import '../../styles/themes/petverse.css';
 import Header from '../../components/lazycat/Header.astro';
 import ThemeVars from '../../components/shared/ThemeVars.astro';
 import Footer from '../../components/lazycat/Footer.astro';
-import FilterChips from '../../components/lazycat/FilterChips.svelte';
 import FeedbackForm from '../../components/lazycat/FeedbackForm.svelte';
 import ScreenRenderer from '../../sites/render/ScreenRenderer.astro';
 import { fetchScreen } from '../../sites/render/fetchScreen';
@@ -30,7 +29,6 @@ const screen = await fetchScreen({ slug: site.slug, host: ssrHost }, 'home', {})
 const searchSection = screen?.sections.find((s) => s.component === 'SearchHero');
 const searchContent = searchSection?.props.content ?? {};
 const mainSections = screen?.sections.filter((s) => s.component !== 'SearchHero') ?? [];
-const hasChips = mainSections.some((s) => s.component === 'FilterChips');
 const hasFeedback = mainSections.some((s) => s.component === 'FeedbackForm');
 const mainScreen = screen ? { ...screen, sections: mainSections } : null;
 ---
@@ -52,7 +50,7 @@ const mainScreen = screen ? { ...screen, sections: mainSections } : null;
       submitTo={searchContent.submit_to ?? '/search'}
     />
     <main>
-      {!hasChips && <FilterChips client:load />}
+      {/* FilterChips chỉ render từ dữ liệu screen (bundle/GraphQL items) — không fallback hardcode. */}
       {mainScreen && mainScreen.sections.length > 0 && (
         <ScreenRenderer screen={mainScreen} site={site} apiBase={apiBase} />
       )}

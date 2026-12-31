@@ -1,4 +1,9 @@
 import { writable, type Writable } from 'svelte/store';
+import {
+  KNOWN_FILTER_PARAMS,
+  paramForCategory,
+  type FilterCategory,
+} from '../lib/filterTypes';
 
 export interface FilterState {
   open: boolean;
@@ -27,26 +32,32 @@ export function setFilterOpen(open: boolean) {
   filterStore.update((s) => ({ ...s, open }));
 }
 
-/* ========== Đồng bộ query string (F2.3) ========== */
+/* ========== Đồng bộ query string ========== */
 
-export interface FilterQueryParams {
-  type?: string;
-  life_stage?: string;
-  health_need?: string;
-  species?: string;
-  brand?: string;
-  /** Bucket giá FE (`lt-50k`, …) — map sang `price_min/max` khi gọi API. */
-  price?: string;
-  q?: string;
+/**
+ * Params lọc generic: key = param của category trong catalog (backend cấp qua
+ * `cat.param`), cộng `q`. Trước khi catalog load, `parseFilterQuery` dùng
+ * fallback canonical `KNOWN_FILTER_PARAMS` để giữ URL extras.
+ */
+export type FilterQueryParams = Record<string, string>;
+
+/** Param hợp lệ: catalog param (nếu có) ∪ canonical ∪ `q`. */
+function allowedKeys(cats?: FilterCategory[]): Set<string> {
+  const keys = new Set<string>(KNOWN_FILTER_PARAMS);
+  keys.add('q');
+  for (const c of cats ?? []) keys.add(paramForCategory(c));
+  return keys;
 }
 
-const QUERY_KEYS = ['type', 'life_stage', 'health_need', 'species', 'brand', 'price', 'q'] as const;
-
-/** Parse `?type=dry&q=mèo` (có hoặc không có dấu `?` đầu) thành params. */
-export function parseFilterQuery(search: string): FilterQueryParams {
+/** Parse `?type=dry&q=mèo` (có/không dấu `?`) → params. Key lạ bị bỏ. */
+export function parseFilterQuery(
+  search: string,
+  cats?: FilterCategory[],
+): FilterQueryParams {
   const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  const allowed = allowedKeys(cats);
   const out: FilterQueryParams = {};
-  for (const key of QUERY_KEYS) {
+  for (const key of allowed) {
     const value = params.get(key);
     if (value) out[key] = value;
   }
@@ -56,8 +67,7 @@ export function parseFilterQuery(search: string): FilterQueryParams {
 /** Serialize params thành query string (rỗng → ''). */
 export function serializeFilterQuery(params: FilterQueryParams): string {
   const out = new URLSearchParams();
-  for (const key of QUERY_KEYS) {
-    const value = params[key];
+  for (const [key, value] of Object.entries(params)) {
     if (value) out.set(key, value);
   }
   const text = out.toString();
@@ -65,17 +75,22 @@ export function serializeFilterQuery(params: FilterQueryParams): string {
 }
 
 /**
- * Map query params → danh sách giá trị đã chọn cho `filterStore.selected`.
- * Chỉ giữ giá trị thuộc từ vựng option hiện có (tránh URL rác vào state).
+ * Map query params → giá trị đã chọn cho `filterStore.selected`.
+ * Chỉ giữ value thuộc từ vựng option hiện có trong catalog (tránh URL rác).
+ * Param→category suy từ `cat.param` backend cấp.
  */
 export function selectedFromQuery(
   params: FilterQueryParams,
-  knownValues: Iterable<string>,
+  cats: FilterCategory[],
 ): string[] {
-  const known = new Set(knownValues);
-  // Nhiều giá trị đi bằng "a,b" (type/health/species/brand); price là một bucket.
-  const groups = [params.type, params.life_stage, params.health_need, params.species, params.brand];
-  const picked = groups.flatMap((v) => (v ? v.split(',').map((s) => s.trim()) : []));
-  if (params.price && known.has(params.price)) picked.push(params.price);
-  return [...new Set(picked.filter((v) => known.has(v)))];
+  const known = new Set(cats.flatMap((c) => c.options.map((o) => o.value)));
+  const picked: string[] = [];
+  for (const cat of cats) {
+    const raw = params[paramForCategory(cat)];
+    if (!raw) continue;
+    for (const v of raw.split(',').map((s) => s.trim()).filter(Boolean)) {
+      if (known.has(v)) picked.push(v);
+    }
+  }
+  return [...new Set(picked)];
 }

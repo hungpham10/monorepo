@@ -588,12 +588,12 @@ GET /api/petverse/v1/search?q=hat+royal&type=dry&life_stage=adult&health_need=sk
 | Param | Type | Required | Notes |
 |---|---|---|---|
 | `q` | string | ✔ | 1–100 chars after trim |
-| `type` | enum | | `dry\|wet\|treat`; multiple allowed, **comma-separated only** (`type=dry,wet`) — OR between values (home chip `wet_treat` maps to `type=wet,treat`; FE-side, no backend chip concept). Repeated params (`type=dry&type=wet`) are not supported: `SearchInput`/`ProductsInput` fields are `Option<String>` split on commas (`split_param()`); duplicate occurrences fail deserialization |
+| `type` | enum | | `dry\|wet\|treat`; multiple allowed, **comma-separated only** (`type=dry,wet`) — OR between values (home chip `wet_treat` carries the explicit target query `type=wet,treat` in its bundle item data — FE does not infer it from the chip value). Repeated params (`type=dry&type=wet`) are not supported: `SearchInput`/`ProductsInput` fields are `Option<String>` split on commas (`split_param()`); duplicate occurrences fail deserialization |
 | `life_stage` | enum | | `kitten\|adult\|senior\|all` |
 | `health_need` | enum | | multiple allowed, **comma-separated only** (`health_need=skin,urinary`) |
 | `species` | enum | | `cat\|dog\|all` (D5 — new Sheet column) |
 | `brand` | string | | exact match after normalization (D6) |
-| `price_min` / `price_max` | int (VND) | | range filter. Frontend buckets are UI labels only (`Dưới 50.000đ`, `50.000đ–150.000đ`, `150.000đ–350.000đ`, `350.000đ–700.000đ` per Figma) mapped FE-side to these numeric ranges; the API never sees bucket names |
+| `price_min` / `price_max` | int (VND) | | range filter. Frontend buckets are UI labels only; each price option in the filter catalog carries numeric `min`/`max` from the backend, and FE maps the selected bucket to these ranges generically (no FE-side bucket table); the API never sees bucket names |
 | `limit` / `offset` | int | | 1–50 / ≥ 0 |
 
 Response `200`. List items are **summary + `nutrition`** — `description`,

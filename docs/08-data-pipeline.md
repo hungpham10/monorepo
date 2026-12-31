@@ -153,9 +153,15 @@ order; `product_type`/`life_stage` values must be in the enum.
 `species`: `cat` ← `mèo, cat`; `dog` ← `chó, dog`; `all` ← `mọi loại, tất cả,
 all`; missing/blank → `all`.
 
+Filter catalog rows (`filters` tab) also carry optional metadata columns consumed verbatim by FE:
+`param` (URL/API param per category, vd `product_type` → `type`), `control`
+(`multi`|`single`|`tiles`), and per-option `min`/`max` (price ranges, VND) plus
+`bg`/`fg` (chip tones). Missing values are filled by backend canonical defaults
+(`catalog::enrich_filters`, applied in `Snapshot::new`) — FE has no category/price/tone tables.
+
 `health_need` (closed list; anything else rejects the row):
 `skin, digestive, urinary, kidney, hairball, dental, joint, weight, heart, immunity, appetite,
-sensitive, neutered`. (`wet_treat` is a home-chip combination, not a health need.)
+sensitive, neutered`. (`wet_treat` is a home-chip combination whose bundle item carries `query: "type=wet,treat"`, not a health need.)
 
 Detail-only fields (`description`, `ingredients`, `highlights`, `warnings`)
 ride the full product shape: `GET /v1/product`, GraphQL `product(id)` and

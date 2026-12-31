@@ -1,6 +1,6 @@
 <script lang="ts">
   import { filterStore, toggleFilter, setFilterOpen } from '../../stores/filterStore';
-  import type { FilterCategory } from '../../lib/mocks/filters';
+  import { controlForCategory, isPriceCategory, type FilterCategory } from '../../lib/filterTypes';
   import { filterCatalog, loadFilters } from '../../stores/filterCatalogStore';
   import { createApiClient } from '../../lib/api';
   import { imageUrl } from '../../lib/images';
@@ -21,9 +21,9 @@
   // (gọi `$filterStore` bên trong function KHÔNG tạo dependency cho template).
   $: selected = $filterStore.selected;
 
-  /** Giá là khoảng đơn chọn: chọn bucket mới thay bucket cũ (Figma 4 khoảng). */
+  /** Category `single`/giá là khoảng đơn chọn: chọn bucket mới thay bucket cũ. */
   function toggleOption(category: FilterCategory, value: string) {
-    if (category.category === 'price') {
+    if (controlForCategory(category) === 'single' || isPriceCategory(category)) {
       const priceValues = category.options.map((o) => o.value);
       filterStore.update((s) => {
         const without = s.selected.filter((v) => !priceValues.includes(v));
@@ -63,7 +63,7 @@
         <div class="lc-filter-section">
           <!-- Figma: tiêu đề nhóm Lato 400 12px / lh 18px -->
           <p class="lc-filter-section-title">{category.title ?? category.category}</p>
-          {#if category.category === 'brand'}
+          {#if controlForCategory(category) === 'tiles'}
             <!-- Figma: thương hiệu dạng lưới 4 cột, ô 64×64, gap 12px -->
             <div class="lc-brand-grid">
               {#each category.options as option}

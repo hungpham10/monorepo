@@ -5,6 +5,7 @@
 import type { Hydration } from '../bundle';
 
 export interface ScreenParams {
+  [key: string]: string | string[] | number | undefined;
   q?: string;
   type?: string[];
   life_stage?: string[];

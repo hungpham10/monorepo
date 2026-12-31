@@ -17,24 +17,59 @@
         }
       },
       "rules": [
-        { "prefix": "/blog", "mode": "protected", "required_roles": ["viewer"] },
-        { "prefix": "/blog/public", "mode": "public" }
+        {
+          "prefix": "/blog",
+          "mode": "protected",
+          "required_roles": [
+            "viewer"
+          ]
+        },
+        {
+          "prefix": "/blog/public",
+          "mode": "public"
+        }
       ],
       "roles": {
-        "viewer": { "permissions": ["page:read"] },
-        "staff": { "permissions": ["staff:read"] }
+        "viewer": {
+          "permissions": [
+            "page:read"
+          ]
+        },
+        "staff": {
+          "permissions": [
+            "staff:read"
+          ]
+        }
       },
       "role_closure": {
-        "viewer": ["viewer"],
-        "staff": ["staff", "viewer"]
+        "viewer": [
+          "viewer"
+        ],
+        "staff": [
+          "staff",
+          "viewer"
+        ]
       },
       "files": [
-        { "src": "/products/", "dest": "petverse/catalog/", "mode": "s3", "required_roles": [] }
+        {
+          "src": "/products/",
+          "dest": "petverse/catalog/",
+          "mode": "s3",
+          "required_roles": []
+        }
       ],
       "sitemap": {
         "entries": [
-          { "loc": "/", "freq": "daily", "priority": 1.0 },
-          { "loc": "/search", "freq": "weekly", "priority": 0.8 }
+          {
+            "loc": "/",
+            "freq": "daily",
+            "priority": 1.0
+          },
+          {
+            "loc": "/search",
+            "freq": "weekly",
+            "priority": 0.8
+          }
         ]
       },
       "ui": {
@@ -57,7 +92,10 @@
                     "submit_to": "/search",
                     "suggestions": []
                   },
-                  "style": { "variant": "default", "tokens": {} },
+                  "style": {
+                    "variant": "default",
+                    "tokens": {}
+                  },
                   "layout": {}
                 },
                 "bindings": {}
@@ -67,8 +105,57 @@
                 "component": "FilterChips",
                 "hydration": "load",
                 "props": {
-                  "content": { "items": [], "selected": [] },
-                  "style": { "variant": "default", "tokens": {} },
+                  "content": {
+                    "items": [
+                      {
+                        "label": "Trị kén ăn",
+                        "value": "appetite",
+                        "image_url": "/img/products/chip-appetite.svg",
+                        "bg": "#FCF0DD",
+                        "query": "health_need=appetite"
+                      },
+                      {
+                        "label": "Bụng nhạy cảm",
+                        "value": "sensitive",
+                        "image_url": "/img/products/chip-sensitive.svg",
+                        "bg": "#DDFCEB",
+                        "query": "health_need=sensitive"
+                      },
+                      {
+                        "label": "Pate, Súp thưởng",
+                        "value": "wet_treat",
+                        "image_url": "/img/products/chip-wet.svg",
+                        "bg": "#F2DDFC",
+                        "query": "type=wet,treat"
+                      },
+                      {
+                        "label": "Ngừa sỏi thận",
+                        "value": "kidney",
+                        "image_url": "/img/products/chip-kidney.svg",
+                        "bg": "#E7E9FF",
+                        "query": "health_need=kidney"
+                      },
+                      {
+                        "label": "Mèo thừa cân",
+                        "value": "weight",
+                        "image_url": "/img/products/chip-weight.svg",
+                        "bg": "#FFE7E7",
+                        "query": "health_need=weight"
+                      },
+                      {
+                        "label": "Hạt khô giòn rụm",
+                        "value": "dry",
+                        "image_url": "/img/products/chip-dry.svg",
+                        "bg": "#FFEFE7",
+                        "query": "type=dry"
+                      }
+                    ],
+                    "selected": []
+                  },
+                  "style": {
+                    "variant": "default",
+                    "tokens": {}
+                  },
                   "layout": {}
                 },
                 "bindings": {}
@@ -84,7 +171,10 @@
                     "placeholder": "Nhập góp ý, tên sản phẩm bạn cần...",
                     "cta": "Gửi Ngay"
                   },
-                  "style": { "variant": "default", "tokens": {} },
+                  "style": {
+                    "variant": "default",
+                    "tokens": {}
+                  },
                   "layout": {}
                 },
                 "bindings": {}
@@ -95,7 +185,9 @@
             "id": "search",
             "route": "/search",
             "title": "Tìm kiếm",
-            "data": ["products"],
+            "data": [
+              "products"
+            ],
             "tokens": {},
             "sections": [
               {
@@ -108,7 +200,10 @@
                     "suggestions": [],
                     "show_filter": true
                   },
-                  "style": { "variant": "default", "tokens": {} },
+                  "style": {
+                    "variant": "default",
+                    "tokens": {}
+                  },
                   "layout": {}
                 },
                 "bindings": {}
@@ -118,11 +213,20 @@
                 "component": "ProductGrid",
                 "hydration": "visible",
                 "props": {
-                  "content": { "items": [] },
-                  "style": { "variant": "default", "tokens": {} },
+                  "content": {
+                    "items": []
+                  },
+                  "style": {
+                    "variant": "default",
+                    "tokens": {}
+                  },
                   "layout": {}
                 },
-                "bindings": { "items": { "source": "products" } }
+                "bindings": {
+                  "items": {
+                    "source": "products"
+                  }
+                }
               },
               {
                 "id": "compare",
@@ -130,7 +234,10 @@
                 "hydration": "idle",
                 "props": {
                   "content": {},
-                  "style": { "variant": "default", "tokens": {} },
+                  "style": {
+                    "variant": "default",
+                    "tokens": {}
+                  },
                   "layout": {}
                 },
                 "bindings": {}
@@ -155,12 +262,19 @@
       "files": [],
       "sitemap": {
         "entries": [
-          { "loc": "/", "freq": "daily", "priority": 1.0 },
-          { "loc": "/gia-vang", "freq": "hourly", "priority": 0.9 }
+          {
+            "loc": "/",
+            "freq": "daily",
+            "priority": 1.0
+          },
+          {
+            "loc": "/gia-vang",
+            "freq": "hourly",
+            "priority": 0.9
+          }
         ]
       },
       "ui": null
     }
-
   }
 }

@@ -156,6 +156,8 @@ impl Query {
             .map(|c| FilterCategoryGql {
                 category: c.category.clone(),
                 title: c.title.clone(),
+                param: c.param.clone(),
+                control: c.control.clone(),
                 options: c
                     .options
                     .iter()
@@ -163,6 +165,10 @@ impl Query {
                         label: o.label.clone(),
                         value: o.value.clone(),
                         image_url: o.image_url.clone(),
+                        min: o.min,
+                        max: o.max,
+                        bg: o.bg.clone(),
+                        fg: o.fg.clone(),
                     })
                     .collect(),
             })

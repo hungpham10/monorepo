@@ -1,5 +1,31 @@
-import type { FilterCategory } from './mocks/filters';
-import { homeChipLabels } from './homeChips';
+import {
+  paramForCategory,
+  isPriceCategory,
+  type FilterCategory,
+} from './filterTypes';
+
+export type { FilterCategory, FilterOption } from './filterTypes';
+export { paramForCategory, controlForCategory, isPriceCategory } from './filterTypes';
+
+/** param (URL/API) → category, suy từ catalog; fallback canonical khi chưa có catalog. */
+export function categoryForParam(
+  param: string,
+  cats: FilterCategory[] = [],
+): string | undefined {
+  const found = cats.find((c) => paramForCategory(c) === param);
+  if (found) return found.category;
+  if (param === 'type') return 'product_type';
+  return KNOWN_PARAMS.has(param) ? param : undefined;
+}
+
+const KNOWN_PARAMS = new Set([
+  'type',
+  'life_stage',
+  'health_need',
+  'species',
+  'brand',
+  'price',
+]);
 
 /** Gom các giá trị filter đã chọn theo từng category (vd: product_type → ['dry']). */
 export function selectedByCategory(
@@ -14,54 +40,50 @@ export function selectedByCategory(
   return byCat;
 }
 
-/** Đổi value filter → nhãn hiển thị (vd: 'dry' → 'Hạt khô'). */
+/** Đổi value filter → nhãn hiển thị từ catalog (vd: 'dry' → 'Hạt khô'). */
 export function labelFor(value: string, cats: FilterCategory[] = []): string {
   for (const cat of cats) {
     const found = cat.options.find((o) => o.value === value);
     if (found) return found.label;
   }
-  return homeChipLabels[value] ?? value;
+  return value;
+}
+
+export function optionForValue(
+  value: string | undefined,
+  cats: FilterCategory[] = [],
+) {
+  if (!value) return undefined;
+  for (const cat of cats) {
+    const found = cat.options.find((o) => o.value === value);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** Tone chip từ catalog (`bg`/`fg` của option); thiếu → trung tính. */
+export function chipTone(
+  value: string | undefined,
+  cats: FilterCategory[] = [],
+): { bg: string; fg: string } {
+  const opt = optionForValue(value, cats);
+  return {
+    bg: opt?.bg ?? '#F3F4F6',
+    fg: opt?.fg ?? '#2A4659',
+  };
 }
 
 /**
- * Chip lọc Figma (Lazy cat design system): nền/chữ theo từng value. Dùng chung
- * cho chip lọc đang chọn trên /search và chip loại/độ tuổi ở trang detail.
+ * Khoảng giá của một bucket lấy từ option trong catalog (`min`/`max` backend
+ * cấp). Bucket lạ không có trong catalog → undefined (không map cứng FE).
  */
-export const CHIP_TONES: Record<string, { bg: string; fg: string }> = {
-  dry: { bg: '#E8F0FE', fg: '#2456A6' },
-  wet: { bg: '#FCE8D5', fg: '#9A4D16' },
-  treat: { bg: '#F9E2E7', fg: '#A83252' },
-  kitten: { bg: '#E4F2E8', fg: '#315D43' },
-  adult: { bg: '#EDF3EE', fg: '#315D43' },
-  senior: { bg: '#E8EDE7', fg: '#526357' },
-  all: { bg: '#F0F3F0', fg: '#526357' },
-  kidney: { bg: '#F0ECF8', fg: '#68518D' },
-  urinary: { bg: '#E8F0FE', fg: '#2456A6' },
-  weight: { bg: '#FBF0DF', fg: '#89652E' },
-  hairball: { bg: '#F7EBEF', fg: '#92536A' },
-  digestive: { bg: '#EAF3EF', fg: '#416B59' },
-  skin: { bg: '#FCE8D5', fg: '#9A4D16' },
-  neutered: { bg: '#F9E2E7', fg: '#A83252' },
-};
-
-/** Figma chỉ định nghĩa màu cho 3 nhóm trên; nhóm khác (giá, thương hiệu) giữ trung tính. */
-export function chipTone(value: string | undefined): { bg: string; fg: string } {
-  return (value && CHIP_TONES[value]) || { bg: '#F3F4F6', fg: '#2A4659' };
-}
-
-/**
- * Khoảng giá Figma là nhãn UI; API chỉ nhận `price_min`/`price_max` số (VND).
- * `max` hiểu là cận trên (demo lọc `min ≤ giá < max`).
- */
-export const PRICE_RANGES: Record<string, { min: number; max?: number }> = {
-  'lt-50k': { min: 0, max: 50000 },
-  '50k-150k': { min: 50000, max: 150000 },
-  '150k-350k': { min: 150000, max: 350000 },
-  '350k-700k': { min: 350000, max: 700000 },
-};
-
-export function priceRangeFor(bucket: string): { min: number; max?: number } | undefined {
-  return PRICE_RANGES[bucket];
+export function priceRangeFor(
+  bucket: string,
+  cats: FilterCategory[] = [],
+): { min: number; max?: number } | undefined {
+  const opt = optionForValue(bucket, cats);
+  if (!opt || (opt.min == null && opt.max == null)) return undefined;
+  return { min: opt.min ?? 0, max: opt.max };
 }
 
 /** Parse giá hiển thị ("~ 230.000đ/1kg", "230.000đ") → số VND đầu tiên. */
@@ -81,57 +103,31 @@ export function matchesPrice(
   return v >= range.min && (range.max === undefined || v < range.max);
 }
 
-/** Params đồng bộ URL (khớp `FilterQueryParams` trong stores/filterStore.ts). */
-export interface SearchSelectionParams {
-  q?: string;
-  type?: string;
-  life_stage?: string;
-  health_need?: string;
-  species?: string;
-  brand?: string;
-  price?: string;
-}
+/** Query params lọc generic: key = param của category trong catalog. */
+export type UrlFilterParams = Record<string, string | undefined>;
 
 /**
  * Gom ô tìm kiếm + các filter đã chọn thành query params cho trang /search:
- * nhiều giá trị nối bằng "," (OR), giá chỉ lấy một bucket (đơn chọn).
+ * nhiều giá trị nối bằng "," (OR), category `single` chỉ lấy một giá trị.
+ * Param name lấy từ `cat.param` backend cấp.
  */
 export function paramsFromSelection(
   query: string,
   selected: string[],
   cats: FilterCategory[] = [],
-): SearchSelectionParams {
-  const params: SearchSelectionParams = {};
+): UrlFilterParams {
+  const params: UrlFilterParams = {};
   if (query.trim()) params.q = query.trim();
   const byCat = selectedByCategory(selected, cats);
-  if (byCat['product_type']?.length) params.type = byCat['product_type'].join(',');
-  if (byCat['life_stage']?.length) params.life_stage = byCat['life_stage'].join(',');
-  if (byCat['health_need']?.length) params.health_need = byCat['health_need'].join(',');
-  if (byCat['species']?.length) params.species = byCat['species'].join(',');
-  if (byCat['brand']?.length) params.brand = byCat['brand'].join(',');
-  if (byCat['price']?.length) params.price = byCat['price'][0];
+  for (const cat of cats) {
+    const vals = byCat[cat.category];
+    if (!vals?.length) continue;
+    const param = paramForCategory(cat);
+    const single = cat.control === 'single' || isPriceCategory(cat);
+    params[param] = single ? vals[0] : vals.join(',');
+  }
   return params;
 }
-
-/** Query params đọc từ URL (giống `FilterQueryParams` trong filterStore). */
-export interface UrlFilterParams {
-  type?: string;
-  life_stage?: string;
-  health_need?: string;
-  species?: string;
-  brand?: string;
-  price?: string;
-  q?: string;
-}
-
-/** URL key → category key trong `byCat` (`type` là `product_type`). */
-const URL_TO_CAT: Record<string, string> = {
-  type: 'product_type',
-  life_stage: 'life_stage',
-  health_need: 'health_need',
-  species: 'species',
-  brand: 'brand',
-};
 
 /**
  * Đổ giá trị từ URL (không có trong catalog) vào `byCat` để vẫn lọc đúng
@@ -141,10 +137,11 @@ const URL_TO_CAT: Record<string, string> = {
 export function mergeUrlFilters(
   byCat: Record<string, string[]>,
   urlParams: UrlFilterParams,
+  cats: FilterCategory[] = [],
 ): Record<string, string[]> {
   for (const [urlKey, value] of Object.entries(urlParams)) {
-    if (!value) continue;
-    const catKey = URL_TO_CAT[urlKey];
+    if (!value || urlKey === 'q') continue;
+    const catKey = categoryForParam(urlKey, cats);
     if (!catKey) continue;
     const urlValues = value.split(',').map((v) => v.trim()).filter(Boolean);
     if (!urlValues.length) continue;
@@ -161,11 +158,9 @@ export function mergeUrlFilters(
 
 /**
  * Danh sách giá trị nên hiển thị ở chip active: giá trị đã chọn từ catalog
- * trước, sau đó các param URL còn lại (kể cả giá trị chưa có trong từ vựng,
- * vd health_need=appetite khi catalog chỉ có kidney). Giá trị URL chưa có
- * vẫn hiện chip (nhãn = raw value) để người dùng thấy VÌ SAO kết quả rỗng
- * thay vì trông như "không có lọc nào".
- * Giá trị đã có trong `selected` không bị lặp; không ưu tiên URL hơn catalog.
+ * trước, sau đó các param URL còn lại (kể cả giá trị chưa có trong từ vựng).
+ * Giá trị URL chưa có vẫn hiện chip (nhãn = raw value) để người dùng thấy VÌ
+ * SAO kết quả rỗng. Giá trị đã có trong `selected` không bị lặp.
  */
 export function activeSelectionForDisplay(
   selected: string[],
@@ -175,11 +170,9 @@ export function activeSelectionForDisplay(
   const out: string[] = [...selected];
   const seen = new Set(out);
   const byCat = selectedByCategory(selected, cats);
-  // Chỉ lấy các param lọc (bỏ `q`), giữ key → category để biết URL value
-  // có xung đột với lựa chọn từ catalog không.
   for (const [urlKey, value] of Object.entries(urlParams)) {
-    if (!value) continue;
-    const catKey = URL_TO_CAT[urlKey];
+    if (!value || urlKey === 'q') continue;
+    const catKey = categoryForParam(urlKey, cats);
     if (!catKey) continue;
     const urlValues = value.split(',').map((v) => v.trim()).filter(Boolean);
     const chosen = byCat[catKey] ?? [];

@@ -87,9 +87,12 @@ describe('activeSelectionForDisplay', () => {
     expect(out).toEqual(['kidney']);
   });
 
-  it('labelFor fallback nhãn chip Home cho value chưa có trong catalog', () => {
+  it('labelFor lấy nhãn từ catalog backend cho mọi value (kể cả chip home cũ)', () => {
     expect(labelFor('sensitive', filters)).toBe('Bụng nhạy cảm');
-    expect(labelFor('appetite', filters)).toBe('Trị kén ăn');
+    // Snapshot/backend label cho appetite là "Kích thích ăn uống".
+    expect(labelFor('appetite', filters)).toBe('Kích thích ăn uống');
+    // Value không có trong catalog → raw value (không fallback hardcode nào).
+    expect(labelFor('khong-co', filters)).toBe('khong-co');
   });
 });
 
@@ -107,20 +110,22 @@ describe('filterLogic', () => {
 
   it('labelFor đổi value sang nhãn hiển thị', () => {
     expect(labelFor('dry', filters)).toBe('Hạt khô');
-    expect(labelFor('adult', filters)).toBe('Mèo trưởng thành');
-    expect(labelFor('hairball', filters)).toBe('Hạn chế búi lông');
+    expect(labelFor('adult', filters)).toBe('Trưởng thành');
+    expect(labelFor('hairball', filters)).toBe('Búi lông');
   });
 
   it('labelFor trả nguyên value nếu không tìm thấy', () => {
     expect(labelFor('khong-ton-tai', filters)).toBe('khong-ton-tai');
   });
 
-  it('priceRangeFor map bucket → khoảng VND', () => {
-    expect(priceRangeFor('lt-50k')).toEqual({ min: 0, max: 50000 });
-    expect(priceRangeFor('50k-150k')).toEqual({ min: 50000, max: 150000 });
-    expect(priceRangeFor('150k-350k')).toEqual({ min: 150000, max: 350000 });
-    expect(priceRangeFor('350k-700k')).toEqual({ min: 350000, max: 700000 });
-    expect(priceRangeFor('nope')).toBeUndefined();
+  it('priceRangeFor đọc min/max từ option trong catalog', () => {
+    expect(priceRangeFor('lt-50k', filters)).toEqual({ min: 0, max: 50000 });
+    expect(priceRangeFor('50k-150k', filters)).toEqual({ min: 50000, max: 150000 });
+    expect(priceRangeFor('150k-350k', filters)).toEqual({ min: 150000, max: 350000 });
+    expect(priceRangeFor('350k-700k', filters)).toEqual({ min: 350000, max: 700000 });
+    expect(priceRangeFor('nope', filters)).toBeUndefined();
+    // Không catalog → không map cứng, trả undefined.
+    expect(priceRangeFor('lt-50k')).toBeUndefined();
   });
 
   it('parsePriceValue lấy số đầu tiên, bỏ "/1kg"', () => {
@@ -131,24 +136,24 @@ describe('filterLogic', () => {
   });
 
   it('matchesPrice đúng cận dưới, loại cận trên', () => {
-    const range = priceRangeFor('50k-150k')!;
+    const range = priceRangeFor('50k-150k', filters)!;
     expect(matchesPrice('50.000đ', range)).toBe(true);
     expect(matchesPrice('149.000đ', range)).toBe(true);
     expect(matchesPrice('150.000đ', range)).toBe(false);
     expect(matchesPrice('41.000đ', range)).toBe(false);
   });
 
-  it('nhóm thương hiệu có đủ 18 brand (Figma) và nằm cuối', () => {
+  it('nhóm thương hiệu khớp demo snapshot backend và nằm cuối', () => {
     const last = filters[filters.length - 1];
     expect(last.category).toBe('brand');
-    expect(last.options).toHaveLength(18);
-    expect(last.options[0].label).toBe('Royal Canin');
-    expect(last.options[17].label).toBe('TEB! City');
+    expect(last.options).toHaveLength(12);
+    expect(last.options[0].label).toBe('Cesar');
+    expect(last.options[11].label).toBe('Whiskas');
   });
 
   it('labelFor trả nhãn thương hiệu', () => {
-    expect(labelFor('royal-canin', filters)).toBe('Royal Canin');
-    expect(labelFor('teb-city', filters)).toBe('TEB! City');
+    expect(labelFor('Royal Canin', filters)).toBe('Royal Canin');
+    expect(labelFor('Whiskas', filters)).toBe('Whiskas');
   });
 
   it('paramsFromSelection gom q + filter (OR bằng dấu phẩy, price 1 bucket)', () => {

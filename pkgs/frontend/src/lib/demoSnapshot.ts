@@ -6,7 +6,7 @@
 //! và dev mặc định là live.
 
 import type { Product, NutritionProfile } from './mocks/products';
-import type { FilterCategory } from './mocks/filters';
+import type { FilterCategory } from './filterTypes';
 
 export interface DemoNavigationItem {
   label: string;

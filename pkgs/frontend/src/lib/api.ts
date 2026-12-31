@@ -1,8 +1,9 @@
 import { products, filters as filterMocks, compareProducts } from './mocks';
-import type { FilterCategory } from './mocks/filters';
+import type { FilterCategory } from './filterTypes';
 import { clientSnapshot, isDemoMode } from './demoSnapshot';
 import type { Product } from './mocks/products';
-import { matchesPrice } from './filterLogic';
+import { matchesPrice, priceRangeFor } from './filterLogic';
+import { paramForCategory, isPriceCategory } from './filterTypes';
 
 // Demo snapshot (`demo/snapshot.json`) là fixture/mock cho test và mock
 // tường minh; app mặc định live gọi REST/GraphQL trực tiếp. TS mocks fallback
@@ -61,6 +62,7 @@ function defaultClient(): ApiClient {
 // Nhiều giá trị cho type/life_stage/health_need/species/brand: mảng hoặc
 // chuỗi "a,b" — OR giữa các giá trị (docs/09 §9.1). Giá đi bằng số VND.
 export interface SearchParams {
+  [key: string]: unknown;
   q: string;
   type?: string | string[];
   life_stage?: string | string[];
@@ -74,6 +76,7 @@ export interface SearchParams {
 }
 
 export interface ProductsParams {
+  [key: string]: unknown;
   type?: string | string[];
   life_stage?: string | string[];
   health_need?: string | string[];
@@ -92,32 +95,66 @@ function asList(v: string | string[] | undefined): string[] {
   return arr.map((s) => s.trim()).filter(Boolean);
 }
 
-/** Lọc demo snapshot: AND giữa token/category, OR trong cùng category. */
+/** Product field từng category (contract dữ liệu demo, không phải param map). */
+function productValuesFor(p: Product, category: string): string[] {
+  switch (category) {
+    case 'product_type': return [p.product_type];
+    case 'life_stage': return [p.life_stage];
+    case 'species': return [p.species];
+    case 'health_need': return p.health_needs ?? [];
+    case 'brand': return [p.brand];
+    default: return [];
+  }
+}
+
+/**
+ * Lọc demo snapshot generic theo catalog (`demoFilters()`): param lấy từ
+ * `cat.param`, category giá qua `min`/`max` của option (hoặc price_min/max
+ * số). AND giữa category, OR trong cùng category.
+ */
 export function filterDemoProducts(
   items: Product[],
   params: SearchParams | ProductsParams,
   tokens: string[] = [],
+  cats: FilterCategory[] = demoFilters(),
 ): Product[] {
-  const types = asList(params.type);
-  const stages = asList(params.life_stage);
-  const healths = asList(params.health_need);
-  const species = asList(params.species);
-  const brands = asList(params.brand);
-  const hasPrice = params.price_min != null || params.price_max != null;
-
+  const rec = params as Record<string, unknown>;
   return items.filter((p) => {
     if (tokens.length) {
       const hay = `${p.name} ${p.brand} ${(p.health_needs ?? []).join(' ')} ${p.description ?? ''}`.toLowerCase();
       if (!tokens.every((tok) => hay.includes(tok))) return false;
     }
-    if (types.length && !types.includes(p.product_type)) return false;
-    if (stages.length && !stages.includes(p.life_stage)) return false;
-    if (species.length && !species.some((s) => s === p.species || p.species === 'all')) return false;
-    if (brands.length && !brands.includes(p.brand)) return false;
-    if (healths.length && !healths.some((h) => (p.health_needs ?? []).includes(h))) return false;
-    if (hasPrice && !matchesPrice(p.price, { min: params.price_min ?? 0, max: params.price_max })) return false;
+    for (const cat of cats) {
+      const param = paramForCategory(cat);
+      if (isPriceCategory(cat)) {
+        const bucket = asList(rec[param] as string | string[] | undefined)[0];
+        const range = bucket
+          ? priceRangeFor(bucket, cats)
+          : rec.price_min != null || rec.price_max != null
+            ? { min: Number(rec.price_min ?? 0), max: rec.price_max as number | undefined }
+            : undefined;
+        if (range && !matchesPrice(p.price, range)) return false;
+        continue;
+      }
+      const wanted = asList(rec[param] as string | string[] | undefined);
+      if (!wanted.length) continue;
+      const have = productValuesFor(p, cat.category);
+      const ok = cat.category === 'species'
+        ? wanted.some((w) => have.includes(w) || have.includes('all'))
+        : wanted.some((w) => have.includes(w));
+      if (!ok) return false;
+    }
     return true;
   });
+}
+
+/** Serialize mọi param lọc generic (`cat.param`) thành query string mảng→"a,b". */
+function setFilterQuery(query: URLSearchParams, params: Record<string, unknown>) {
+  for (const [key, v] of Object.entries(params)) {
+    if (v == null || key === 'q' || key === 'limit' || key === 'offset') continue;
+    const vals = Array.isArray(v) ? v.map(String).filter(Boolean) : [String(v)];
+    if (vals.length) query.set(key, vals.join(','));
+  }
 }
 
 function pageOf<T>(items: T[], limit?: number, offset?: number): T[] {
@@ -183,18 +220,7 @@ export async function fetchSearch(
   // Backend /search yêu cầu q không rỗng; khi không có query dùng /products
   // để liệt kê toàn bộ (vẫn áp filter/price/limit).
   if (q) query.set('q', q);
-  const types = asList(params.type);
-  if (types.length) query.set('type', types.join(','));
-  const stages = asList(params.life_stage);
-  if (stages.length) query.set('life_stage', stages.join(','));
-  const healths = asList(params.health_need);
-  if (healths.length) query.set('health_need', healths.join(','));
-  const species = asList(params.species);
-  if (species.length) query.set('species', species.join(','));
-  const brands = asList(params.brand);
-  if (brands.length) query.set('brand', brands.join(','));
-  if (params.price_min != null) query.set('price_min', String(params.price_min));
-  if (params.price_max != null) query.set('price_max', String(params.price_max));
+  setFilterQuery(query, params as Record<string, unknown>);
   if (params.limit) query.set('limit', String(params.limit));
   if (params.offset) query.set('offset', String(params.offset));
 
@@ -237,18 +263,7 @@ export async function fetchProducts(
   }
 
   const query = new URLSearchParams();
-  const types = asList(params?.type);
-  if (types.length) query.set('type', types.join(','));
-  const stages = asList(params?.life_stage);
-  if (stages.length) query.set('life_stage', stages.join(','));
-  const healths = asList(params?.health_need);
-  if (healths.length) query.set('health_need', healths.join(','));
-  const species = asList(params?.species);
-  if (species.length) query.set('species', species.join(','));
-  const brands = asList(params?.brand);
-  if (brands.length) query.set('brand', brands.join(','));
-  if (params?.price_min != null) query.set('price_min', String(params.price_min));
-  if (params?.price_max != null) query.set('price_max', String(params.price_max));
+  if (params) setFilterQuery(query, params as Record<string, unknown>);
   if (params?.limit) query.set('limit', String(params.limit));
   if (params?.offset) query.set('offset', String(params.offset));
 

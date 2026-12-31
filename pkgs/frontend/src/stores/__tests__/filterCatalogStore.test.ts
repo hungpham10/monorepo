@@ -46,13 +46,13 @@ describe('filterCatalogStore (dữ liệu filter từ API)', () => {
     }
   });
 
-  it('nhóm thương hiệu: 18 brand, nằm cuối', async () => {
+  it('nhóm thương hiệu: khớp catalog backend (12 brand), nằm cuối', async () => {
     await loadFilters();
     const cats = get(filterCatalog).categories;
     const brand = cats[cats.length - 1];
     expect(brand.category).toBe('brand');
     expect(brand.title).toBe('Thương hiệu');
-    expect(brand.options).toHaveLength(18);
+    expect(brand.options).toHaveLength(12);
   });
 
   it('gọi lần 2 không set lại categories (đã cache)', async () => {

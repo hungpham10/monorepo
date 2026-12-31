@@ -3,6 +3,8 @@ import { fetchProducts, fetchCompare, fetchFilters } from '../api';
 import { products } from '../mocks/products';
 import { compareProducts } from '../mocks/compare';
 import { filters } from '../mocks/filters';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 // Mock parity (F3.2): mock layer trả cùng shape mà REST client kỳ vọng.
 // Bật mock tường minh vì app mặc định đã live/API.
@@ -48,5 +50,12 @@ describe('mock parity (mock shape == REST client shape)', () => {
       }
     }
     expect(filters.length).toBeGreaterThan(0);
+  });
+
+  it('mock filters khớp demo snapshot backend (param/control/min/max/tone)', () => {
+    const snap = JSON.parse(
+      readFileSync(resolve(process.cwd(), 'demo/snapshot.json'), 'utf-8'),
+    ) as { filters: typeof filters };
+    expect(filters).toEqual(snap.filters);
   });
 });

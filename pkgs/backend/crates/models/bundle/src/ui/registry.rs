@@ -263,6 +263,15 @@ pub fn validate_content(key: &str, content: &Value) -> Result<(), String> {
                     if !o.get("label").map(|v| v.is_string()).unwrap_or(false) {
                         return Err("FilterChips item.label must be a string".into());
                     }
+                    // `query` là đích điều hướng tường minh từ dữ liệu (vd "type=wet,treat");
+                    // FE không suy diễn category từ value nữa.
+                    for k in ["query", "image_url", "color", "bg", "fg"] {
+                        if let Some(v) = o.get(k)
+                            && !v.is_string()
+                        {
+                            return Err(format!("FilterChips item.{k} must be a string"));
+                        }
+                    }
                 }
             }
             if let Some(sel) = obj.get("selected")

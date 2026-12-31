@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { FilterOption } from '../../lib/mocks/filters';
+  import type { FilterOption } from '../../lib/filterTypes';
 
   export let category: string;
   export let options: FilterOption[];

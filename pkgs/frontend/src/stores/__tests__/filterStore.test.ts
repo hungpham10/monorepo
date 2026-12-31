@@ -68,12 +68,16 @@ describe('query string sync (F2.3)', () => {
     expect(serializeFilterQuery({})).toBe('');
   });
 
-  it('selectedFromQuery keeps only known values', () => {
-    const known = ['dry', 'wet', 'adult', 'kitten', 'skin'];
+  it('selectedFromQuery keeps only known values (catalog-driven)', () => {
+    const cats = [
+      { category: 'product_type', param: 'type', options: [{ label: 'Khô', value: 'dry' }, { label: 'Ướt', value: 'wet' }] },
+      { category: 'life_stage', options: [{ label: 'Trưởng thành', value: 'adult' }, { label: 'Con', value: 'kitten' }] },
+      { category: 'health_need', options: [{ label: 'Da', value: 'skin' }] },
+    ];
     expect(
-      selectedFromQuery({ type: 'dry', life_stage: 'adult', health_need: 'nope' }, known),
+      selectedFromQuery({ type: 'dry', life_stage: 'adult', health_need: 'nope' }, cats),
     ).toEqual(['dry', 'adult']);
-    expect(selectedFromQuery({}, known)).toEqual([]);
+    expect(selectedFromQuery({}, cats)).toEqual([]);
   });
 
   it('parse/serialize species, brand, price + nhiều giá trị bằng dấu phẩy', () => {
@@ -90,13 +94,18 @@ describe('query string sync (F2.3)', () => {
   });
 
   it('selectedFromQuery tách "a,b" và giữ bucket price hợp lệ', () => {
-    const known = ['wet', 'treat', 'cat', 'Royal Canin', '50k-150k', 'lt-50k'];
+    const cats = [
+      { category: 'product_type', param: 'type', options: [{ label: 'Ướt', value: 'wet' }, { label: 'Thưởng', value: 'treat' }] },
+      { category: 'species', options: [{ label: 'Mèo', value: 'cat' }] },
+      { category: 'brand', options: [{ label: 'Royal Canin', value: 'Royal Canin' }] },
+      { category: 'price', param: 'price', options: [{ label: '50-150k', value: '50k-150k', min: 50000, max: 150000 }, { label: '<50k', value: 'lt-50k', min: 0, max: 50000 }] },
+    ];
     expect(
       selectedFromQuery(
         { type: 'wet,treat', species: 'cat', brand: 'Royal Canin', price: '50k-150k' },
-        known,
+        cats,
       ),
     ).toEqual(['wet', 'treat', 'cat', 'Royal Canin', '50k-150k']);
-    expect(selectedFromQuery({ price: 'bogus' }, known)).toEqual([]);
+    expect(selectedFromQuery({ price: 'bogus' }, cats)).toEqual([]);
   });
 });

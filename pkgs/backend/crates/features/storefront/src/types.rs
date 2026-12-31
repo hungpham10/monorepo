@@ -166,6 +166,10 @@ pub struct FilterOptionGql {
     pub label: String,
     pub value: String,
     pub image_url: Option<String>,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub bg: Option<String>,
+    pub fg: Option<String>,
 }
 
 #[derive(SimpleObject, Clone, Debug)]
@@ -173,6 +177,8 @@ pub struct FilterOptionGql {
 pub struct FilterCategoryGql {
     pub category: String,
     pub title: Option<String>,
+    pub param: Option<String>,
+    pub control: Option<String>,
     pub options: Vec<FilterOptionGql>,
 }
 

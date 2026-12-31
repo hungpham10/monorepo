@@ -56,14 +56,14 @@ describe('SearchBox giữ param lọc URL khi catalog thiếu giá trị', () =>
     expect(state().results).toEqual([]);
   });
 
-  it('hiện chip active nhãn chip Home cho value URL lạ (appetite) dù catalog thiếu', async () => {
+  it('hiện chip active raw value cho value URL lạ (appetite) dù catalog thiếu', async () => {
     window.history.replaceState({}, '', '/search?health_need=appetite');
     const { container } = render(SearchBox, { props: { showFilter: true } });
 
     await vi.waitFor(() => expect(filtersSpy).toHaveBeenCalled(), { timeout: 3000 });
-    // Chip active phải hiện nhãn tiếng Việt của chip Home ("Trị kén ăn"), không
-    // phải raw value, để người dùng thấy vì sao kết quả rỗng.
-    await vi.waitFor(() => expect(container.textContent).toContain('Trị kén ăn'), { timeout: 3000 });
+    // Value chưa có trong catalog → chip hiện raw value để người dùng thấy vì
+    // sao kết quả rỗng (không còn fallback nhãn hardcode nào).
+    await vi.waitFor(() => expect(container.textContent).toContain('appetite'), { timeout: 3000 });
     expect(container.textContent).toContain('Xoá lọc');
   });
 
@@ -73,7 +73,7 @@ describe('SearchBox giữ param lọc URL khi catalog thiếu giá trị', () =>
 
     await vi.waitFor(() => expect(productsSpy).toHaveBeenCalled(), { timeout: 3000 });
     expect((productsSpy.mock.calls.at(-1)![0] as any).health_need).toEqual(['sensitive']);
-    await vi.waitFor(() => expect(container.textContent).toContain('Bụng nhạy cảm'), { timeout: 3000 });
+    await vi.waitFor(() => expect(container.textContent).toContain('sensitive'), { timeout: 3000 });
     // syncUrlSoon (250ms) không được xoá param chưa có trong catalog.
     await new Promise((r) => setTimeout(r, 400));
     expect(window.location.search).toContain('health_need=sensitive');
@@ -83,7 +83,7 @@ describe('SearchBox giữ param lọc URL khi catalog thiếu giá trị', () =>
     await vi.waitFor(() => expect(productsSpy).toHaveBeenCalled(), { timeout: 3000 });
     expect((productsSpy.mock.calls.at(-1)![0] as any).health_need).toBeUndefined();
     await vi.waitFor(() => expect(window.location.search).not.toContain('health_need'), { timeout: 3000 });
-    await vi.waitFor(() => expect(container.textContent).not.toContain('Bụng nhạy cảm'), { timeout: 3000 });
+    await vi.waitFor(() => expect(container.textContent).not.toContain('sensitive'), { timeout: 3000 });
   });
 
   it('không render khối empty state lặp lại trên /search (ProductGrid lo)', async () => {
@@ -97,7 +97,7 @@ describe('SearchBox giữ param lọc URL khi catalog thiếu giá trị', () =>
   it('param q không hiện thành chip active', async () => {
     window.history.replaceState({}, '', '/search?q=m%C3%A8o&health_need=sensitive');
     const { container } = render(SearchBox, { props: { showFilter: true } });
-    await vi.waitFor(() => expect(container.textContent).toContain('Bụng nhạy cảm'), { timeout: 3000 });
+    await vi.waitFor(() => expect(container.textContent).toContain('sensitive'), { timeout: 3000 });
     expect(container.querySelector('.lc-chip-active')?.textContent).not.toContain('mèo');
   });
 

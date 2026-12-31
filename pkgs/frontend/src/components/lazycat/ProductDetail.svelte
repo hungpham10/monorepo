@@ -3,7 +3,8 @@
   import { imageUrl } from '../../lib/images';
   import CdnImage from '../shared/CdnImage.svelte';
   import { dmb } from '../../lib/demoSnapshot';
-  import { chipTone } from '../../lib/filterLogic';
+  import { chipTone, labelFor } from '../../lib/filterLogic';
+  import { filterCatalog, loadFilters } from '../../stores/filterCatalogStore';
   import type { Product } from '../../lib/mocks/products';
 
   /** Id sản phẩm từ route `/product/[id]` (CSR: island tự fetch detail). */
@@ -25,6 +26,8 @@
   let failed = false;
 
   const browser = typeof window !== 'undefined';
+  // Nhãn + tone chip lấy từ catalog backend (`/filters`), không hardcode FE.
+  if (browser) loadFilters(false, client);
 
   /**
    * "Sản phẩm khác từ <brand>": live API trả `similar_products`; snapshot
@@ -38,17 +41,6 @@
     return [];
   }
 
-  const TYPE_LABELS: Record<string, string> = {
-    dry: 'Hạt khô',
-    wet: 'Thức ăn ướt',
-    treat: 'Bánh thưởng',
-  };
-  const STAGE_LABELS: Record<string, string> = {
-    kitten: 'Mèo con',
-    adult: 'Mèo trưởng thành',
-    senior: 'Mèo lớn tuổi',
-    all: 'Mọi lứa tuổi',
-  };
 
   async function loadRelated() {
     if (!browser || !product?.brand) return;
@@ -148,17 +140,17 @@
           {#if product.product_type}
             <span
               class="lc-detail-tag"
-              style={`--tag-bg: ${chipTone(product.product_type).bg}; --tag-fg: ${chipTone(product.product_type).fg}`}
+              style={`--tag-bg: ${chipTone(product.product_type, $filterCatalog.categories).bg}; --tag-fg: ${chipTone(product.product_type, $filterCatalog.categories).fg}`}
             >
-              {TYPE_LABELS[product.product_type] ?? product.product_type}
+              {labelFor(product.product_type, $filterCatalog.categories)}
             </span>
           {/if}
           {#if product.life_stage}
             <span
               class="lc-detail-tag"
-              style={`--tag-bg: ${chipTone(product.life_stage).bg}; --tag-fg: ${chipTone(product.life_stage).fg}`}
+              style={`--tag-bg: ${chipTone(product.life_stage, $filterCatalog.categories).bg}; --tag-fg: ${chipTone(product.life_stage, $filterCatalog.categories).fg}`}
             >
-              {STAGE_LABELS[product.life_stage] ?? product.life_stage}
+              {labelFor(product.life_stage, $filterCatalog.categories)}
             </span>
           {/if}
         </div>

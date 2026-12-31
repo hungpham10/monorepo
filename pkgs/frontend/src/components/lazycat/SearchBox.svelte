@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { createApiClient, fetchProducts, fetchSearch } from '../../lib/api';
+  import { createApiClient, fetchProducts, fetchSearch, type SearchParams, type ProductsParams } from '../../lib/api';
   import { searchStore } from '../../stores/searchStore';
   import {
     filterStore,
@@ -13,10 +13,12 @@
     type FilterQueryParams,
   } from '../../stores/filterStore';
   import { filterCatalog, loadFilters } from '../../stores/filterCatalogStore';
-  import type { FilterCategory } from '../../lib/mocks/filters';
+  import type { FilterCategory } from '../../lib/filterTypes';
   import {
     labelFor,
     priceRangeFor,
+    optionForValue,
+    categoryForParam,
     searchPageUrl,
     selectedByCategory,
     mergeUrlFilters,
@@ -24,6 +26,7 @@
     paramsFromSelection,
     chipTone,
   } from '../../lib/filterLogic';
+  import { paramForCategory, isPriceCategory, KNOWN_FILTER_PARAMS } from '../../lib/filterTypes';
   import FilterPanel from './FilterPanel.svelte';
 
   /** Chỉ trang /search mới hiện nút Lọc + panel lọc */
@@ -47,21 +50,22 @@
   const browser = typeof window !== 'undefined';
   const client = apiBase ? createApiClient(apiBase) : undefined;
 
-  const FILTER_KEYS = ['type', 'life_stage', 'health_need', 'species', 'brand', 'price'] as const;
-  const URL_KEY_TO_CAT: Record<string, string> = {
-    type: 'product_type',
-    life_stage: 'life_stage',
-    health_need: 'health_need',
-    species: 'species',
-    brand: 'brand',
-    price: 'price',
-  };
+  // Param↔category suy từ catalog backend cấp (`cat.param`); trước khi catalog
+  // load dùng fallback canonical duy nhất ở filterTypes.
+  function filterKeys(cats: FilterCategory[] = []): string[] {
+    return [
+      ...new Set([
+        ...KNOWN_FILTER_PARAMS,
+        ...cats.map((c) => paramForCategory(c)),
+      ]),
+    ];
+  }
 
   /** Param lọc từ URL (bỏ `q`) — nguồn giữ giá trị lạ/composite như sensitive. */
   function urlFilterParams(): FilterQueryParams {
     const params = parseFilterQuery(window.location.search);
     const out: FilterQueryParams = {};
-    for (const key of FILTER_KEYS) {
+    for (const key of filterKeys()) {
       if (params[key]) out[key] = params[key];
     }
     return out;
@@ -70,9 +74,8 @@
   /** Chỉ giữ URL param có chứa value catalog chưa biết (vd health_need=sensitive). */
   function paramsToExtras(params: FilterQueryParams, known: Set<string>): FilterQueryParams {
     const extras: FilterQueryParams = {};
-    for (const key of FILTER_KEYS) {
-      const raw = params[key];
-      if (!raw) continue;
+    for (const [key, raw] of Object.entries(params)) {
+      if (key === 'q' || !raw) continue;
       const vals = raw.split(',').map((v) => v.trim()).filter(Boolean);
       if (vals.some((v) => !known.has(v))) extras[key] = vals.join(',');
     }
@@ -87,7 +90,6 @@
     for (const cat of cats ?? []) {
       if (cat.options.some((o) => o.value === value)) return cat.category;
     }
-    if (priceRangeFor(value)) return 'price';
     return undefined;
   }
 
@@ -107,10 +109,10 @@
     if (!catsToClear.size) return;
     const nextExtras: FilterQueryParams = {};
     let dirty = false;
-    for (const key of FILTER_KEYS) {
+    for (const key of Object.keys(urlExtras)) {
       const val = urlExtras[key];
       if (!val) continue;
-      if (catsToClear.has(URL_KEY_TO_CAT[key])) {
+      if (catsToClear.has(categoryForParam(key, cats) ?? '')) {
         dirty = true;
         continue;
       }
@@ -169,10 +171,10 @@
     if (initial.q) query = initial.q;
     loadFilters(false, client).then(() => {
       // Đọc filter từ URL sau khi catalog có vocabulary để map sang selected.
-      const params = parseFilterQuery(window.location.search);
-      const known = ($filterCatalog.categories ?? []).flatMap((c) => c.options.map((o) => o.value));
-      const knownSet = new Set(known);
-      const picked = selectedFromQuery(params, known);
+      const cats = $filterCatalog.categories ?? [];
+      const params = parseFilterQuery(window.location.search, cats);
+      const knownSet = new Set(cats.flatMap((c) => c.options.map((o) => o.value)));
+      const picked = selectedFromQuery(params, cats);
       if (picked.length > 0) {
         filterStore.update((s) => ({ ...s, selected: [...new Set([...s.selected, ...picked])] }));
       }
@@ -198,10 +200,10 @@
       const params = paramsFromSelection(query, $filterStore.selected, cats) as FilterQueryParams;
       const byCat = selectedByCategory($filterStore.selected, cats);
       const nextExtras: FilterQueryParams = {};
-      for (const key of FILTER_KEYS) {
+      for (const key of Object.keys(urlExtras)) {
         const extra = urlExtras[key];
         if (!extra) continue;
-        const catKey = URL_KEY_TO_CAT[key];
+        const catKey = categoryForParam(key, cats) ?? key;
         const chosen = byCat[catKey] ?? [];
         const extraVals = extra.split(',').map((v) => v.trim()).filter(Boolean);
         if (!chosen.length) {
@@ -233,25 +235,42 @@
     // URL có tham số lọc mà catalog không có trong từ vựng (vd health_need=
     // giá trị chưa seed) thì vẫn phải gửi lên server để lọc đúng, thay vì
     // rơi về danh sách không lọc.
-    mergeUrlFilters(byCat, urlExtras);
-    const bucket = byCat['price']?.[0];
-    const range = bucket ? priceRangeFor(bucket) : undefined;
-    const common = {
-      type: byCat['product_type'],
-      life_stage: byCat['life_stage'],
-      health_need: byCat['health_need'],
-      species: byCat['species'],
-      brand: byCat['brand'],
-      price_min: range?.min,
-      price_max: range?.max,
-    };
+    mergeUrlFilters(byCat, urlExtras, cats);
+    // Generic theo catalog: param từ backend; category giá dịch sang
+    // price_min/price_max bằng min/max của option đã chọn.
+    const common: Record<string, unknown> = {};
+    const handled = new Set<string>();
+    for (const cat of cats) {
+      const vals = byCat[cat.category];
+      if (!vals?.length) continue;
+      handled.add(cat.category);
+      if (isPriceCategory(cat)) {
+        const range = priceRangeFor(vals[0], cats);
+        common.price_min = range?.min;
+        common.price_max = range?.max;
+      } else {
+        common[paramForCategory(cat)] = vals;
+      }
+    }
+    // URL extras thuộc category catalog chưa có: gửi theo param canonical.
+    for (const [catKey, vals] of Object.entries(byCat)) {
+      if (handled.has(catKey) || !vals.length) continue;
+      const param = catKey === 'product_type' ? 'type' : catKey;
+      if (param === 'price') {
+        const range = priceRangeFor(vals[0], cats);
+        common.price_min = range?.min;
+        common.price_max = range?.max;
+      } else {
+        common[param] = vals;
+      }
+    }
     const myId = ++requestId;
     loading = true;
     try {
       // Có từ khóa → /v1/search; chỉ lọc (chip/link không kèm q) → /v1/products.
       const res = query.trim()
-        ? await fetchSearch({ q: query, ...common }, client)
-        : await fetchProducts(common, client);
+        ? await fetchSearch({ q: query, ...common } as SearchParams, client)
+        : await fetchProducts(common as ProductsParams, client);
       if (myId !== requestId) return; // response cũ, đã có request mới hơn
       const items = res.items || [];
       searchStore.update(() => ({
@@ -298,7 +317,7 @@
   function removeActiveFilter(value: string) {
     let extrasChanged = false;
     const nextExtras: FilterQueryParams = {};
-    for (const key of FILTER_KEYS) {
+    for (const key of Object.keys(urlExtras)) {
       const raw = urlExtras[key];
       if (!raw) continue;
       const vals = raw.split(',').map((v) => v.trim()).filter(Boolean);
@@ -324,7 +343,7 @@
       // Xoá lọc phải xoá cả param trong URL, nếu không activeChips (đọc URL)
       // vẫn còn value lạ và chip không mất.
       const url = new URL(window.location.href);
-      for (const key of FILTER_KEYS) {
+      for (const key of filterKeys($filterCatalog.categories ?? [])) {
         url.searchParams.delete(key);
       }
       window.history.replaceState(null, '', url.toString());
@@ -394,7 +413,7 @@
       {#each activeChips as value}
         <span
           class="lc-chip-active"
-          style={`--chip-bg: ${chipTone(value).bg}; --chip-fg: ${chipTone(value).fg}`}
+          style={`--chip-bg: ${chipTone(value, $filterCatalog.categories ?? []).bg}; --chip-fg: ${chipTone(value, $filterCatalog.categories ?? []).fg}`}
         >
           {labelFor(value, $filterCatalog.categories)}
           <button class="lc-chip-remove" on:click={() => removeActiveFilter(value)} aria-label="Bỏ lọc">

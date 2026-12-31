@@ -7,7 +7,9 @@ pub mod filter;
 pub mod product;
 pub mod site;
 
-pub use filter::{FilterCategory, FilterOption};
+pub use filter::{
+    canonical_control, canonical_param, enrich_filters, FilterCategory, FilterOption,
+};
 pub use product::{
     Comparison, ComparisonItem, FeedbackMessage, LifeStage, NutritionProfile, Product, ProductType,
     Species,

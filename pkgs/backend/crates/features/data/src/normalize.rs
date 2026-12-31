@@ -564,6 +564,23 @@ fn normalize_filters(rows: &[Row], errors: &mut Vec<RowError>) -> (Vec<FilterCat
             let v = cell(row, "image_url").trim().to_string();
             if v.is_empty() { None } else { Some(v) }
         };
+        // Metadata tùy chọn từ sheet: khoảng giá + tone chip từng option.
+        let num_cell = |key: &str| -> Option<f64> {
+            let raw = cell(row, key);
+            let raw = raw.trim();
+            if raw.is_empty() { None } else { raw.parse().ok() }
+        };
+        let txt_cell = |key: &str| -> Option<String> {
+            let v = cell(row, key).trim().to_string();
+            if v.is_empty() { None } else { Some(v) }
+        };
+        let (min, max, bg, fg) = (
+            num_cell("min"),
+            num_cell("max"),
+            txt_cell("bg"),
+            txt_cell("fg"),
+        );
+        let (param, control) = (txt_cell("param"), txt_cell("control"));
         let sort: Option<i64> = {
             let raw = cell(row, "sort");
             if raw.trim().is_empty() {
@@ -579,6 +596,8 @@ fn normalize_filters(rows: &[Row], errors: &mut Vec<RowError>) -> (Vec<FilterCat
                     let t = cell(row, "title").trim().to_string();
                     if t.is_empty() { None } else { Some(t) }
                 },
+                param,
+                control,
                 options: Vec::new(),
             });
             sorts.push(Vec::new());
@@ -588,6 +607,10 @@ fn normalize_filters(rows: &[Row], errors: &mut Vec<RowError>) -> (Vec<FilterCat
             label,
             value,
             image_url,
+            min,
+            max,
+            bg,
+            fg,
         });
         sorts[gi].push(sort);
     }

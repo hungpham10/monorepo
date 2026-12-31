@@ -14,7 +14,7 @@ describe('ProductDetail (CSR)', () => {
     ).toBeInTheDocument();
     expect(await findByText('Trang Chủ')).toBeInTheDocument();
     expect(await findByText('Hạt khô')).toBeInTheDocument();
-    expect(await findByText('Mèo trưởng thành')).toBeInTheDocument();
+    expect(await findByText('Trưởng thành')).toBeInTheDocument();
   });
 
   it('chuyển tab Thành Phần / Thông tin sản phẩm', async () => {
@@ -95,7 +95,7 @@ describe('ProductDetail (SSR initialProduct)', () => {
     // Figma 3957:12247: brand/tên/giá + chip, không có dòng DMB ở đầu trang.
     expect(queryByText(/ĐẠM \(DMB\)/)).toBeNull();
     expect(getByText('Hạt khô')).toBeInTheDocument();
-    expect(getByText('Mèo trưởng thành')).toBeInTheDocument();
+    expect(getByText('Trưởng thành')).toBeInTheDocument();
     expect(getByText('⭐️ Nổi bật')).toBeInTheDocument();
     expect(getByText('Thành Phần')).toBeInTheDocument();
     expect(getByText('Thông tin sản phẩm')).toBeInTheDocument();

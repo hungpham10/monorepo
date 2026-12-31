@@ -161,10 +161,16 @@ fn runtime_with_data() -> Arc<TenantRuntime> {
         vec![catalog::FilterCategory {
             category: "health_need".into(),
             title: Some("Sức khỏe".into()),
+            param: None,
+            control: None,
             options: vec![catalog::FilterOption {
                 label: "Thận".into(),
                 value: "kidney".into(),
                 image_url: None,
+                min: None,
+                max: None,
+                bg: None,
+                fg: None,
             }],
         }],
         vec![],
