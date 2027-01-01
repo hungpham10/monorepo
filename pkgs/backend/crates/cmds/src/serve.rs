@@ -159,16 +159,26 @@ pub async fn run(
     // Investing (OHCL/gold) — cần DB_DSN + MASTER_KEY (seal DSN/token). Thiếu
     // một trong hai thì không mount route nào (không crash listener).
     let mut api_map_ctx: Option<(sea_orm::DatabaseConnection, Arc<dynapi::DynApiService>)> = None;
+    let mut device_svc: Option<Arc<device::DeviceService>> = None;
     let investing_svc: Option<Arc<investing::InvestingService>> = match (
         data::bundle_generate::database_dsn(),
         crypto::MasterKey::from_env(),
     ) {
         (Some(url), Ok(master_key)) => match connect_runtime_db(&url).await {
             Ok(db) => {
-                let token_store = Arc::new(token::TokenStore::new(db.clone(), master_key, 300));
+                let token_store =
+                    Arc::new(token::TokenStore::new(db.clone(), master_key.clone(), 300));
                 let registry = Arc::new(dynapi::DynApiService::new(db.clone()));
                 api_map_ctx = Some((db.clone(), registry.clone()));
-                match investing::InvestingService::new(db, registry, token_store) {
+                let devices = Arc::new(device::DeviceService::new(
+                    db.clone(),
+                    master_key,
+                    device::DeviceConfig::from_env(),
+                ));
+                device_svc = Some(devices.clone());
+                match investing::InvestingService::new(db, registry, token_store)
+                    .map(|svc| svc.with_devices(devices))
+                {
                     Ok(svc) => {
                         eprintln!("investing: /api/<slug>/v1|v2/investing enabled");
                         Some(Arc::new(svc))
@@ -186,6 +196,12 @@ pub async fn run(
         },
         _ => None,
     };
+
+    if let Some(devices) = &device_svc {
+        configures.push(std::sync::Arc::new(device::routes::configure(
+            devices.clone(),
+        )));
+    }
 
     // S3 object store for `/img/<src>`. When S3_BUCKET is unavailable in
     // env/Infisical the route stays mounted and serves the default image so

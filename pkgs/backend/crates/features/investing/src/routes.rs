@@ -751,8 +751,154 @@ async fn price_of_store_product(ctx: Ctx, path: web::Path<(String, String)>) -> 
     }
 }
 
-async fn ingest_price(ctx: Ctx, path: web::Path<(String, String)>, body: web::Json<Price>) -> Resp {
+/// Xác thực chữ ký device cho route ghi giá. Trả `Ok(principal)` nếu có
+/// chữ ký hợp lệ; `Ok(None)` nếu request không kèm chữ ký và chế độ enforce
+/// đang tắt; `Err(resp)` nếu bị từ chối.
+async fn device_guard(
+    req: &HttpRequest,
+    ctx: &Ctx,
+    raw_body: &[u8],
+    scope: &str,
+) -> Result<Option<device::verify::DevicePrincipal>, Resp> {
+    let Some(service) = ctx.svc.devices.as_ref() else {
+        return Ok(None);
+    };
+    let headers = match device::verify::DeviceHeaders::from_request(req) {
+        Ok(Some(h)) => h,
+        Ok(None) => {
+            if service.config().enforce {
+                return Err(err(
+                    actix_web::http::StatusCode::UNAUTHORIZED,
+                    "missing device signature",
+                ));
+            }
+            return Ok(None);
+        }
+        Err(e) => {
+            return Err(err(actix_web::http::StatusCode::BAD_REQUEST, e.to_string()));
+        }
+    };
+    let path_and_query = req
+        .uri()
+        .path_and_query()
+        .map(|p| p.as_str())
+        .unwrap_or_else(|| req.path());
+    let principal = match device::verify::verify_request(
+        service,
+        &headers,
+        req.method().as_str(),
+        path_and_query,
+        raw_body,
+        chrono::Utc::now(),
+    )
+    .await
+    {
+        Ok(p) => p,
+        Err(e) => {
+            use device::DeviceVerifyError as E;
+            let (status, msg) = match e {
+                E::Malformed(m) => (actix_web::http::StatusCode::BAD_REQUEST, m),
+                E::Missing => (
+                    actix_web::http::StatusCode::UNAUTHORIZED,
+                    "missing device signature".to_string(),
+                ),
+                E::Invalid => (
+                    actix_web::http::StatusCode::UNAUTHORIZED,
+                    "invalid device signature".to_string(),
+                ),
+                E::StaleTimestamp => (
+                    actix_web::http::StatusCode::UNAUTHORIZED,
+                    "stale timestamp".to_string(),
+                ),
+                E::Replay => (
+                    actix_web::http::StatusCode::UNAUTHORIZED,
+                    "replayed nonce".to_string(),
+                ),
+                E::Expired => (
+                    actix_web::http::StatusCode::UNAUTHORIZED,
+                    "device key expired".to_string(),
+                ),
+                E::Revoked => (
+                    actix_web::http::StatusCode::UNAUTHORIZED,
+                    "device revoked or unknown".to_string(),
+                ),
+                E::TenantMismatch => (
+                    actix_web::http::StatusCode::FORBIDDEN,
+                    "device tenant mismatch".to_string(),
+                ),
+                E::MissingScope(s) => (
+                    actix_web::http::StatusCode::FORBIDDEN,
+                    format!("missing scope: {s}"),
+                ),
+                E::Unavailable(m) => (
+                    actix_web::http::StatusCode::SERVICE_UNAVAILABLE,
+                    format!("verification unavailable: {m}"),
+                ),
+            };
+            return Err(err(status, msg));
+        }
+    };
+    if let Err(e) = device::verify::check_tenant(&principal, ctx.tenant_id) {
+        return Err(err(actix_web::http::StatusCode::FORBIDDEN, e.to_string()));
+    }
+    if let Err(e) = device::verify::check_scope(&principal, scope) {
+        return Err(err(actix_web::http::StatusCode::FORBIDDEN, e.to_string()));
+    }
+    Ok(Some(principal))
+}
+
+fn signed_json_response(
+    service: &device::DeviceService,
+    principal: &device::verify::DevicePrincipal,
+    status: actix_web::http::StatusCode,
+    body: &serde_json::Value,
+) -> Resp {
+    let bytes = serde_json::to_vec(body).unwrap_or_else(|_| b"{}".to_vec());
+    let response_nonce = device::verify::random_nonce();
+    let now = chrono::Utc::now();
+    let mut builder = HttpResponse::build(status);
+    builder.content_type("application/json");
+    if let Ok((ts, nonce, sig)) = device::verify::sign_response(
+        service,
+        principal,
+        status.as_u16(),
+        &bytes,
+        now,
+        &response_nonce,
+    ) {
+        for (name, value) in [
+            (device::verify::H_SERVER_TIMESTAMP, ts),
+            (device::verify::H_SERVER_NONCE, nonce),
+            (device::verify::H_SERVER_SIGNATURE, sig),
+        ] {
+            if let Ok(v) = actix_web::http::header::HeaderValue::from_str(&value) {
+                builder.insert_header((actix_web::http::header::HeaderName::from_static(name), v));
+            }
+        }
+    }
+    builder.body(bytes)
+}
+
+async fn ingest_price(
+    req: HttpRequest,
+    ctx: Ctx,
+    path: web::Path<(String, String)>,
+    raw: web::Bytes,
+) -> Resp {
     let (store, product) = path.into_inner();
+    let principal = match device_guard(&req, &ctx, &raw, "price:write").await {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    let body: Price = match serde_json::from_slice(&raw) {
+        Ok(b) => b,
+        Err(e) => {
+            return err(
+                actix_web::http::StatusCode::BAD_REQUEST,
+                format!("invalid body: {e}"),
+            );
+        }
+    };
     let product_id = match ctx
         .inv()
         .get_product_id_from_website(ctx.tenant_id, &store, &product)
@@ -761,8 +907,16 @@ async fn ingest_price(ctx: Ctx, path: web::Path<(String, String)>, body: web::Js
         Ok(id) => id,
         Err(e) => return err(actix_web::http::StatusCode::NOT_FOUND, e),
     };
-    match ctx.inv().update_price(product_id, &body.into_inner()).await {
-        Ok(()) => ok(vec![]),
+    match ctx.inv().update_price(product_id, &body).await {
+        Ok(()) => {
+            let body = serde_json::json!({});
+            match (principal.as_ref(), ctx.svc.devices.as_ref()) {
+                (Some(p), Some(service)) => {
+                    signed_json_response(service, p, actix_web::http::StatusCode::OK, &body)
+                }
+                _ => HttpResponse::Ok().json(body),
+            }
+        }
         Err(e) => db_err(e),
     }
 }

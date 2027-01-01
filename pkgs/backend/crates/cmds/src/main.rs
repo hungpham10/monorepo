@@ -80,6 +80,72 @@ enum Commands {
         #[command(subcommand)]
         action: TokenAction,
     },
+
+    /// Device key auth helpers (enroll, status, rotate, call, sign).
+    Device {
+        #[command(subcommand)]
+        action: DeviceAction,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum DeviceAction {
+    /// Sinh khóa cục bộ, bắt đầu ghép cặp, chờ admin duyệt rồi lưu credential.
+    Enroll {
+        /// Server URL (vd. `https://findaily.vn`).
+        #[arg(long)]
+        server: String,
+        /// Tên thiết bị hiển thị cho admin.
+        #[arg(long)]
+        name: String,
+        /// Đường dẫn credential (mặc định `~/.config/lazycat/device.json`).
+        #[arg(long)]
+        credential: Option<PathBuf>,
+        /// Khoảng poll (giây).
+        #[arg(long, default_value_t = 5)]
+        interval: u64,
+    },
+    /// In trạng thái credential hiện tại.
+    Status {
+        #[arg(long)]
+        credential: Option<PathBuf>,
+    },
+    /// Xoay khóa thủ công.
+    Rotate {
+        #[arg(long)]
+        credential: Option<PathBuf>,
+    },
+    /// Chạy nền, tự rotate khi tới `refresh_at`.
+    AutoRotate {
+        #[arg(long)]
+        credential: Option<PathBuf>,
+        #[arg(long, default_value_t = 60)]
+        interval_secs: u64,
+    },
+    /// Gửi HTTP request đã ký device.
+    Call {
+        #[arg(long)]
+        credential: Option<PathBuf>,
+        #[arg(long, default_value = "GET")]
+        method: String,
+        /// Path + query (vd. `/api/findaily/v2/investing/symbols`).
+        #[arg(long)]
+        path: String,
+        /// Body JSON (tuỳ chọn).
+        #[arg(long)]
+        body: Option<String>,
+    },
+    /// In các header đã ký để script ngoài dùng.
+    Sign {
+        #[arg(long)]
+        credential: Option<PathBuf>,
+        #[arg(long, default_value = "GET")]
+        method: String,
+        #[arg(long)]
+        path: String,
+        #[arg(long)]
+        body: Option<String>,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -155,6 +221,52 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     payload,
                 },
         } => run_token(tenant_id, &service, "decrypt", &payload),
+        Commands::Device { action } => {
+            let result = match action {
+                DeviceAction::Enroll {
+                    server,
+                    name,
+                    credential,
+                    interval,
+                } => {
+                    cmds::device::enroll(cmds::device::EnrollArgs {
+                        server,
+                        name,
+                        credential,
+                        interval_secs: interval,
+                    })
+                    .await
+                }
+                DeviceAction::Status { credential } => cmds::device::status(credential),
+                DeviceAction::Rotate { credential } => cmds::device::rotate(credential).await,
+                DeviceAction::AutoRotate {
+                    credential,
+                    interval_secs,
+                } => cmds::device::auto_rotate(credential, interval_secs).await,
+                DeviceAction::Call {
+                    credential,
+                    method,
+                    path,
+                    body,
+                } => {
+                    let bytes = body.unwrap_or_default().into_bytes();
+                    cmds::device::call(credential, &method, &path, &bytes).await
+                }
+                DeviceAction::Sign {
+                    credential,
+                    method,
+                    path,
+                    body,
+                } => {
+                    let bytes = body.unwrap_or_default().into_bytes();
+                    cmds::device::sign(credential, &method, &path, &bytes)
+                }
+            };
+            if let Err(e) = result {
+                eprintln!("device error: {e}");
+                std::process::exit(1);
+            }
+        }
     }
     Ok(())
 }

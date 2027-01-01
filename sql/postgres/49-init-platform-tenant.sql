@@ -41,7 +41,7 @@ BEGIN
   -- Platform admin role (no parent, full permissions) and default (* fallback).
   INSERT INTO sys_role (id, tenant_id, name, parent_id, permissions)
   VALUES
-    (1, 1, 'admin', NULL, '["tenant:read","tenant:write","file:read","file:write","token:read","token:write","rbac:manage","ops:rebuild","bundle:export"]'::jsonb),
+    (1, 1, 'admin', NULL, '["tenant:read","tenant:write","file:read","file:write","token:read","token:write","rbac:manage","ops:rebuild","bundle:export","device:read","device:write"]'::jsonb),
     (2, 1, '*', NULL, '[]'::jsonb)
   ON CONFLICT DO NOTHING;
 

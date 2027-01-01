@@ -30,7 +30,7 @@ BEGIN
   IF v_admin_id IS NULL THEN
     INSERT INTO sys_role (id, tenant_id, name, parent_id, permissions)
     VALUES (1, 1, 'admin', NULL,
-            '["tenant:read","tenant:write","file:read","file:write","token:read","token:write","rbac:manage","ops:rebuild","bundle:export"]'::jsonb)
+            '["tenant:read","tenant:write","file:read","file:write","token:read","token:write","rbac:manage","ops:rebuild","bundle:export","device:read","device:write"]'::jsonb)
     ON CONFLICT (id) DO NOTHING;
     SELECT id INTO v_admin_id FROM sys_role WHERE tenant_id = 1 AND name = 'admin' LIMIT 1;
   END IF;

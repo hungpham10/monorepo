@@ -13,6 +13,7 @@ token = { path = "../token" }
 auth = { path = "../auth" }
 crypto = { path = "../../libraries/crypto", package = "crypto" }
 dynapi = { path = "../dynapi" }
+device = { path = "../device" }
 dyntables = { path = "../dyntables" }
 data = { path = "../data" }
 bundle = { path = "../../models/bundle" }

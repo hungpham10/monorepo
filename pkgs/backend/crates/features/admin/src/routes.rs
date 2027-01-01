@@ -6,6 +6,7 @@
 //! a debounced bundle export via [`AdminState::trigger`]; the manual
 //! `POST /bundle/export` endpoint runs an export synchronously.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use actix_web::middleware::from_fn;
@@ -1186,6 +1187,131 @@ async fn revoke_user_token(
 #[derive(Debug, Deserialize)]
 struct IntrospectTokenBody {
     token: String,
+}
+
+// ============================================================
+// Devices (key auth)
+// ============================================================
+
+fn device_error(e: device::DeviceError) -> HttpResponse {
+    match e {
+        device::DeviceError::InvalidRequest(m) | device::DeviceError::InvalidKey(m) => {
+            bad_request(m)
+        }
+        device::DeviceError::Unauthorized(m) | device::DeviceError::Forbidden(m) => {
+            HttpResponse::Forbidden().json(serde_json::json!({ "error": m }))
+        }
+        device::DeviceError::NotFound(m) => not_found(m),
+        device::DeviceError::Conflict(m) => {
+            HttpResponse::Conflict().json(serde_json::json!({ "error": m }))
+        }
+        device::DeviceError::Expired(m) => {
+            HttpResponse::Gone().json(serde_json::json!({ "error": m }))
+        }
+        device::DeviceError::Replay => bad_request("nonce replay"),
+        device::DeviceError::RateLimited(m) => {
+            HttpResponse::TooManyRequests().json(serde_json::json!({ "error": m }))
+        }
+        device::DeviceError::Database(e) => db_err(format!("device database: {e}")),
+        device::DeviceError::Crypto(e) => db_err(format!("device crypto: {e}")),
+    }
+}
+
+async fn list_devices(
+    rt: web::Data<AdminRuntime>,
+    user: AdminUser,
+    query: web::Query<HashMap<String, String>>,
+) -> HttpResponse {
+    if let Err(resp) = require(&user, "device:read") {
+        return resp;
+    }
+    let state = match context(&rt) {
+        Ok(s) => s,
+        Err(resp) => return resp,
+    };
+    let tenant_id = query.get("tenant_id").and_then(|v| v.parse::<i64>().ok());
+    match state.services.devices.list_devices(tenant_id).await {
+        Ok(devices) => HttpResponse::Ok().json(serde_json::json!({ "devices": devices })),
+        Err(e) => device_error(e),
+    }
+}
+
+async fn approve_device_pair(
+    rt: web::Data<AdminRuntime>,
+    user: AdminUser,
+    body: web::Json<device::types::ApprovePairRequest>,
+) -> HttpResponse {
+    if let Err(resp) = require(&user, "device:write") {
+        return resp;
+    }
+    let state = match context(&rt) {
+        Ok(s) => s,
+        Err(resp) => return resp,
+    };
+    match state
+        .services
+        .devices
+        .approve_pair(
+            &body.user_code,
+            body.tenant_id,
+            &body.scopes,
+            body.ttl_secs,
+            body.refresh_before_secs,
+            body.overlap_secs,
+            &user.sub,
+        )
+        .await
+    {
+        Ok(pair_id) => HttpResponse::Ok().json(serde_json::json!({
+            "approved": true,
+            "pair_id": pair_id,
+            "tenant_id": body.tenant_id,
+            "scopes": body.scopes,
+        })),
+        Err(e) => device_error(e),
+    }
+}
+
+async fn revoke_device(
+    rt: web::Data<AdminRuntime>,
+    user: AdminUser,
+    path: web::Path<String>,
+) -> HttpResponse {
+    if let Err(resp) = require(&user, "device:write") {
+        return resp;
+    }
+    let state = match context(&rt) {
+        Ok(s) => s,
+        Err(resp) => return resp,
+    };
+    match state.services.devices.revoke_device(&path, None).await {
+        Ok(()) => HttpResponse::Ok().json(serde_json::json!({ "revoked": true })),
+        Err(e) => device_error(e),
+    }
+}
+
+async fn patch_device(
+    rt: web::Data<AdminRuntime>,
+    user: AdminUser,
+    path: web::Path<String>,
+    body: web::Json<device::types::PatchDeviceRequest>,
+) -> HttpResponse {
+    if let Err(resp) = require(&user, "device:write") {
+        return resp;
+    }
+    let state = match context(&rt) {
+        Ok(s) => s,
+        Err(resp) => return resp,
+    };
+    match state
+        .services
+        .devices
+        .patch_device(&path, None, &body)
+        .await
+    {
+        Ok(()) => HttpResponse::Ok().json(serde_json::json!({ "updated": true })),
+        Err(e) => device_error(e),
+    }
 }
 
 // ============================================================
@@ -2395,6 +2521,14 @@ async fn rollback_ui_alias(
 
 fn register(cfg: &mut web::ServiceConfig) {
     cfg.route("/bundle/export", web::post().to(export_bundle))
+        // Devices (key auth)
+        .service(web::resource("/devices").route(web::get().to(list_devices)))
+        .service(web::resource("/devices/pair/approve").route(web::post().to(approve_device_pair)))
+        .service(
+            web::resource("/devices/{device_id}")
+                .route(web::delete().to(revoke_device))
+                .route(web::patch().to(patch_device)),
+        )
         // Tenants
         .service(web::resource("/tenants").route(web::get().to(list_tenants)))
         .service(

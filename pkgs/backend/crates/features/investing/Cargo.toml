@@ -11,6 +11,7 @@ authors = { workspace = true }
 dynapi = { path = "../dynapi" }
 jq = { path = "../../libraries/jq" }
 token = { path = "../token" }
+device = { path = "../device" }
 actix-web = { workspace = true }
 sea-orm = { workspace = true, features = ["sqlx-postgres", "runtime-tokio-rustls", "with-chrono"] }
 serde = { workspace = true, features = ["derive"] }

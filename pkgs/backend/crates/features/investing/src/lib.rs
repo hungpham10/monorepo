@@ -31,6 +31,9 @@ pub struct InvestingService {
     pub candles: QueryCandleSticks,
     pub registry: Arc<DynApiService>,
     pub tokens: Arc<TokenStore>,
+    /// Device key auth cho các route ghi (vd. cập nhật giá). `None` = không
+    /// kiểm tra chữ ký (chế độ cũ).
+    pub devices: Option<Arc<device::DeviceService>>,
     /// `MAP_INVESTING_API` env: JSON `name → sys_api_map.name` như bản gốc.
     pub api_mapping: HashMap<String, String>,
 }
@@ -50,7 +53,13 @@ impl InvestingService {
             candles: QueryCandleSticks::new(reqwest::Client::new())?,
             registry,
             tokens,
+            devices: None,
             api_mapping,
         })
+    }
+
+    pub fn with_devices(mut self, devices: Arc<device::DeviceService>) -> Self {
+        self.devices = Some(devices);
+        self
     }
 }

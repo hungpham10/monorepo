@@ -8,5 +8,6 @@
 
 pub mod api;
 pub mod bundle;
+pub mod device;
 pub mod serve;
 pub mod token;

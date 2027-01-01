@@ -281,6 +281,8 @@ Rules:
 | Public HTML (`/`) | `WEBSITE`, 60 s fallback; Astro sets the real TTL | hidden | none |
 | Public REST (`/api/<slug>/v<N>/`) | bypass (never cached) | — | none |
 | Ingest (`/api/<slug>/v<N>/ingest/`) | bypass | `16m` body | `limit_req` + backend HMAC |
+| Device auth (`/api/oauth/v1/device/{pair,pair/token,rotate}`) | bypass | — | edge-public; backend proof / device signature (`docs/13`) |
+| Investing price ingest (`POST /api/<slug>/v2/investing/.../price`) | bypass | — | edge-public; backend device signature + `price:write` scope |
 | Public images (`/img/`) | bypass | — | none / filemap roles |
 | Protected pages (bundle rules) | bypass + `private, no-store` | forwarded | edge session + role |
 | Webhook | bypass | — | backend HMAC + timestamp |
@@ -343,6 +345,13 @@ Two independent trust domains:
 
 Admin never goes through nginx. Staff never goes through the admin socket. A change to one must not weaken the other.
 
+A third plane authenticates **devices** at the backend on edge-public routes: `POST
+/api/oauth/v1/device/pair`, `/pair/token`, `/rotate` are forced public in
+`conf/nginx/map/01-jwt.conf` and prove possession with a pairing proof or per-request Ed25519
+signature; admin approval/revocation goes through the admin socket with `device:write`. The
+investing price-ingest route stays public at the edge and is guarded in the backend (scope
+`price:write`, `DEVICE_AUTH_ENFORCE`). Protocol and config: `docs/13-device-auth.md`.
+
 ## 10. Operational notes
 
 - **Build-time validation:** `nginx -t` runs while building the image, catching duplicate `upstream`/`map`, bad includes, and Lua syntax errors.
@@ -372,5 +381,6 @@ Recorded as observed state, not as a work list.
 | Image serving (S3.1) | Backend `/img/<src>` resolves exact `src` rules first, then longest prefixes, to a private S3 object or an external `302` redirect, and returns 200 with a default image on any miss (unit-tested). nginx `location ^~ /img/` (`conf/nginx/vhost/99-assets.conf`) proxies to the backend. `files[].required_roles` enforcement via edge rules (S3.2) is still not wired. Admin file routes under `/api/admin/v1/tenants/{id}/files` support bulk `PUT` with `mode`, image upload to S3, JSON redirect registration, listing with `?prefix=`, and delete; mutations require `file:write` and trigger a bundle export (unit-tested). |
 | `OIDC_SESSION_SECRET` fallback | Read by `session.lua` but not declared in `http.conf`, so it is always `nil`. |
 | Sessions are single-replica | `shm` only; Redis is required before scaling out. |
+| Device replay cache | Device nonces live in Postgres (`sys_device_nonce`, TTL `DEVICE_NONCE_WINDOW_SECS`, default 300 s), so replay rejection is global across replicas/processes. |
 | Config cache latency | Up to 600 s after an OIDC config change; flush `lc_oidc` or restart for immediate effect. |
 | No `/staff/` design | `01-frontend-designation.md` has no staff pages; `/staff/` currently proxies Astro SSR without a documented route. |

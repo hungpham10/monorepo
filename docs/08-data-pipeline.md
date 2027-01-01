@@ -299,6 +299,16 @@ until the search index lands (M1.5b, `docs/09`); `price_value` is likewise defer
 
 Smoke: `scripts/smoke-ingest.sh` (requires `DB_DSN` with §7.2 DDL applied).
 
+#### 3.8.4 Investing price ingest (device auth)
+
+`POST /api/<slug>/v2/investing/stores/{store}/products/{product}/price` is edge-public and
+authenticated by a device signature with scope `price:write` (tenant must match the route
+tenant). With `DEVICE_AUTH_ENFORCE=false` (default) requests without device headers keep the
+legacy behavior while any request carrying them is verified; with `true` unsigned calls get
+`401`. Protocol, enrollment, rotation, and duration configuration live in
+`docs/13-device-auth.md`; enrollment/rotation/revocation uses `sys_device*` tables (`docs/05 §3.19`)
+and the admin `device:read`/`device:write` permissions.
+
 ## 4. Snapshot, persistence, warm start, refresh
 
 ### 4.1 `Snapshot` (immutable)

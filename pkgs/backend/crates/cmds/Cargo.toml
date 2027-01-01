@@ -24,6 +24,7 @@ bundle = { path = "../models/bundle" }
 admin = { path = "../features/admin" }
 dynapi = { path = "../features/dynapi" }
 token = { path = "../features/token" }
+device = { path = "../features/device" }
 investing = { path = "../features/investing" }
 feedback = { path = "../features/feedback" }
 storefront = { path = "../features/storefront" }
@@ -35,6 +36,7 @@ serde_json = { workspace = true }
 actix-web = { workspace = true }
 sea-orm = { workspace = true, features = ["sqlx-postgres", "runtime-tokio-rustls"] }
 actix-rt = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
 hmac = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }

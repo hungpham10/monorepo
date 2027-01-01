@@ -21,10 +21,13 @@ sys_tenant (host PK, id UNIQUE)
   ├── sys_filemap          (tenant_id, src)           — image prefix mapping
   ├── sys_token_map        (tenant_id, service)       — encrypted secrets
   ├── sys_user             (tenant_id, user_id)       — hashed user tokens
-  └── sys_catalog_version  (tenant_id, data_version)  — search store versions (docs/09 §7)
-        ├── sys_catalog_doc    (version_id, doc_idx)  — source documents + price_value
-        └── sys_search_term    (version_id, term)     — vocabulary + df + postings
+  ├── sys_catalog_version  (tenant_id, data_version)  — search store versions (docs/09 §7)
+  │     ├── sys_catalog_doc    (version_id, doc_idx)  — source documents + price_value
+  │     └── sys_search_term    (version_id, term)     — vocabulary + df + postings
+  └── sys_device           (tenant_id, id)            — device key auth (docs/13)
+        └── sys_device_key   (device_id, version)     — per-version client/server keys
 
+sys_device_pair            — pending/approved/consumed device enrollment
 sys_key_version            — vault key rotation metadata
 ```
 
@@ -507,6 +510,24 @@ CREATE TABLE sys_catalog_meta (
 );
 ```
 
+### 3.19 `sys_device`, `sys_device_key`, `sys_device_pair`
+
+Device key auth tables (`docs/13-device-auth.md`, DDL in
+`sql/postgres/57-create-sys-device-auth.sql`, MySQL mirror
+`sql/mysql/57-create-sys-device-auth.sql`):
+
+- `sys_device`: one row per enrolled device — `tenant_id`, `name`, `status`
+  (`active`/`revoked`), `scopes` JSONB, `approved_by`, `current_key_version`,
+  optional per-device duration overrides (`ttl_secs`, `refresh_before_secs`,
+  `overlap_secs`), `refresh_at`, `expires_at`, `last_used_at`.
+- `sys_device_key`: one row per `(device_id, version)` with client/server
+  public keys, sealed server private keys, `status` (`active`/`retired`/`revoked`),
+  `not_before`, `expires_at`, `overlap_until`.
+- `sys_device_pair`: pairing state — `device_code_hash`, `user_code`, client
+  keys, server keys + sealed privates, `status` (`pending`/`approved`/`consumed`),
+  `tenant_id`, `scopes`, duration overrides, `approved_by`, `expires_at`,
+  `consumed_at`. Rows are created unauthenticated and consumed once on poll.
+
 ## 4. Postgres vs MySQL
 
 | Topic | Postgres | MySQL |
@@ -624,6 +645,8 @@ WHERE tenant_id = $1;
 ## 9. Security
 
 - **Vault format v1:** `version(1B=0x01) || nonce(12B) || AES-256-GCM(ciphertext+tag)`, **AAD = `"<tenant_id>:<service>"`**.
+- **Device auth secrets:** server private keys are sealed with `MASTER_KEY` under AAD `device:{device_id}:{version}` (pairing rows under `device-pair:{pair_id}`); client private keys never reach the DB (`docs/13`).
+- The admin seed grants `device:read` / `device:write` (`sql/postgres/49-init-platform-tenant.sql`, `sql/postgres/prod/51-seed-admin-rbac.sql`, idempotent grant in `57`).
 - `MASTER_KEY` is 32 raw bytes, or `hex:`/`b64:` prefixed. It is an env secret, never in the DB.
 - Rotation: set `MASTER_KEY_NEW`, run `re-encrypt` (reads with the old key, writes v1 with the new key, updates `sys_key_version`), then promote `MASTER_KEY_NEW` and restart.
 - Never log `Authorization`, `PUT /tokens/*` bodies, or `abt_*` plaintext. Admin runs on a separate Unix socket, so there is no nginx access log for it.

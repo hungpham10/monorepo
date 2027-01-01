@@ -60,6 +60,7 @@ pub struct AdminServices {
     pub tables: Arc<dyntables::DynTableService>,
     /// `sys_articlemap` / `sys_sitemap` content registry.
     pub content: Arc<ContentService>,
+    pub devices: Arc<device::DeviceService>,
     pub jwks_cache_ttl_secs: u64,
     pub clock_skew_secs: u64,
 }
@@ -92,8 +93,14 @@ impl AdminServices {
 
         let auth_store = Arc::new(auth::AuthStore::new(db.clone()));
         let auth = AuthServices::new(auth_store.clone());
+        let devices = Arc::new(device::DeviceService::new(
+            db.clone(),
+            master_key.clone(),
+            device::DeviceConfig::from_env(),
+        ));
 
         Ok(Self {
+            devices,
             store,
             tokens,
             auth,

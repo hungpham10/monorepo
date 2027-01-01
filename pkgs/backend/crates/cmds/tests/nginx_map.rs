@@ -172,6 +172,49 @@ fn investing_v2_is_public_but_other_v2_namespaces_are_not() {
 }
 
 #[test]
+fn device_pairing_endpoints_are_public_but_other_oauth_is_protected() {
+    let map = JwtMap::load();
+    for uri in [
+        "/api/oauth/v1/device/pair",
+        "/api/oauth/v1/device/pair/token",
+        "/api/oauth/v1/device/rotate",
+    ] {
+        assert_eq!(
+            map.classify("POST", uri),
+            PUBLIC,
+            "POST {uri} is backend-verified (proof/device_code/signature), must be public at the edge"
+        );
+    }
+    for (method, uri) in [
+        ("POST", "/api/oauth/v1/session/issue"),
+        ("POST", "/api/oauth/v1/session/revoke"),
+        ("GET", "/api/oauth/v1/session/list"),
+        ("POST", "/api/oauth/v1/token/revoke"),
+        ("POST", "/api/oauth/v1/device/verify"),
+    ] {
+        assert_eq!(
+            map.classify(method, uri),
+            PROTECTED,
+            "{method} {uri} must require Bearer auth"
+        );
+    }
+}
+
+#[test]
+fn price_ingest_stays_public_at_the_edge() {
+    let map = JwtMap::load();
+    // Backend enforces the device signature + `price:write` scope on the
+    // write; nginx must not demand a Bearer (the device signs, not OAuth).
+    assert_eq!(
+        map.classify(
+            "POST",
+            "/api/findaily/v2/investing/stores/SJC/products/gold-9999/price"
+        ),
+        PUBLIC
+    );
+}
+
+#[test]
 fn webhook_is_public_at_the_edge() {
     let map = JwtMap::load();
     assert_eq!(
