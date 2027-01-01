@@ -115,6 +115,12 @@ image:
         apt-get update && apt-get install -y --no-install-recommends alloy && \
         apt-get clean && rm -rf /var/lib/apt/lists/*
 
+    # SOPS binary: entrypoint (release.sh) giải mã /app/secrets/secrets.prod.enc.yaml
+    # bằng `sops -d` khi có SOPS_AGE_KEY_CONTENT — thiếu binary này thì decrypt fail.
+    RUN SOPS_ARCH="$(case "$(uname -m)" in x86_64) echo amd64;; aarch64) echo arm64;; *) echo "$(uname -m)";; esac)" && \
+        curl -fsSL -o /usr/local/bin/sops "https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.linux.${SOPS_ARCH}" && \
+        chmod +x /usr/local/bin/sops && sops --version
+
     # Lua-resty modules — clone directly into fat image's lualib (opsense pattern)
     RUN cd /tmp && \
         git clone --depth 1 https://github.com/zmartzone/lua-resty-openidc.git && \
