@@ -753,13 +753,14 @@ async fn price_of_store_product(ctx: Ctx, path: web::Path<(String, String)>) -> 
 
 /// Xác thực chữ ký device cho route ghi giá. Trả `Ok(principal)` nếu có
 /// chữ ký hợp lệ; `Ok(None)` nếu request không kèm chữ ký và chế độ enforce
-/// đang tắt; `Err(resp)` nếu bị từ chối.
+/// đang tắt; `Err(resp)` nếu bị từ chối. `Resp` được box để tránh
+/// `clippy::result_large_err` (HttpResponse >= 128 bytes).
 async fn device_guard(
     req: &HttpRequest,
     ctx: &Ctx,
     raw_body: &[u8],
     scope: &str,
-) -> Result<Option<device::verify::DevicePrincipal>, Resp> {
+) -> Result<Option<device::verify::DevicePrincipal>, Box<Resp>> {
     let Some(service) = ctx.svc.devices.as_ref() else {
         return Ok(None);
     };
@@ -767,15 +768,18 @@ async fn device_guard(
         Ok(Some(h)) => h,
         Ok(None) => {
             if service.config().enforce {
-                return Err(err(
+                return Err(Box::new(err(
                     actix_web::http::StatusCode::UNAUTHORIZED,
                     "missing device signature",
-                ));
+                )));
             }
             return Ok(None);
         }
         Err(e) => {
-            return Err(err(actix_web::http::StatusCode::BAD_REQUEST, e.to_string()));
+            return Err(Box::new(err(
+                actix_web::http::StatusCode::BAD_REQUEST,
+                e.to_string(),
+            )));
         }
     };
     let path_and_query = req
@@ -835,14 +839,20 @@ async fn device_guard(
                     format!("verification unavailable: {m}"),
                 ),
             };
-            return Err(err(status, msg));
+            return Err(Box::new(err(status, msg)));
         }
     };
     if let Err(e) = device::verify::check_tenant(&principal, ctx.tenant_id) {
-        return Err(err(actix_web::http::StatusCode::FORBIDDEN, e.to_string()));
+        return Err(Box::new(err(
+            actix_web::http::StatusCode::FORBIDDEN,
+            e.to_string(),
+        )));
     }
     if let Err(e) = device::verify::check_scope(&principal, scope) {
-        return Err(err(actix_web::http::StatusCode::FORBIDDEN, e.to_string()));
+        return Err(Box::new(err(
+            actix_web::http::StatusCode::FORBIDDEN,
+            e.to_string(),
+        )));
     }
     Ok(Some(principal))
 }
@@ -888,7 +898,7 @@ async fn ingest_price(
     let (store, product) = path.into_inner();
     let principal = match device_guard(&req, &ctx, &raw, "price:write").await {
         Ok(p) => p,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let body: Price = match serde_json::from_slice(&raw) {
         Ok(b) => b,
