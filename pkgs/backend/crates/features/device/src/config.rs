@@ -20,8 +20,9 @@ pub struct DeviceConfig {
     pub pair_ttl_secs: i64,
     pub nonce_window_secs: i64,
     pub clock_skew_secs: i64,
-    /// `DEVICE_AUTH_ENFORCE`: khi true, route được bảo vệ từ chối request
-    /// không có chữ ký device. Khi false, route giữ hành vi cũ.
+    /// `DEVICE_AUTH_ENFORCE` (mặc định **true**): route được bảo vệ từ chối
+    /// request không có chữ ký device. Chỉ tắt khi env khai tường minh một
+    /// giá trị false (`0/false/no/off`) cho mục đích chuyển đổi/debug.
     pub enforce: bool,
 }
 
@@ -36,7 +37,7 @@ impl Default for DeviceConfig {
             pair_ttl_secs: DEFAULT_PAIR_TTL_SECS,
             nonce_window_secs: DEFAULT_NONCE_WINDOW_SECS,
             clock_skew_secs: DEFAULT_CLOCK_SKEW_SECS,
-            enforce: false,
+            enforce: true,
         }
     }
 }
@@ -69,13 +70,8 @@ impl DeviceConfig {
             cfg.clock_skew_secs = v;
         }
         cfg.enforce = env::var("DEVICE_AUTH_ENFORCE")
-            .map(|v| {
-                matches!(
-                    v.trim().to_ascii_lowercase().as_str(),
-                    "1" | "true" | "yes" | "on"
-                )
-            })
-            .unwrap_or(false);
+            .map(|v| parse_enforce(&v))
+            .unwrap_or(true);
         cfg
     }
 
@@ -98,6 +94,14 @@ impl DeviceConfig {
     }
 }
 
+/// Mặc định enforce = true; chỉ các giá trị false tường minh mới tắt.
+fn parse_enforce(v: &str) -> bool {
+    !matches!(
+        v.trim().to_ascii_lowercase().as_str(),
+        "0" | "false" | "no" | "off"
+    )
+}
+
 fn env_i64(key: &str) -> Option<i64> {
     env::var(key).ok()?.trim().parse().ok()
 }
@@ -105,6 +109,17 @@ fn env_i64(key: &str) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn enforce_defaults_on_unless_explicitly_disabled() {
+        assert!(DeviceConfig::default().enforce);
+        assert!(parse_enforce("true"));
+        assert!(parse_enforce("1"));
+        assert!(parse_enforce(""));
+        assert!(!parse_enforce("false"));
+        assert!(!parse_enforce("0"));
+        assert!(!parse_enforce(" OFF "));
+    }
 
     #[test]
     fn effective_values_respect_max_and_clamp() {

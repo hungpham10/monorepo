@@ -173,8 +173,8 @@ response. `DEVICE_AUTH_ENFORCE` controls rollout:
 
 | `DEVICE_AUTH_ENFORCE` | No device headers | Device headers present |
 |---|---|---|
-| `false` (default) | legacy behavior (accepted) | verified, tenant + scope enforced |
-| `true` | `401 missing device signature` | verified, tenant + scope enforced |
+| `true` (default) | `401 missing device signature` | verified, tenant + scope enforced |
+| `false` | legacy behavior (accepted) | verified, tenant + scope enforced |
 
 Status mapping: malformed headers `400`; invalid signature / stale timestamp / replay / expired
 key / revoked device `401`; tenant mismatch or missing scope `403`; verification unavailable
@@ -217,7 +217,7 @@ Global defaults are read from env at startup (`DeviceConfig::from_env`):
 | `DEVICE_PAIR_TTL_SECS` | `600` | Pairing code lifetime |
 | `DEVICE_NONCE_WINDOW_SECS` | `300` | Replay window for request nonces |
 | `DEVICE_CLOCK_SKEW_SECS` | `300` | Accepted timestamp skew |
-| `DEVICE_AUTH_ENFORCE` | `false` | Require device signature on guarded routes |
+| `DEVICE_AUTH_ENFORCE` | `true` | Require device signature on guarded routes; only an explicit `0/false/no/off` disables it |
 | `DEVICE_VERIFICATION_URI` | `/api/oauth/v1/device/pair` | Returned in pair start |
 
 Per-device overrides live in `sys_device` (`ttl_secs`, `refresh_before_secs`, `overlap_secs`),
