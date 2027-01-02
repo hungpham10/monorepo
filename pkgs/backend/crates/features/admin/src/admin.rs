@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use actix_web::{HttpResponse, web};
-use auth::{Oidc, OidcColumn};
+use auth::{Oidc, OidcColumn, OidcModel};
 use crypto::{MasterKey, open};
 use sea_orm::{ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter};
 use tenant::TenantStore;
@@ -82,6 +82,20 @@ pub struct AuthConfigQuery {
     pub name: String,
 }
 
+/// Non-secret fields of the auth config for nginx. `id` is the tenant id the
+/// edge injects as `X-Tenant-Id`, so it must not be the `sys_oidc` row id.
+fn auth_config_from_row(tenant_id: i64, row: &OidcModel) -> AuthConfig {
+    AuthConfig {
+        id: tenant_id,
+        jwt_mode: row.jwt_mode.clone(),
+        oidc_issuer: row.oidc_issuer.clone(),
+        oidc_client_id: row.oidc_client_id.clone(),
+        oidc_jwks_url: row.oidc_jwks_url.clone(),
+        oidc_expected_alg: row.oidc_expected_alg.clone(),
+        ..Default::default()
+    }
+}
+
 /// Return the decrypted OIDC/JWT auth config for one host + oidc name.
 pub async fn tenant_auth_config(
     path: web::Path<HostPath>,
@@ -116,24 +130,12 @@ pub async fn tenant_auth_config(
         return not_found(&format!("not found host {host} for oidc {name}"));
     };
 
-    let auth = AuthConfig {
-        id: row.id,
-        jwt_mode: row.jwt_mode.clone(),
-        jwt_secret: decrypt_optional(store.db(), &master_key, tenant_id, row.jwt_secret).await,
-        session_secret: decrypt_optional(store.db(), &master_key, tenant_id, row.session_secret)
-            .await,
-        oidc_issuer: row.oidc_issuer.clone(),
-        oidc_client_id: row.oidc_client_id.clone(),
-        oidc_client_secret: decrypt_optional(
-            store.db(),
-            &master_key,
-            tenant_id,
-            row.oidc_client_secret,
-        )
-        .await,
-        oidc_jwks_url: row.oidc_jwks_url.clone(),
-        oidc_expected_alg: row.oidc_expected_alg.clone(),
-    };
+    let mut auth = auth_config_from_row(tenant_id, &row);
+    auth.jwt_secret = decrypt_optional(store.db(), &master_key, tenant_id, row.jwt_secret).await;
+    auth.session_secret =
+        decrypt_optional(store.db(), &master_key, tenant_id, row.session_secret).await;
+    auth.oidc_client_secret =
+        decrypt_optional(store.db(), &master_key, tenant_id, row.oidc_client_secret).await;
 
     HttpResponse::Ok().json(AdminResponse { auth: Some(auth) })
 }
@@ -314,6 +316,7 @@ pub fn configure(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sea_orm::prelude::DateTimeWithTimeZone;
 
     #[test]
     fn auth_config_omits_none_secrets() {
@@ -329,5 +332,31 @@ mod tests {
             json.get("jwt_secret").is_none(),
             "None secrets must be omitted"
         );
+    }
+
+    #[test]
+    fn auth_config_id_is_tenant_id_not_oidc_row_id() {
+        let at: DateTimeWithTimeZone = Default::default();
+        let row = OidcModel {
+            id: 2,
+            tenant_id: 1,
+            name: "m2m".to_string(),
+            jwt_mode: Some("jwks".to_string()),
+            jwt_secret: None,
+            oidc_jwks_url: None,
+            oidc_issuer: None,
+            oidc_client_id: None,
+            oidc_client_secret: None,
+            oidc_expected_alg: None,
+            session_secret: None,
+            created_at: at,
+            updated_at: at,
+        };
+        let config = auth_config_from_row(1, &row);
+        assert_eq!(
+            config.id, 1,
+            "nginx injects auth.id as X-Tenant-Id; it must be the tenant id"
+        );
+        assert_eq!(config.jwt_mode.as_deref(), Some("jwks"));
     }
 }

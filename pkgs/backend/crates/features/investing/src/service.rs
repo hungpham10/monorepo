@@ -1736,7 +1736,8 @@ impl Investing {
             let has_more = rows.len() as u64 > limit;
             let page: Vec<ProvinceStorePrice> = rows.into_iter().take(limit as usize).collect();
             if has_more && let Some(last) = page.last() {
-                next_after = Some(next_after.map_or(last.store_id, |cur: i32| cur.max(last.store_id)));
+                next_after =
+                    Some(next_after.map_or(last.store_id, |cur: i32| cur.max(last.store_id)));
             }
             province_prices_map.insert(province.clone(), page);
         }

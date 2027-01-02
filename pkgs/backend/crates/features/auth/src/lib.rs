@@ -9,7 +9,7 @@ mod store;
 mod verify;
 
 pub use config::{AdminOidcConfig, PLATFORM_TENANT_ID};
-pub use entity::{KeyVersion, Oidc, OidcColumn, RoleEntity, RoleMap};
+pub use entity::{KeyVersion, Oidc, OidcColumn, OidcModel, RoleEntity, RoleMap};
 pub use error::{AuthError, Result};
 pub use extractor::{AdminUser, AuthHttpError, AuthState, admin_scope, authenticate};
 pub use jwks::JwksCache;
