@@ -1,0 +1,597 @@
+---
+import '../../../styles/global.css';
+import '../../../styles/themes/petverse.css';
+import Header from '../../../components/lazycat/Header.astro';
+import ThemeVars from '../../../components/shared/ThemeVars.astro';
+import Footer from '../../../components/lazycat/Footer.astro';
+import { tenantApiBase } from '../../../lib/api';
+import type { SiteConfig } from '../../../env.d.ts';
+
+const site = Astro.locals.site as SiteConfig | null;
+if (!site || site.slug !== 'petverse') {
+  const loginUrl = new URL('/login', Astro.url.origin);
+  return new Response('', { status: 302, headers: { Location: loginUrl.pathname } });
+}
+
+const apiBase = tenantApiBase(site.slug);
+---
+
+<div class="admin-container">
+  <Header site={site} />
+  <ThemeVars site={site} />
+  <main class="admin-main" data-api-base={apiBase}>
+    <h1>Petverse Admin</h1>
+    <nav class="admin-tabs">
+      <button class="tab-btn active" data-tab="data-entry">Nhập liệu</button>
+      <button class="tab-btn" data-tab="review">Duyệt AI</button>
+      <button class="tab-btn" data-tab="ai-tokens">Token AI</button>
+      <button class="tab-btn" data-tab="filters">Filter</button>
+      <button class="tab-btn" data-tab="home">Home</button>
+    </nav>
+
+    <!-- Tab: Nhập liệu -->
+    <section id="tab-data-entry" class="tab-panel active">
+      <h2>Nhập liệu Sản phẩm</h2>
+      <p class="hint">Nhập liệu thủ công vào draft hoặc dùng Token AI để LLM đẩy sản phẩm vào hàng chờ duyệt.</p>
+      <form id="product-form" class="product-form">
+        <div class="form-row">
+          <input type="text" name="id" placeholder="Mã sản phẩm (vd: prod_007)" required />
+          <input type="text" name="name" placeholder="Tên sản phẩm" required />
+        </div>
+        <div class="form-row">
+          <input type="text" name="image_url" placeholder="Ảnh (/img/products/xxx.png)" />
+          <input type="text" name="brand" placeholder="Brand" />
+        </div>
+        <div class="form-row">
+          <select name="product_type">
+            <option value="dry">Hạt khô</option>
+            <option value="wet">Thức ăn ướt</option>
+            <option value="treat">Bánh thưởng</option>
+          </select>
+          <select name="life_stage">
+            <option value="kitten">Mèo con</option>
+            <option value="adult">Mèo trưởng thành</option>
+            <option value="senior">Mèo lớn tuổi</option>
+            <option value="all">Mọi lứa tuổi</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <input type="text" name="price" placeholder="Giá (vd: ~ 230.000đ/1kg)" />
+          <select name="species">
+            <option value="cat">Mèo</option>
+            <option value="dog">Chó</option>
+            <option value="all">Tất cả</option>
+          </select>
+        </div>
+        <textarea name="health_needs" rows="2" placeholder="Health needs (cách bằng dấu phẩy)"></textarea>
+        <textarea name="description" rows="2" placeholder="Mô tả"></textarea>
+        <div class="form-row">
+          <textarea name="ingredients" rows="2" placeholder="Nguyên liệu"></textarea>
+          <textarea name="highlights" rows="2" placeholder="Highlight (cách bằng dấu phẩy)"></textarea>
+        </div>
+        <textarea name="warnings" rows="2" placeholder="Cảnh báo (cách bằng dấu phẩy)"></textarea>
+        <div class="form-actions">
+          <button type="submit" class="btn-primary">Lưu vào Draft</button>
+          <button type="button" id="catalog-publish-btn" class="btn-danger">Publish Catalog</button>
+        </div>
+      </form>
+      <div id="product-message" class="message"></div>
+      <h3>Draft hiện tại (<span id="draft-product-count">0</span> sản phẩm)</h3>
+      <div id="draft-products" class="draft-list">Đang tải…</div>
+    </section>
+
+    <!-- Tab: Duyệt AI -->
+    <section id="tab-review" class="tab-panel">
+      <h2>Duyệt đề xuất từ AI</h2>
+      <p class="hint">Sản phẩm do LLM gửi qua Token AI nằm ở đây. Duyệt để gộp vào draft — chưa publish ngay.</p>
+      <button type="button" id="review-refresh-btn" class="btn-secondary">Làm mới</button>
+      <div id="submissions-list">Đang tải…</div>
+    </section>
+
+    <!-- Tab: Token AI -->
+    <section id="tab-ai-tokens" class="tab-panel">
+      <h2>Token AI</h2>
+      <p class="hint">Token ngắn hạn cho LLM nhập liệu qua <code>POST {apiBase}/ai/catalog/products</code>. Token chỉ hiện một lần và chỉ được ghi vào hàng chờ duyệt.</p>
+      <form id="ai-token-form" class="token-form">
+        <div class="form-row">
+          <input type="text" name="label" placeholder="Mô tả (vd: Import hàng đầu kỳ 1)" />
+          <input type="number" name="expires_hours" value="1" min="0.25" max="6" step="0.25" title="Hạn (giờ)" />
+          <input type="number" name="max_uses" value="30" min="1" max="500" title="Tối đa lượt gọi" />
+          <button type="submit" class="btn-primary">Tạo Token</button>
+        </div>
+      </form>
+      <div id="ai-token-message" class="message"></div>
+      <div id="ai-token-display" class="token-display" hidden>
+        <h3>Token (chỉ hiện 1 lần)</h3>
+        <pre id="ai-token-value"></pre>
+        <button type="button" class="btn-primary copy-btn">Sao chép lệnh curl</button>
+        <pre id="ai-token-curl"></pre>
+      </div>
+      <h3>Danh sách token</h3>
+      <div id="ai-tokens-list">Đang tải…</div>
+    </section>
+
+    <!-- Tab: Filter -->
+    <section id="tab-filters" class="tab-panel">
+      <h2>Quản lý Filter</h2>
+      <p class="hint">Sửa danh sách chip filter. Thay đổi lưu vào draft; publish để áp dụng catalog mới.</p>
+      <div id="filters-editor">Đang tải…</div>
+      <div class="form-actions">
+        <button type="button" id="filters-save-btn" class="btn-primary">Lưu Draft Filters</button>
+      </div>
+      <div id="filters-message" class="message"></div>
+    </section>
+
+    <!-- Tab: Home -->
+    <section id="tab-home" class="tab-panel">
+      <h2>Kiểm soát Giao diện Home</h2>
+      <p class="hint">Sửa tài liệu screen <code>home</code> (JSON). Lưu draft rồi publish để xuất bản bundle.</p>
+      <textarea id="home-editor" class="json-editor" spellcheck="false" placeholder="Đang tải…"></textarea>
+      <div class="form-actions">
+        <button type="button" id="home-save-btn" class="btn-secondary">Lưu Draft Home</button>
+        <button type="button" id="home-publish-btn" class="btn-primary">Publish Home</button>
+      </div>
+      <div id="home-message" class="message"></div>
+    </section>
+  </main>
+  <Footer site={site} />
+</div>
+
+<script>
+const root = document.querySelector('.admin-main') as HTMLElement | null;
+const base = root?.dataset.apiBase || '/api/petverse/v1';
+
+function esc(value: unknown): string {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function showMessage(el: HTMLElement | null, text: string, ok: boolean) {
+  if (!el) return;
+  el.textContent = text;
+  el.className = 'message ' + (ok ? 'ok' : 'error');
+}
+
+async function api(path: string, init?: RequestInit) {
+  const res = await fetch(`${base}${path}`, {
+    credentials: 'same-origin',
+    ...init,
+    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+  });
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, status: res.status, data };
+}
+
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  body: JSON.stringify(body),
+});
+
+// ---- Tabs ----
+const tabs = document.querySelectorAll<HTMLButtonElement>('.tab-btn');
+const panels = document.querySelectorAll<HTMLElement>('.tab-panel');
+tabs.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    tabs.forEach((t) => t.classList.remove('active'));
+    panels.forEach((p) => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('tab-' + btn.dataset.tab)?.classList.add('active');
+  });
+});
+
+// ---- Draft state ----
+let draftProducts: any[] = [];
+let draftFilters: any[] = [];
+
+async function loadDraft() {
+  const { ok, data } = await api('/admin/catalog/draft');
+  if (ok) {
+    draftProducts = Array.isArray(data.products) ? data.products : [];
+    draftFilters = Array.isArray(data.filters) ? data.filters : [];
+    renderDraftProducts();
+    renderFilters();
+  } else {
+    document.getElementById('draft-products')!.textContent =
+      data.error || 'Không tải được draft.';
+  }
+}
+
+async function saveDraft(payload: { products?: any[]; filters?: any[] }) {
+  return api('/admin/catalog/draft', json('PUT', payload));
+}
+
+function renderDraftProducts() {
+  const count = document.getElementById('draft-product-count');
+  if (count) count.textContent = String(draftProducts.length);
+  const list = document.getElementById('draft-products');
+  if (!list) return;
+  if (draftProducts.length === 0) {
+    list.innerHTML = '<p class="hint">Draft trống. Thêm sản phẩm ở form trên hoặc duyệt đề xuất AI.</p>';
+    return;
+  }
+  list.innerHTML = draftProducts
+    .map(
+      (p) => `
+      <div class="draft-item">
+        <div>
+          <strong>${esc(p.name)}</strong>
+          <span class="muted">(${esc(p.id)} · ${esc(p.brand || '—')} · ${esc(p.product_type)}/${esc(p.life_stage)})</span>
+        </div>
+        <button type="button" class="btn-small danger" data-remove-product="${esc(p.id)}">Xóa</button>
+      </div>`,
+    )
+    .join('');
+  list.querySelectorAll<HTMLButtonElement>('[data-remove-product]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.removeProduct;
+      draftProducts = draftProducts.filter((p) => p.id !== id);
+      const res = await saveDraft({ products: draftProducts });
+      renderDraftProducts();
+      showMessage(
+        document.getElementById('product-message'),
+        res.ok ? 'Đã xóa khỏi draft.' : res.data.error || 'Lỗi xóa sản phẩm',
+        res.ok,
+      );
+    });
+  });
+}
+
+// ---- Product form ----
+const productForm = document.getElementById('product-form') as HTMLFormElement;
+productForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fd = new FormData(productForm);
+  const product = {
+    id: String(fd.get('id') || '').trim(),
+    name: String(fd.get('name') || '').trim(),
+    image_url: String(fd.get('image_url') || '').trim(),
+    price: String(fd.get('price') || '').trim(),
+    brand: String(fd.get('brand') || '').trim(),
+    product_type: String(fd.get('product_type') || 'dry'),
+    life_stage: String(fd.get('life_stage') || 'adult'),
+    species: String(fd.get('species') || 'cat'),
+    health_needs: String(fd.get('health_needs') || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+    description: String(fd.get('description') || ''),
+    ingredients: String(fd.get('ingredients') || ''),
+    highlights: String(fd.get('highlights') || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+    warnings: String(fd.get('warnings') || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  };
+  const idx = draftProducts.findIndex((p) => p.id === product.id);
+  if (idx >= 0) draftProducts[idx] = product;
+  else draftProducts.push(product);
+  const res = await saveDraft({ products: draftProducts });
+  const msg = document.getElementById('product-message');
+  if (res.ok) {
+    showMessage(msg, 'Đã lưu vào draft. Chưa publish.', true);
+    productForm.reset();
+    renderDraftProducts();
+  } else {
+    showMessage(msg, res.data.error || 'Lỗi lưu draft', false);
+  }
+});
+
+document.getElementById('catalog-publish-btn')?.addEventListener('click', async () => {
+  if (!window.confirm('Publish toàn bộ draft catalog lên site? Thao tác này thay đổi dữ liệu production.')) return;
+  const res = await api('/admin/catalog/publish', json('POST', {}));
+  showMessage(
+    document.getElementById('product-message'),
+    res.ok ? `Đã publish catalog (${res.data.data_version || ''}).` : res.data.error || 'Lỗi publish',
+    res.ok,
+  );
+  if (res.ok) await loadDraft();
+});
+
+// ---- AI submissions ----
+async function loadSubmissions() {
+  const list = document.getElementById('submissions-list');
+  if (!list) return;
+  const { ok, data } = await api('/admin/submissions');
+  if (!ok) {
+    list.textContent = data.error || 'Không tải được danh sách.';
+    return;
+  }
+  const subs = Array.isArray(data.submissions) ? data.submissions : [];
+  if (subs.length === 0) {
+    list.innerHTML = '<p class="hint">Chưa có đề xuất nào.</p>';
+    return;
+  }
+  list.innerHTML = subs
+    .map((s: any) => {
+      const products = Array.isArray(s.payload?.products) ? s.payload.products : [];
+      const names = products.map((p: any) => `<li>${esc(p.name)} <span class="muted">(${esc(p.id)})</span></li>`).join('');
+      const actions =
+        s.status === 'pending'
+          ? `<button type="button" class="btn-small" data-review="${esc(s.id)}" data-action="approve">Duyệt vào draft</button>
+             <button type="button" class="btn-small danger" data-review="${esc(s.id)}" data-action="reject">Từ chối</button>`
+          : '';
+      return `
+        <div class="submission-item status-${esc(s.status)}">
+          <div class="submission-head">
+            <strong>#${esc(s.id)}</strong>
+            <span class="badge">${esc(s.status)}</span>
+            <span class="muted">${esc(s.token_user_id)} · ${esc(s.created_at || '')}</span>
+          </div>
+          <ul>${names || '<li class="muted">(không có sản phẩm)</li>'}</ul>
+          <div>${actions}</div>
+        </div>`;
+    })
+    .join('');
+  list.querySelectorAll<HTMLButtonElement>('[data-review]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = Number(btn.dataset.review);
+      const action = btn.dataset.action;
+      const res = await api('/admin/submissions/review', json('POST', { id, action }));
+      if (res.ok) {
+        await Promise.all([loadSubmissions(), loadDraft()]);
+      } else {
+        window.alert(res.data.error || 'Lỗi duyệt đề xuất');
+      }
+    });
+  });
+}
+document.getElementById('review-refresh-btn')?.addEventListener('click', loadSubmissions);
+
+// ---- AI tokens ----
+const aiForm = document.getElementById('ai-token-form') as HTMLFormElement;
+const aiDisplay = document.getElementById('ai-token-display') as HTMLElement;
+const aiValue = document.getElementById('ai-token-value') as HTMLElement;
+const aiCurl = document.getElementById('ai-token-curl') as HTMLElement;
+const aiList = document.getElementById('ai-tokens-list') as HTMLElement;
+
+async function loadAiTokens() {
+  const { ok, data } = await api('/admin/ai-tokens');
+  if (!ok) {
+    aiList.textContent = data.error || 'Không tải được danh sách token.';
+    return;
+  }
+  const tokens = Array.isArray(data.tokens) ? data.tokens : [];
+  if (tokens.length === 0) {
+    aiList.innerHTML = '<p class="hint">Chưa có token AI nào.</p>';
+    return;
+  }
+  aiList.innerHTML = tokens
+    .map((t: any) => {
+      const scopes = Array.isArray(t.scopes) ? t.scopes.join(', ') : '—';
+      return `
+        <div class="draft-item">
+          <div>
+            <strong>${esc(t.label || '(không tên)')}</strong>
+            <span class="muted">${esc(t.user_id)}</span><br />
+            <span class="muted">
+              scope: ${esc(scopes)} · dùng ${esc(t.used_count)}/${esc(t.max_uses ?? '∞')} ·
+              hạn ${esc(t.expires_at || 'N/A')} · ${t.revoked ? 'đã thu hồi' : 'hoạt động'}
+            </span>
+          </div>
+          ${!t.revoked ? `<button type="button" class="btn-small danger" data-revoke="${esc(t.user_id)}">Thu hồi</button>` : ''}
+        </div>`;
+    })
+    .join('');
+  aiList.querySelectorAll<HTMLButtonElement>('[data-revoke]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!window.confirm('Thu hồi token này?')) return;
+      const res = await api('/admin/ai-tokens/revoke', json('POST', { user_id: btn.dataset.revoke }));
+      if (res.ok) await loadAiTokens();
+      else window.alert(res.data.error || 'Thu hồi thất bại');
+    });
+  });
+}
+
+aiForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fd = new FormData(aiForm);
+  const res = await api(
+    '/admin/ai-token',
+    json('POST', {
+      label: String(fd.get('label') || '').trim() || null,
+      expires_hours: Number(fd.get('expires_hours')) || 1,
+      max_uses: Number(fd.get('max_uses')) || 30,
+    }),
+  );
+  const msg = document.getElementById('ai-token-message');
+  if (res.ok && res.data.token) {
+    aiValue.textContent = res.data.token;
+    aiCurl.textContent = res.data.curl || '';
+    aiDisplay.hidden = false;
+    showMessage(msg, 'Token đã tạo — lưu ngay (chỉ hiện 1 lần).', true);
+    aiForm.reset();
+    await loadAiTokens();
+  } else {
+    showMessage(msg, res.data.error || 'Tạo token thất bại', false);
+  }
+});
+
+document.querySelector('.copy-btn')?.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(aiCurl.textContent || '');
+    window.alert('Đã sao chép lệnh curl.');
+  } catch {
+    window.alert('Không sao chép được — hãy chọn và sao chép thủ công.');
+  }
+});
+
+// ---- Filters ----
+const filtersEditor = document.getElementById('filters-editor') as HTMLElement;
+
+function renderFilters() {
+  if (!filtersEditor) return;
+  if (draftFilters.length === 0) {
+    filtersEditor.innerHTML = '<p class="hint">Draft chưa có filter. Hãy publish catalog từ dữ liệu hiện tại trước.</p>';
+    return;
+  }
+  filtersEditor.innerHTML = draftFilters
+    .map((cat, ci) => {
+      const opts = Array.isArray(cat.options) ? cat.options : [];
+      return `
+        <div class="filter-card" data-ci="${ci}">
+          <div class="filter-head">
+            <strong>${esc(cat.title || cat.category)}</strong>
+            <span class="muted">category: ${esc(cat.category)} · param: ${esc(cat.param || cat.category)} · control: ${esc(cat.control || 'multi')}</span>
+          </div>
+          <div class="filter-options">
+            ${opts
+              .map(
+                (opt: any, oi: number) => `
+              <div class="filter-option" data-oi="${oi}">
+                <input type="text" data-field="label" value="${esc(opt.label || '')}" placeholder="label" />
+                <input type="text" data-field="value" value="${esc(opt.value || '')}" placeholder="value" />
+                <input type="color" data-field="bg" value="${esc(opt.bg || '#FCF0DD')}" />
+                <button type="button" class="btn-small danger" data-remove-opt>X</button>
+              </div>`,
+              )
+              .join('')}
+          </div>
+          <button type="button" class="btn-small" data-add-opt="${ci}">+ Thêm option</button>
+        </div>`;
+    })
+    .join('');
+
+  filtersEditor.querySelectorAll<HTMLButtonElement>('[data-add-opt]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const ci = Number(btn.dataset.addOpt);
+      draftFilters[ci].options = draftFilters[ci].options || [];
+      draftFilters[ci].options.push({ label: '', value: '', bg: '#FCF0DD' });
+      renderFilters();
+    });
+  });
+  filtersEditor.querySelectorAll<HTMLButtonElement>('[data-remove-opt]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const card = btn.closest<HTMLElement>('.filter-card')!;
+      const ci = Number(card.dataset.ci);
+      const row = btn.closest<HTMLElement>('.filter-option')!;
+      draftFilters[ci].options.splice(Number(row.dataset.oi), 1);
+      renderFilters();
+    });
+  });
+  filtersEditor.querySelectorAll<HTMLInputElement>('input[data-field]').forEach((input) => {
+    input.addEventListener('input', () => {
+      const card = input.closest<HTMLElement>('.filter-card')!;
+      const row = input.closest<HTMLElement>('.filter-option')!;
+      const ci = Number(card.dataset.ci);
+      const oi = Number(row.dataset.oi);
+      draftFilters[ci].options[oi][input.dataset.field!] = input.value;
+    });
+  });
+}
+
+document.getElementById('filters-save-btn')?.addEventListener('click', async () => {
+  const res = await saveDraft({ filters: draftFilters });
+  showMessage(
+    document.getElementById('filters-message'),
+    res.ok ? 'Đã lưu draft filters.' : res.data.error || 'Lỗi lưu filters',
+    res.ok,
+  );
+  if (res.ok) await loadDraft();
+});
+
+// ---- Home ----
+const homeEditor = document.getElementById('home-editor') as HTMLTextAreaElement;
+const homeMsg = document.getElementById('home-message');
+
+async function loadHome() {
+  const { ok, data } = await api('/admin/ui/screens/home');
+  if (ok) {
+    homeEditor.value = JSON.stringify(data.doc, null, 2);
+    homeEditor.dataset.dataVersion = data.data_version || '';
+  } else {
+    homeEditor.placeholder = data.error || 'Chưa tải được Home screen.';
+  }
+}
+
+function parseHomeDoc(): any | null {
+  try {
+    return JSON.parse(homeEditor.value);
+  } catch (e) {
+    showMessage(homeMsg, 'JSON không hợp lệ: ' + (e as Error).message, false);
+    return null;
+  }
+}
+
+document.getElementById('home-save-btn')?.addEventListener('click', async () => {
+  const doc = parseHomeDoc();
+  if (!doc) return;
+  const res = await api('/admin/ui/screens/home', json('PUT', { doc }));
+  showMessage(
+    homeMsg,
+    res.ok ? `Đã lưu draft Home (${res.data.data_version || ''}).` : res.data.error || 'Lỗi lưu Home',
+    res.ok,
+  );
+});
+
+document.getElementById('home-publish-btn')?.addEventListener('click', async () => {
+  const doc = parseHomeDoc();
+  if (!doc) return;
+  if (!window.confirm('Publish Home screen lên site?')) return;
+  const res = await api('/admin/ui/screens/home/publish', json('POST', { doc }));
+  showMessage(
+    homeMsg,
+    res.ok ? `Đã publish Home (${res.data.data_version || ''}).` : res.data.error || 'Lỗi publish Home',
+    res.ok,
+  );
+  if (res.ok) await loadHome();
+});
+
+// ---- Boot ----
+loadDraft();
+loadSubmissions();
+loadAiTokens();
+loadHome();
+</script>
+
+<style>
+.admin-container { max-width: 960px; margin: 0 auto; padding: 16px; font-family: system-ui, sans-serif; }
+.admin-main { margin-top: 16px; }
+.admin-main h1 { font-size: 1.5rem; color: #111827; margin-bottom: 16px; }
+.admin-tabs { display: flex; gap: 8px; margin-bottom: 24px; flex-wrap: wrap; }
+.tab-btn { padding: 8px 16px; border: 1px solid #d1d5db; background: #fff; cursor: pointer; border-radius: 6px; }
+.tab-btn.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+.tab-panel { display: none; margin-bottom: 24px; }
+.tab-panel.active { display: block; }
+.tab-panel h2 { margin-top: 0; font-size: 1.2rem; color: #111827; }
+.tab-panel h3 { margin: 20px 0 8px; font-size: 1rem; color: #1f2937; }
+p.hint { color: #6b7280; font-size: 0.9rem; margin-bottom: 16px; }
+.muted { color: #6b7280; font-size: 0.85rem; }
+.form-row { display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+.form-row > * { flex: 1 1 180px; }
+.form-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+input, select, textarea { padding: 7px 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 0.95rem; font-family: inherit; }
+.product-form { display: flex; flex-direction: column; gap: 8px; }
+.json-editor { width: 100%; min-height: 360px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; }
+.btn-primary { padding: 8px 16px; background: #2563eb; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
+.btn-primary:hover { background: #1d4ed8; }
+.btn-secondary { padding: 8px 16px; background: #fff; color: #1f2937; border: 1px solid #d1d5db; border-radius: 6px; cursor: pointer; }
+.btn-danger { padding: 8px 16px; background: #dc2626; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
+.btn-small { padding: 4px 10px; font-size: 0.82rem; background: #e0e7ff; border: 1px solid #c7d2fe; border-radius: 6px; cursor: pointer; }
+.btn-small.danger { background: #fee2e2; border-color: #fca5a5; }
+.message { margin-top: 10px; padding: 8px 12px; border-radius: 6px; font-size: 0.9rem; min-height: 0; }
+.message:empty { display: none; }
+.message.ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+.message.error { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+.token-display { background: #f3f4f6; border: 1px solid #d1d5db; border-radius: 8px; padding: 12px; margin: 12px 0; }
+.token-display pre { white-space: pre-wrap; word-break: break-all; font-size: 0.82rem; margin: 6px 0; color: #1f2937; }
+.draft-item, .submission-item { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 10px 12px; border: 1px solid #e5e7eb; border-radius: 8px; margin: 6px 0; }
+.submission-item { flex-direction: column; }
+.submission-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.submission-item ul { margin: 6px 0; padding-left: 20px; }
+.badge { padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; background: #e5e7eb; }
+.status-pending .badge { background: #fef3c7; color: #92400e; }
+.status-applied .badge { background: #dcfce7; color: #166534; }
+.status-rejected .badge { background: #fee2e2; color: #991b1b; }
+.filter-card { padding: 12px; border: 1px solid #e5e7eb; border-radius: 8px; margin: 8px 0; }
+.filter-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 8px; }
+.filter-options { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.filter-option { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.filter-option input[type="text"] { flex: 1 1 120px; }
+</style>

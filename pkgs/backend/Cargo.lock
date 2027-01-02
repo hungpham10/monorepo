@@ -1373,6 +1373,7 @@ dependencies = [
  "admin",
  "async-graphql",
  "async-trait",
+ "auth",
  "aws-config",
  "aws-sdk-s3",
  "bundle",

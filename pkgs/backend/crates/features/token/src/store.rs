@@ -180,6 +180,9 @@ impl TokenStore {
             expires_at: Set(expires_at_fixed),
             revoked_at: Set(None),
             last_used_at: Set(None),
+            purpose: Set("user".to_string()),
+            scopes: Set(serde_json::json!([])),
+            used_count: Set(0),
             ..Default::default()
         }
         .insert(&txn)
@@ -221,6 +224,10 @@ impl TokenStore {
         // Check revocation
         if user_model.revoked_at.is_some() {
             return Err(TokenError::TokenRevoked);
+        }
+        // AI ingest tokens must never authenticate as a normal user token.
+        if user_model.purpose == "ai_ingest" {
+            return Err(TokenError::UserTokenNotFound);
         }
 
         // Update last_used_at
@@ -265,6 +272,141 @@ impl TokenStore {
             .filter(UserColumn::TenantId.eq(tenant_id))
             .all(&self.db)
             .await?)
+    }
+
+    /// Issue a short-lived `abt_` token for LLM ingest (purpose=ai_ingest).
+    /// Reuses sys_user; each token gets its own `ai:<uuid>` user_id so the
+    /// (tenant_id, user_id) unique constraint is never hit.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn issue_ai_token(
+        &self,
+        tenant_id: i64,
+        label: Option<String>,
+        created_by: &str,
+        expires_at: Option<DateTime<Utc>>,
+        max_uses: Option<i32>,
+        scopes: Vec<String>,
+    ) -> Result<(String, String, Option<DateTime<Utc>>)> {
+        let mut token_bytes = [0u8; 32];
+        rand::thread_rng().fill_bytes(&mut token_bytes);
+        let plaintext_token = format!(
+            "abt_{}",
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(token_bytes)
+        );
+        let token_hash = sha256_hex(plaintext_token.as_bytes());
+        let mut id_bytes = [0u8; 16];
+        rand::thread_rng().fill_bytes(&mut id_bytes);
+        let token_uid: String = id_bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let user_id = format!("ai:{token_uid}");
+        let expires_at_fixed =
+            expires_at.map(|dt| dt.with_timezone(&FixedOffset::east_opt(0).unwrap()));
+        user::ActiveModel {
+            tenant_id: Set(tenant_id),
+            user_id: Set(user_id.clone()),
+            token_hash: Set(token_hash.clone()),
+            token_id: Set(None),
+            expires_at: Set(expires_at_fixed),
+            revoked_at: Set(None),
+            last_used_at: Set(None),
+            purpose: Set("ai_ingest".to_string()),
+            scopes: Set(serde_json::Value::Array(
+                scopes.into_iter().map(serde_json::Value::String).collect(),
+            )),
+            max_uses: Set(max_uses),
+            used_count: Set(0),
+            label: Set(label),
+            created_by: Set(Some(created_by.to_string())),
+            ..Default::default()
+        }
+        .insert(&self.db)
+        .await?;
+        Ok((plaintext_token, user_id, expires_at))
+    }
+
+    pub async fn list_ai_tokens(&self, tenant_id: i64) -> Result<Vec<user::Model>> {
+        Ok(user::Entity::find()
+            .filter(UserColumn::TenantId.eq(tenant_id))
+            .filter(UserColumn::Purpose.eq("ai_ingest"))
+            .all(&self.db)
+            .await?)
+    }
+
+    /// Resolve + consume one AI token use. Checks purpose, scope, expiry,
+    /// revocation and max_uses atomically (no nginx cache: revoke is instant).
+    pub async fn resolve_ai_token(
+        &self,
+        tenant_id: i64,
+        presented_token: &str,
+        required_scope: &str,
+    ) -> Result<String> {
+        let token_hash = sha256_hex(presented_token.as_bytes());
+        let txn = self.db.begin().await?;
+        let row: Option<user::Model> = user::Entity::find()
+            .filter(UserColumn::TenantId.eq(tenant_id))
+            .filter(UserColumn::TokenHash.eq(&token_hash))
+            .one(&txn)
+            .await?;
+        let row = row.ok_or(TokenError::UserTokenNotFound)?;
+        if row.purpose != "ai_ingest" || row.revoked_at.is_some() {
+            return Err(TokenError::UserTokenNotFound);
+        }
+        if let Some(exp) = row.expires_at {
+            let expires_utc: DateTime<Utc> = exp.into();
+            if expires_utc < Utc::now() {
+                return Err(TokenError::TokenExpired);
+            }
+        }
+        let scopes: Vec<String> = row
+            .scopes
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !scopes.iter().any(|s| s == required_scope || s == "*") {
+            return Err(TokenError::TokenScopeDenied);
+        }
+        if let Some(max) = row.max_uses
+            && row.used_count >= max
+        {
+            return Err(TokenError::TokenScopeDenied);
+        }
+        let user_id = row.user_id.clone();
+        let active_row = row.clone();
+        let mut active = active_row.into_active_model();
+        active.used_count = Set(row.used_count + 1);
+        active.last_used_at = Set(Some(
+            Utc::now().with_timezone(&FixedOffset::east_opt(0).unwrap()),
+        ));
+        active.update(&txn).await?;
+        txn.commit().await?;
+        Ok(user_id)
+    }
+
+    /// Revoke an AI token by its user_id (which is `ai:<uuid>`).
+    pub async fn revoke_ai_token(&self, tenant_id: i64, user_id: &str) -> Result<bool> {
+        let txn = self.db.begin().await?;
+        let row: Option<user::Model> = user::Entity::find()
+            .filter(UserColumn::TenantId.eq(tenant_id))
+            .filter(UserColumn::UserId.eq(user_id))
+            .filter(UserColumn::Purpose.eq("ai_ingest"))
+            .one(&txn)
+            .await?;
+        let Some(row) = row else {
+            return Ok(false);
+        };
+        if row.revoked_at.is_some() {
+            return Ok(true);
+        }
+        let mut active = row.into_active_model();
+        active.revoked_at = Set(Some(
+            Utc::now().with_timezone(&FixedOffset::east_opt(0).unwrap()),
+        ));
+        active.update(&txn).await?;
+        txn.commit().await?;
+        Ok(true)
     }
 
     pub async fn get_user_token_metadata(

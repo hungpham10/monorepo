@@ -8,6 +8,7 @@ pub mod hmac;
 pub mod image_map;
 pub mod images;
 pub mod ingest;
+pub mod tenant_admin;
 pub mod modules;
 pub mod v1;
 pub mod version;

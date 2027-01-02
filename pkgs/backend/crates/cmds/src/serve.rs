@@ -228,6 +228,7 @@ pub async fn run(
     configures.push(std::sync::Arc::new(admin::configure(api_map_ctx)));
 
     let mut bundle_loaded = false;
+    let mut petverse_tenant_id: Option<i64> = None;
     // Bundle + its runtimes, kept alive so the X1.5 reload watcher can
     // swap tenant edge config in place when the bundle file changes.
     let mut bundle_and_runtimes: Option<(bundle::Bundle, Vec<Arc<data::TenantRuntime>>)> = None;
@@ -240,6 +241,9 @@ pub async fn run(
                 let slug = runtime.slug.clone();
                 data::warm_start(&runtime, store.as_deref()).await;
                 runtimes_by_slug.insert(slug.clone(), runtime.clone());
+                if slug == "petverse" {
+                    petverse_tenant_id = Some(runtime.tenant_id);
+                }
 
                 if let Some(source) = source_for(&cfg, &slug, runtime.cfg().sheet_id.clone()) {
                     // Immediate first refresh (CSV dev / cold boot), then loop.
@@ -353,6 +357,18 @@ pub async fn run(
     // exporter loop is the single writer for `BUNDLE_FILE` after boot.
     let admin_sock = env_or("ADMIN_SOCK", "/var/run/lazycat-admin.sock");
     let admin_runtime = build_admin_runtime(&cfg.bundle_file, secret_source.clone()).await;
+    // Tenant-scoped admin UI/API for Petverse rides the public listener but
+    // reuses the admin services + OIDC/RBAC state built above.
+    if let (Some(admin_state), Some(tenant_id)) = (admin_runtime.state.clone(), petverse_tenant_id) {
+        configures.push(crate::api::tenant_admin::tenant_admin_configure(Arc::new(
+            crate::api::tenant_admin::TenantAdminState {
+                services: admin_state.services.clone(),
+                slug: "petverse".to_string(),
+                tenant_id,
+                auth_state: admin_runtime.auth_state.clone(),
+            },
+        )));
+    }
     let admin_listener = Listener::new(
         vec![Binding::Uds(PathBuf::from(admin_sock))],
         vec![std::sync::Arc::new(admin::configure_routes(admin_runtime))],

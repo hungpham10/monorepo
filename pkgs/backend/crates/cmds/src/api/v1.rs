@@ -685,7 +685,15 @@ pub fn module_v1(
         })
     });
 
-    Module::new(format!("tenant-{slug}-{V1}"))
+    // Compatibility alias for the legacy investing GraphQL surface that
+    // external callers (e.g. the gold.py workflow) still post to. The merged
+    // schema on `/api/<slug>/v1/graphql` accepts the same `upsertStoreProduct`
+    // mutation, so both the historical unslugged path and the old per-tenant
+    // `/v2/investing/astra-render` path resolve to the same handler.
+    let graphql_slug_alias = graphql.clone();
+    let graphql_root_alias = graphql.clone();
+
+    let mut module = Module::new(format!("tenant-{slug}-{V1}"))
         .route(
             Route::new(tenant_path(slug, V1, "health"), "EmptyInput", Method::GET)
                 .default_branch(HandlerRef::Direct(health)),
@@ -739,6 +747,28 @@ pub fn module_v1(
             )
             .default_branch(HandlerRef::Direct(compare)),
         )
+        .route(
+            Route::new(
+                format!("/api/{slug}/v2/investing/astra-render"),
+                "GraphqlRequest",
+                Method::POST,
+            )
+            .default_branch(HandlerRef::Direct(graphql_slug_alias)),
+        );
+    // The unslugged legacy path belongs to the findaily tenant (gold.py uses
+    // the production host findaily.vn). Mount it once instead of registering
+    // duplicate paths for every tenant module.
+    if slug == "findaily" {
+        module = module.route(
+            Route::new(
+                "/api/investing/v2/astra-render",
+                "GraphqlRequest",
+                Method::POST,
+            )
+            .default_branch(HandlerRef::Direct(graphql_root_alias)),
+        );
+    }
+    module
 }
 
 /// Full product detail (FE `Product` shape): serializes as the product

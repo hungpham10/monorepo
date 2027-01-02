@@ -14,6 +14,12 @@ pub struct Model {
     pub last_used_at: Option<DateTimeWithTimeZone>,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
+    pub purpose: String,
+    pub scopes: serde_json::Value,
+    pub max_uses: Option<i32>,
+    pub used_count: i32,
+    pub label: Option<String>,
+    pub created_by: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

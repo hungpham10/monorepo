@@ -15,6 +15,9 @@ pub enum TokenError {
     #[error("user token revoked")]
     TokenRevoked,
 
+    #[error("token scope or usage limit exceeded")]
+    TokenScopeDenied,
+
     #[error("crypto error: {0}")]
     Crypto(#[from] crypto::CryptoError),
 

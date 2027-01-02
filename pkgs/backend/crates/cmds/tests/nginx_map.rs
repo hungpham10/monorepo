@@ -376,3 +376,69 @@ fn unknown_paths_fall_back_to_protected() {
     assert_eq!(map.classify("GET", "/admin"), PROTECTED);
     assert_eq!(map.classify("GET", "/"), PROTECTED);
 }
+
+#[test]
+fn tenant_admin_routes_are_protected_before_public_catalog_rule() {
+    let map = JwtMap::load();
+    for (method, uri) in [
+        ("GET", "/api/petverse/v1/admin/ai-tokens"),
+        ("POST", "/api/petverse/v1/admin/ai-token"),
+        ("PUT", "/api/petverse/v1/admin/catalog/draft"),
+        ("POST", "/api/petverse/v1/admin/catalog/publish"),
+        ("GET", "/api/petverse/v1/admin/submissions"),
+        ("GET", "/api/petverse/v1/admin/ui/screens/home"),
+    ] {
+        assert_eq!(
+            map.classify(method, uri),
+            PROTECTED,
+            "{method} {uri} must require auth (before the public /v1/ rule)"
+        );
+    }
+    // The public catalog rule must still cover normal tenant routes.
+    assert_eq!(map.classify("GET", "/api/petverse/v1/products"), PUBLIC);
+}
+
+#[test]
+fn ai_ingest_surface_is_public_at_edge_backend_verifies_token() {
+    let map = JwtMap::load();
+    for (method, uri) in [
+        ("POST", "/api/petverse/v1/ai/catalog/products"),
+        ("GET", "/api/petverse/v1/ai/submissions/12"),
+    ] {
+        assert_eq!(
+            map.classify(method, uri),
+            PUBLIC,
+            "{method} {uri} is authenticated by the backend with an AI abt_* token"
+        );
+    }
+}
+
+#[test]
+fn legacy_astra_render_paths_require_auth_and_use_m2m_provider() {
+    let jwt = JwtMap::load();
+    for (method, uri) in [
+        ("POST", "/api/investing/v2/astra-render"),
+        ("POST", "/api/investing/v2/astra-render/"),
+        ("POST", "/api/findaily/v2/investing/astra-render"),
+        ("POST", "/api/findaily/v2/investing/astra-render/"),
+    ] {
+        assert_eq!(
+            jwt.classify(method, uri),
+            PROTECTED,
+            "{method} {uri} must require Bearer auth (gold.py Auth0 token)"
+        );
+    }
+    let oidc = OidcNameMap::load();
+    for uri in [
+        "/api/investing/v2/astra-render",
+        "/api/investing/v2/astra-render/",
+        "/api/findaily/v2/investing/astra-render",
+        "/api/findaily/v2/investing/astra-render/",
+    ] {
+        assert_eq!(
+            oidc.classify(uri),
+            "m2m",
+            "{uri} must use the existing Auth0 M2M provider"
+        );
+    }
+}

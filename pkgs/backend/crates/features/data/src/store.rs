@@ -228,6 +228,12 @@ impl PgCatalogStore {
     pub fn db(&self) -> &DatabaseConnection {
         &self.db
     }
+
+    /// Reuse an existing connection pool (e.g. the admin service pool)
+    /// instead of opening a second pool to the same database.
+    pub fn from_db(db: DatabaseConnection) -> Self {
+        Self { db }
+    }
 }
 
 fn pg(sql: &str, values: Vec<Value>) -> Statement {

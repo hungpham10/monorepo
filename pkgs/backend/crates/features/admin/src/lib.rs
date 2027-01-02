@@ -10,7 +10,7 @@ mod config;
 mod content;
 mod entity;
 mod routes;
-mod ui;
+pub mod ui;
 
 use std::sync::Arc;
 

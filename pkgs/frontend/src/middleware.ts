@@ -26,6 +26,21 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
   ctx.locals.site = site as SiteConfig;
 
   const path = ctx.url.pathname;
+
+  // Protect /admin/* routes: require OAuth2 session (handled by edge lua-resty-openidc)
+  // If no user session, redirect to /login. The edge will set X-User-Id header.
+  // Here we just check the header set by nginx after successful auth.
+  if (path.startsWith('/admin/')) {
+    const userId = ctx.request.headers.get('x-edge-user-id') || '';
+    const userRoles = ctx.request.headers.get('x-edge-user-roles') || '';
+    if (!userId) {
+      const loginUrl = new URL('/login', ctx.url.origin);
+      loginUrl.searchParams.set('redirect', path);
+      return new Response('', { status: 302, headers: { Location: loginUrl.pathname } });
+    }
+    // Forward identity to Astro locals for downstream use
+    ctx.locals.user = { id: userId, roles: userRoles.split(',').filter(Boolean) };
+  }
   // URL nội bộ (`/petverse/home`) chỉ dùng cho rewrite, không phục vụ trực tiếp.
   if (isDirectTenantPath(path, tenantSlugs())) {
     return new Response('Not found', { status: 404 });
@@ -50,6 +65,8 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
     if (
       path === '/search' ||
       path.startsWith('/search/') ||
+      path === '/admin' ||
+      path.startsWith('/admin/') ||
       isProtectedPath(path, site) ||
       ttl <= 0
     ) {
