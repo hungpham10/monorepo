@@ -10,6 +10,7 @@ pub mod images;
 pub mod ingest;
 pub mod tenant_admin;
 pub mod modules;
+pub mod route_alias;
 pub mod v1;
 pub mod version;
 pub mod webhook;

@@ -156,45 +156,75 @@ pub async fn run(
 
     let mut configures: Vec<Configure> = Vec::new();
 
+    // Shared runtime DB pool for investing, device auth, API-map, and
+    // DB-backed legacy route aliases. `DB_DSN` unset/unreachable leaves these
+    // surfaces disabled (public listener still boots).
+    let runtime_db: Option<sea_orm::DatabaseConnection> =
+        match data::bundle_generate::database_dsn() {
+            Some(url) => match connect_runtime_db(&url).await {
+                Ok(db) => Some(db),
+                Err(e) => {
+                    eprintln!("backend: runtime DB connect failed ({e}); DB-backed features disabled");
+                    None
+                }
+            },
+            None => None,
+        };
+
     // Investing (OHCL/gold) — cần DB_DSN + MASTER_KEY (seal DSN/token). Thiếu
     // một trong hai thì không mount route nào (không crash listener).
     let mut api_map_ctx: Option<(sea_orm::DatabaseConnection, Arc<dynapi::DynApiService>)> = None;
     let mut device_svc: Option<Arc<device::DeviceService>> = None;
     let investing_svc: Option<Arc<investing::InvestingService>> = match (
-        data::bundle_generate::database_dsn(),
+        runtime_db.clone(),
         crypto::MasterKey::from_env(),
     ) {
-        (Some(url), Ok(master_key)) => match connect_runtime_db(&url).await {
-            Ok(db) => {
-                let token_store =
-                    Arc::new(token::TokenStore::new(db.clone(), master_key.clone(), 300));
-                let registry = Arc::new(dynapi::DynApiService::new(db.clone()));
-                api_map_ctx = Some((db.clone(), registry.clone()));
-                let devices = Arc::new(device::DeviceService::new(
-                    db.clone(),
-                    master_key,
-                    device::DeviceConfig::from_env(),
-                ));
-                device_svc = Some(devices.clone());
-                match investing::InvestingService::new(db, registry, token_store)
-                    .map(|svc| svc.with_devices(devices))
-                {
-                    Ok(svc) => {
-                        eprintln!("investing: /api/<slug>/v1|v2/investing enabled");
-                        Some(Arc::new(svc))
-                    }
-                    Err(e) => {
-                        eprintln!("investing: init failed ({e}); routes disabled");
-                        None
-                    }
+        (Some(db), Ok(master_key)) => {
+            let token_store =
+                Arc::new(token::TokenStore::new(db.clone(), master_key.clone(), 300));
+            let registry = Arc::new(dynapi::DynApiService::new(db.clone()));
+            api_map_ctx = Some((db.clone(), registry.clone()));
+            let devices = Arc::new(device::DeviceService::new(
+                db.clone(),
+                master_key,
+                device::DeviceConfig::from_env(),
+            ));
+            device_svc = Some(devices.clone());
+            match investing::InvestingService::new(db, registry, token_store)
+                .map(|svc| svc.with_devices(devices))
+            {
+                Ok(svc) => {
+                    eprintln!("investing: /api/<slug>/v1|v2/investing enabled");
+                    Some(Arc::new(svc))
+                }
+                Err(e) => {
+                    eprintln!("investing: init failed ({e}); routes disabled");
+                    None
                 }
             }
-            Err(e) => {
-                eprintln!("investing: DB connect failed ({e}); routes disabled");
-                None
-            }
-        },
+        }
         _ => None,
+    };
+
+    // Legacy inbound path aliases (`sys_api_route_alias`). The cache is a
+    // snapshot refreshed in the background; lookups are synchronous before
+    // Actix route matching so `/api` keeps its static fast path.
+    let route_aliases = match runtime_db.clone() {
+        Some(db) => {
+            let cache = crate::api::route_alias::load_or_empty(&db).await;
+            let secs = env_or("API_ROUTE_ALIAS_REFRESH_SECS", "30")
+                .parse::<u64>()
+                .ok()
+                .filter(|s| (1..=3600).contains(s))
+                .unwrap_or(30);
+            crate::api::route_alias::spawn_refresh(
+                db,
+                cache.clone(),
+                std::time::Duration::from_secs(secs),
+            );
+            Some(cache)
+        }
+        None => None,
     };
 
     if let Some(devices) = &device_svc {
@@ -374,10 +404,13 @@ pub async fn run(
         vec![std::sync::Arc::new(admin::configure_routes(admin_runtime))],
     );
 
-    let listener = Listener::new(
+    let mut listener = Listener::new(
         vec![Binding::Uds(public_sock), Binding::Tcp(public_tcp)],
         configures,
     );
+    if let Some(cache) = route_aliases {
+        listener = listener.with_route_rewrite(crate::api::route_alias::route_rewrite_hook(cache));
+    }
     serve_all(vec![listener, admin_listener], state).await
 }
 
