@@ -146,6 +146,12 @@ fn build_cache(
     let mut warnings = Vec::new();
     let mut source_keys: HashSet<(i64, String, String)> = HashSet::new();
     let mut candidates = Vec::new();
+    // Every declared source/target path (normalized) regardless of whether the
+    // row passes target validation. Used to keep aliases single-hop: a source
+    // that another alias points at, or a target that is another alias's
+    // source, is ambiguous because the middleware rewrites only once.
+    let mut declared_sources: HashSet<(i64, String)> = HashSet::new();
+    let mut declared_targets: HashSet<(i64, String)> = HashSet::new();
 
     for row in rows {
         if !row.active {
@@ -165,6 +171,10 @@ fn build_cache(
             ));
             continue;
         };
+        declared_sources.insert((row.tenant_id, source.clone()));
+        if let Some(target_path) = normalize_path(row.target_path.trim()) {
+            declared_targets.insert((row.tenant_id, target_path));
+        }
         let Some(slug) = tenant_slug_for_target(&row.target_path) else {
             warnings.push(format!(
                 "skip alias tenant={} invalid target {:?}",
@@ -212,16 +222,16 @@ fn build_cache(
         candidates.push((key, target));
     }
 
-    // Single-hop only: a target that is itself a source would be ambiguous
-    // because the middleware rewrites once before route matching.
+    // Single-hop only: a target that is itself a source (or a source that
+    // another alias points at) would be ambiguous because the middleware
+    // rewrites once before route matching.
     let mut entries = HashMap::new();
     for (key, target) in candidates {
-        let target_path_is_source = source_keys
-            .iter()
-            .any(|(tenant, _, source)| *tenant == key.0 && *source == target);
-        if target_path_is_source {
+        let target_is_source = declared_sources.contains(&(key.0, target.clone()));
+        let source_is_target = declared_targets.contains(&(key.0, key.2.clone()));
+        if target_is_source || source_is_target {
             warnings.push(format!(
-                "skip alias tenant={} {} {} target {} is also an alias source",
+                "skip alias tenant={} {} {} target {} chains through another alias",
                 key.0, key.1, key.2, target
             ));
             continue;
