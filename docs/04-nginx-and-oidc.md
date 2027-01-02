@@ -211,11 +211,11 @@ The backend returns the tenant's OIDC configuration from **RAM** (decrypted from
 |---|---|
 | Storage | `shm` zone `sessions`, prefix `lc:` |
 | Audience | `lazycat:<config.id>` — isolates tenants |
-| Secret | `config.session_secret`, falling back to `OIDC_SESSION_SECRET` |
+| Secret | `config.session_secret` (from `sys_oidc`, decrypted via `sys_token_map`; no env fallback) |
 | Cookie | HttpOnly, Secure, SameSite=Lax |
 | Timeouts | 30 min idle, 8 h rolling, 24 h absolute |
 
-`shm` storage is single-replica only. A later multi-replica deployment needs Redis (or another shared session store). The fallback `OIDC_SESSION_SECRET` is not declared in `http.conf`, so it is `nil` unless the env declaration is added; per-tenant `session_secret` is the intended source.
+`shm` storage is single-replica only. A later multi-replica deployment needs Redis (or another shared session store). Per-tenant `session_secret` from `sys_oidc` is the only source; the `OIDC_SESSION_SECRET` env fallback was removed and nginx now fails closed (500) when the admin API cannot return tenant auth config.
 
 ### 6.5 Role gate & identity publication
 
@@ -379,7 +379,7 @@ Recorded as observed state, not as a work list.
 | Dead `fetch_tenant_id()` | Defined in `tenant.lua` but never called; only `/config` is fetched. The `/internal/oidc/*` surface that `tenant.lua` would have used is removed as unused; the edge reads `/api/admin/v1/tenant/<host>/auth-config` instead. |
 | Protected-prefix engine (S2.1) | Prefix matching, login redirect, `403`, and cache bypass are designed but not implemented yet. Rules come from the bundle at runtime via the X1.5 watcher; nginx blocks `/internal/` with `404`, and the removed `/internal/rules/<host>` endpoint is not back. |
 | Image serving (S3.1) | Backend `/img/<src>` resolves exact `src` rules first, then longest prefixes, to a private S3 object or an external `302` redirect, and returns 200 with a default image on any miss (unit-tested). nginx `location ^~ /img/` (`conf/nginx/vhost/99-assets.conf`) proxies to the backend. `files[].required_roles` enforcement via edge rules (S3.2) is still not wired. Admin file routes under `/api/admin/v1/tenants/{id}/files` support bulk `PUT` with `mode`, image upload to S3, JSON redirect registration, listing with `?prefix=`, and delete; mutations require `file:write` and trigger a bundle export (unit-tested). |
-| `OIDC_SESSION_SECRET` fallback | Read by `session.lua` but not declared in `http.conf`, so it is always `nil`. |
+| `OIDC_SESSION_SECRET` fallback | Removed: per-tenant `session_secret` from `sys_oidc` (via admin API) is the only source; `/login` and `/logout` now return 500 if the admin API cannot serve auth config. |
 | Sessions are single-replica | `shm` only; Redis is required before scaling out. |
 | Device replay cache | Device nonces live in Postgres (`sys_device_nonce`, TTL `DEVICE_NONCE_WINDOW_SECS`, default 300 s), so replay rejection is global across replicas/processes. |
 | Config cache latency | Up to 600 s after an OIDC config change; flush `lc_oidc` or restart for immediate effect. |
