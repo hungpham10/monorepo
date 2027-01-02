@@ -216,7 +216,27 @@ broker-resolution mappings. If it fails, inspect the log and re-run; do not
 restore the backup automatically. If data/DDL is actually corrupted, restore
 under maintenance.
 
-### 4.3 Production SimpleFX/region API-map seed
+### 4.3 Legacy route aliases (v1.0.55+)
+
+The backend resolves legacy inbound paths from `sys_api_route_alias`, so the
+table must exist before the new image starts. Apply it when the preflight
+shows the table is absent:
+
+```bash
+psql "$DB_DSN" -v ON_ERROR_STOP=1 \
+  -f sql/postgres/60-api-route-alias.sql
+```
+
+The script creates `sys_api_route_alias` and seeds, for every active
+`findaily.vn` tenant, the gold.py paths to `/api/findaily/v1/graphql`:
+
+- `POST /api/investing/v2/astra-render`
+- `POST /api/findaily/v2/investing/astra-render`
+
+It is idempotent and skips rows it cannot validate, failing closed. Verify
+with section 5.
+
+### 4.4 Production SimpleFX/region API-map seed
 
 Always run this last:
 
@@ -280,6 +300,10 @@ FROM sys_api_map
 WHERE name = 'simplefx-xauusd-quotes'
 GROUP BY tenant_id, name, mode
 HAVING count(*) > 1;
+
+SELECT tenant_id, source_path, target_path, active
+FROM sys_api_route_alias
+ORDER BY tenant_id, source_path;
 SQL
 ```
 
@@ -295,6 +319,10 @@ Expected:
   and `1W` after `08` (the current production snapshot is missing `1M`).
 - `history_rows` equals the step 3 baseline. If not, stop and investigate.
 - No duplicate `simplefx-xauusd-quotes` group.
+- `sys_api_route_alias` contains the two seeded `findaily.vn` rows (section
+  4.3) with `active = true`, or the table is absent on a release that does
+  not ship the alias lookup. If the new image is deployed and this query
+  returns 0 rows, run section 4.4 before concluding the app is broken.
 - The prod seed needs a unique index on `(tenant_id, name, mode)`; this
   production snapshot has the legacy named index `unique_tenant_name_mode`,
   which PostgreSQL `ON CONFLICT` can infer. If that index is absent, verify no
@@ -323,11 +351,21 @@ curl -fsS "$BASE/api/findaily/v2/investing/prices/by-province/H%C3%A0%20N%E1%BB%
 
 curl -N "$BASE/api/findaily/v2/investing/api-map/simplefx-xauusd-quotes?symbol=XAUUSD" \
   | head -n 20
+
+# legacy alias (gold.py) through the edge, m2m token required:
+curl -fsS -X POST "$BASE/api/investing/v2/astra-render" \
+  -H "Authorization: Bearer $M2M_TOKEN" \
+  -H 'Content-Type: application/json' \
+  --data-binary '{"query":"mutation { upsertStoreProduct(input: {}) { id } }"}'
 ```
 
 Expected: health 200; by-province returns a one-element array with a `prices.data`
 object; the SimpleFX URL returns `200` and `Content-Type: text/event-stream`, then
 JSON frames. Also open `/gia-vang` and confirm the region table loads.
+The legacy alias call returns `200` with the GraphQL payload when the m2m
+token is valid and the tenant runtime is ready; `401` means the token is
+missing/invalid for the `m2m` provider, and `404` means the alias row is
+missing or inactive (check section 4.3).
 
 If SimpleFX SSE fails, check in order:
 

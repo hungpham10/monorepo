@@ -37,7 +37,13 @@ async fn apply_rewrites<B: MessageBody>(
                     uri.push_str(query);
                 }
             }
-            if let Ok(parsed) = uri.parse() {
+            if let Ok(parsed) = uri.parse::<actix_web::http::Uri>() {
+                // Actix matches routes against the `Path<Url>` cached on the
+                // request (`match_info_mut()`), not `head.uri`, so both must be
+                // updated or the router still sees the original path.
+                let url = actix_web::dev::Url::new(parsed.clone());
+                req.match_info_mut()
+                    .update_with_reindex(url, |idx| idx.min(parsed.path().len() as u16 - 1));
                 req.head_mut().uri = parsed;
             }
             break;
